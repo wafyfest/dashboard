@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { useFest } from '@/lib/context/FestContext';
 import {
   Calendar,
@@ -37,7 +38,13 @@ export function FestHeader() {
       <div className="bg-[var(--bg-subtle)] text-[var(--text-secondary)] px-4 lg:px-8 py-2 text-xs flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 font-bold tracking-tight text-[var(--text-primary)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--f-saffron)] shadow-[0_0_8px_var(--f-saffron)] animate-pulse" />
+            <Image
+              src="/images/fest-emblem.png"
+              alt=""
+              width={20}
+              height={20}
+              className="w-4.5 h-4.5 object-contain"
+            />
             <span suppressHydrationWarning>{festSettings.fest_name}</span>
           </div>
           <span className="text-[var(--border-medium)] hidden sm:inline">|</span>

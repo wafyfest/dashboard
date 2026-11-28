@@ -47,8 +47,9 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/images/fest-emblem.png', type: 'image/png' },
     ],
-    apple: '/icon.svg',
+    apple: '/images/fest-emblem.png',
   },
   manifest: '/manifest.webmanifest',
   openGraph: {
@@ -84,6 +85,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
           rel="stylesheet"
         />
+        <script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async />
         <script
           dangerouslySetInnerHTML={{
             __html: `

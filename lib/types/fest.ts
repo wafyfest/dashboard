@@ -205,6 +205,17 @@ export function isSpecialEvent(
 }
 
 /**
+ * Returns true if the event belongs to General category / phase.
+ */
+export function isGeneralEvent(
+  item?: { phase?: string | null; category?: string | null } | null
+): boolean {
+  if (!item) return false;
+  const key = normalizeCategoryKey(item.phase || item.category);
+  return key === 'GENERAL';
+}
+
+/**
  * Returns true for Special Group Events (e.g. SE091 Moral Video Making)
  * which are registered as an institutional delegation under the College Name.
  * SE090 Campaign Setting is excluded (it is a standard 5-student group event).
@@ -633,6 +644,41 @@ export interface LateRegistration {
   college?: College;
 }
 
+export type PaymentReasonType =
+  | 'late_fine'
+  | 'super_fine'
+  | 'appeal'
+  | 'replacement'
+  | 'manual_fine'
+  | 'wsf_fund'
+  | 'general';
+
+export interface CollegePayment {
+  id: string;
+  college_affl_no: number;
+  amount: number;
+  payment_reason: PaymentReasonType;
+  payment_method: 'razorpay' | 'manual' | string;
+  razorpay_payment_id?: string | null;
+  tracking_token?: string | null;
+  item_id?: number | null;
+  event_code?: string | null;
+  payer_name?: string | null;
+  payer_phone?: string | null;
+  payer_email?: string | null;
+  status: 'pending' | 'verified' | 'rejected';
+  allocated_to_item_id?: number | null;
+  settled_at?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at?: string;
+  events?: {
+    item_id?: number;
+    item_code?: string;
+    name_eng?: string;
+  };
+}
+
 export interface RegistrationLog {
   id: string;
   item_id: number;
@@ -808,6 +854,11 @@ export interface Replacement {
   reason: string;
   status: AppealStatus;
   created_at?: string;
+  fee_amount?: number;
+  payment_id?: string | null;
+  razorpay_payment_id?: string | null;
+  payment_status?: 'unpaid' | 'verified' | 'waived';
+  admin_remarks?: string | null;
   registration?: Registration;
   original_student?: Student;
   replacement_student?: Student;
@@ -901,6 +952,14 @@ export interface FestSettings {
   rulebook_url?: string | null;
   volunteer_reg_locked?: boolean;
   hall_ticket_download_enabled?: boolean;
+  replacement_fee?: number;
+  replacement_locked?: boolean;
+  replacement_locked_onstage?: boolean;
+  replacement_locked_offstage?: boolean;
+  replacement_locked_submission?: boolean;
+  replacement_locked_screening?: boolean;
+  replacement_locked_general?: boolean;
+  replacement_locked_special?: boolean;
 }
 
 export type NoticePriority = 'urgent' | 'warning' | 'info' | 'success';

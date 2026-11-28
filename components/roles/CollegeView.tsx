@@ -356,6 +356,10 @@ export function CollegeView() {
       alert('Please complete all substitution fields.');
       return;
     }
+    if (!replacementForm.reason || !replacementForm.reason.trim()) {
+      alert('Please provide a mandatory reason for the substitution.');
+      return;
+    }
     const res = await festService.submitReplacement(
       replacementForm.registrationId,
       replacementForm.originalStudentId,
@@ -1504,14 +1508,17 @@ export function CollegeView() {
           </div>
 
           <div>
-            <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Reason for Substitution</label>
+            <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+              Reason for Substitution <span className="text-rose-500 font-bold">* (Mandatory)</span>
+            </label>
             <input
               type="text"
-              placeholder="e.g. Medical emergency / hospitalized"
+              placeholder="e.g. Medical emergency / hospitalized (Mandatory)"
               value={replacementForm.reason}
               onChange={e => setReplacementForm({ ...replacementForm, reason: e.target.value })}
               className="w-full px-3 py-2 text-xs sm:text-sm border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 transition-all shadow-2xs"
               required
+              minLength={3}
             />
           </div>
 

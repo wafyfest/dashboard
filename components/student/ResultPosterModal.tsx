@@ -68,6 +68,36 @@ export function ResultPosterModal({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const customImgRef = useRef<HTMLImageElement | null>(null);
+  const emblemImgRef = useRef<HTMLImageElement | null>(null);
+  const patternImgRef = useRef<HTMLImageElement | null>(null);
+  const [assetsLoaded, setAssetsLoaded] = useState(false);
+
+  // Pre-load official fest emblem and pattern textures
+  useEffect(() => {
+    let loadedCount = 0;
+    const checkAllLoaded = () => {
+      loadedCount++;
+      if (loadedCount >= 2) {
+        setAssetsLoaded(true);
+      }
+    };
+
+    const emblem = new Image();
+    emblem.crossOrigin = 'anonymous';
+    emblem.onload = () => {
+      emblemImgRef.current = emblem;
+      checkAllLoaded();
+    };
+    emblem.src = '/images/fest-emblem.png';
+
+    const pattern = new Image();
+    pattern.crossOrigin = 'anonymous';
+    pattern.onload = () => {
+      patternImgRef.current = pattern;
+      checkAllLoaded();
+    };
+    pattern.src = '/images/fest-pattern.png';
+  }, []);
 
   // Sync state when initialData changes
   useEffect(() => {
@@ -155,9 +185,21 @@ export function ResultPosterModal({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
+      // Subtle Floral Fan Watermark Pattern
+      if (patternImgRef.current) {
+        ctx.save();
+        ctx.globalAlpha = 0.04;
+        const patternObj = ctx.createPattern(patternImgRef.current, 'repeat');
+        if (patternObj) {
+          ctx.fillStyle = patternObj;
+          ctx.fillRect(0, 0, W, H);
+        }
+        ctx.restore();
+      }
+
       // Radial Gold/Emerald Accent Glow in center
       const glowGrad = ctx.createRadialGradient(W / 2, 540, 50, W / 2, 540, 500);
-      glowGrad.addColorStop(0, 'rgba(16, 185, 129, 0.18)');
+      glowGrad.addColorStop(0, 'rgba(16, 185, 129, 0.16)');
       glowGrad.addColorStop(0.5, 'rgba(245, 158, 11, 0.08)');
       glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = glowGrad;
@@ -187,33 +229,47 @@ export function ResultPosterModal({
         ctx.fill();
       });
 
-      // Header Banner: Fest Name & Branding
+      // Header Banner: Official Emblem & Fest Branding
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // Small top emblem star
+      // Official Standalone Appooppanthaadi Emblem Crest
+      if (emblemImgRef.current) {
+        const emblemW = 76;
+        const emblemH = 80;
+        ctx.drawImage(emblemImgRef.current, W / 2 - emblemW / 2, 60, emblemW, emblemH);
+      }
+
+      // Malayalam Official Fest Motto
       ctx.fillStyle = '#F59E0B';
-      ctx.font = 'bold 22px serif';
-      ctx.fillText('✦  14TH WAFY ARTS FEST  ✦', W / 2, 120);
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('ഇസ്‌ലാം: ലളിതം, സുന്ദരം', W / 2, 160);
+
+      // Main Fest Title
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '900 24px sans-serif';
+      ctx.letterSpacing = '2px';
+      ctx.fillText('14TH WAFY ARTS FEST 2026', W / 2, 190);
 
       // Sub-banner
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.font = 'bold 13px sans-serif';
       ctx.letterSpacing = '3px';
-      ctx.fillText('WAFY STUDENTS FEDERATION (WSF)', W / 2, 155);
+      ctx.fillText('WAFY STUDENTS FEDERATION (WSF)', W / 2, 218);
 
       // Decorative divider under header
-      ctx.strokeStyle = 'rgba(212, 175, 55, 0.5)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(W / 2 - 180, 185);
-      ctx.lineTo(W / 2 + 180, 185);
+      ctx.moveTo(W / 2 - 160, 240);
+      ctx.lineTo(W / 2 + 160, 240);
       ctx.stroke();
 
       // Certificate of Achievement Tag
       ctx.fillStyle = '#10B981'; // Emerald
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('OFFICIAL MERIT OF EXCELLENCE', W / 2, 220);
+      ctx.font = 'bold 14px sans-serif';
+      ctx.letterSpacing = '1.5px';
+      ctx.fillText('OFFICIAL MERIT OF EXCELLENCE', W / 2, 268);
     }
 
     // ── 2. COLOR PALETTE FOR TEXT ───────────────────────────────────
@@ -341,9 +397,9 @@ export function ResultPosterModal({
 
     // Footer Motto
     if (bgMode === 'default') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.font = 'italic 14px serif';
-      ctx.fillText('14th Wafy Arts Fest • Intellectual Eloquence & Artistic Brilliance', W / 2, H - 70);
+      ctx.fillText('14th Wafy Arts Fest 2026 • ഇസ്‌ലാം: ലളിതം, സുന്ദരം • WSF & CIC', W / 2, H - 70);
     }
   }, [
     studentName,
@@ -358,7 +414,8 @@ export function ResultPosterModal({
     studentY,
     phaseY,
     itemY,
-    collegeY
+    collegeY,
+    assetsLoaded
   ]);
 
   // Re-render when any input or state changes

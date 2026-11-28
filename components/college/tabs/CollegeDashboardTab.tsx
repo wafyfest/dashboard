@@ -33,7 +33,9 @@ import {
   Lock,
   Video,
   ExternalLink,
+  CreditCard,
 } from 'lucide-react';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 import { formatIstDisplay, evaluateEventDeadlineSetting, evaluateLinkSubmissionDeadline } from '@/lib/utils/istDate';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
@@ -211,7 +213,7 @@ export function CollegeDashboardTab({
   onNavigateTab,
 }: CollegeDashboardTabProps) {
   const [showUserGuide, setShowUserGuide] = useState(false);
-  const { timeTick, refreshKey } = useFest();
+  const { timeTick, refreshKey, triggerRefresh } = useFest();
 
   const deadlineSetting = useMemo(
     () => festService.getEventDeadlineSetting('general'),
@@ -226,6 +228,12 @@ export function CollegeDashboardTab({
     : 0;
   const remainingEvents = Math.max(0, totalEventsCount - registrationsCount);
   const afflNumber = college?.affl_no || college?.affiliation_no;
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+
+  const fineSummary = useMemo(() => {
+    if (!afflNumber) return { netFine: 0, hasActiveFine: false, manualFine: 0, pendingAutoFine: 0 };
+    return festService.getCollegeFineSummary(afflNumber);
+  }, [afflNumber, timeTick, refreshKey]);
   const hasRulebook = Boolean(
     festSettings.rulebook_url &&
     festSettings.rulebook_url.trim() !== '' &&

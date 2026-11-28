@@ -1,0 +1,207 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireServerRole } from '@/lib/serverAuth';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: NextRequest) {
+  try {
+    const auth = await requireServerRole(['admin', 'convenor', 'college']);
+    if (!auth.ok) return auth.response;
+
+    const { searchParams } = new URL(req.url);
+    const requestedAffl = searchParams.get('afflNo');
+
+    let query = auth.db
+      .from('college_payments')
+      .select('*, event:events!college_payments_item_id_fkey(item_id, item_code, name_eng)')
+      .order('created_at', { ascending: false });
+
+    if (auth.role === 'college') {
+      if (!auth.collegeAfflNo) {
+        return NextResponse.json({ error: 'College affiliation missing on session.' }, { status: 403 });
+      }
+      query = query.eq('college_affl_no', auth.collegeAfflNo);
+    } else if (requestedAffl) {
+      query = query.eq('college_affl_no', Number(requestedAffl));
+    }
+
+    const statusFilter = searchParams.get('status');
+    if (statusFilter && statusFilter !== 'all') {
+      query = query.eq('status', statusFilter);
+    }
+
+    const reasonFilter = searchParams.get('reason');
+    if (reasonFilter && reasonFilter !== 'all') {
+      query = query.eq('payment_reason', reasonFilter);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ payments: data || [] });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await requireServerRole(['admin', 'convenor', 'college']);
+    if (!auth.ok) return auth.response;
+
+    const body = await req.json();
+    const collegeAfflNo =
+      auth.role === 'college' ? auth.collegeAfflNo : Number(body?.collegeAfflNo);
+
+    if (!collegeAfflNo || Number.isNaN(collegeAfflNo)) {
+      return NextResponse.json({ error: 'Valid college affiliation number is required.' }, { status: 400 });
+    }
+
+    const amount = Math.max(0, Number(body?.amount) || 0);
+    if (amount <= 0) {
+      return NextResponse.json({ error: 'Payment amount must be greater than zero.' }, { status: 400 });
+    }
+
+    const razorpayPaymentId = body?.razorpayPaymentId ? String(body.razorpayPaymentId).trim() : null;
+    const paymentReason = (body?.paymentReason || 'late_fine').toLowerCase();
+    const itemId = body?.itemId != null ? Number(body.itemId) : null;
+    const eventCode = body?.eventCode ? String(body.eventCode).trim() : null;
+    const notes = body?.notes ? String(body.notes).trim() : null;
+
+    // If Admin is submitting/recording a payment, settle directly via stored procedure
+    if (auth.role === 'admin' || auth.role === 'convenor') {
+      const { data, error } = await auth.db.rpc('reconcile_college_payment_tx', {
+        p_affl_no: collegeAfflNo,
+        p_amount: amount,
+        p_reason: paymentReason,
+        p_rzp_id: razorpayPaymentId || `MANUAL-${Date.now()}`,
+        p_token: body?.trackingToken || null,
+        p_item_id: itemId,
+        p_event_code: eventCode,
+        p_payer_name: body?.payerName || 'Admin Recorded',
+        p_payer_phone: body?.phone || null,
+        p_payer_email: body?.email || null,
+        p_raw_payload: body,
+      });
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, reconciliation: data });
+    }
+
+    // If College is submitting reference: insert record with pending verification
+    const { data, error } = await auth.db
+      .from('college_payments')
+      .insert({
+        college_affl_no: collegeAfflNo,
+        amount,
+        payment_reason: paymentReason,
+        payment_method: 'razorpay',
+        razorpay_payment_id: razorpayPaymentId,
+        item_id: itemId,
+        event_code: eventCode,
+        status: 'pending',
+        notes: notes || 'Submitted by college coordinator for verification',
+      })
+      .select()
+      .single();
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ success: true, payment: data });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const auth = await requireServerRole(['admin']);
+    if (!auth.ok) return auth.response;
+
+    const body = await req.json();
+    const action = body?.action as string;
+
+    if (action === 'allocate_payment') {
+      const paymentId = String(body?.paymentId || '');
+      const targetItemId = Number(body?.itemId);
+      const afflNo = Number(body?.collegeAfflNo);
+
+      if (!paymentId || !targetItemId || !afflNo) {
+        return NextResponse.json({ error: 'paymentId, itemId, and collegeAfflNo are required.' }, { status: 400 });
+      }
+
+      // Waive the late registration for target item
+      await auth.db
+        .from('late_registrations')
+        .update({ is_waived: true, waived_at: new Date().toISOString() })
+        .eq('college_affl_no', afflNo)
+        .eq('item_id', targetItemId);
+
+      // Re-evaluate college fine status
+      const { data: remainingLate } = await auth.db
+        .from('late_registrations')
+        .select('id')
+        .eq('college_affl_no', afflNo)
+        .eq('is_waived', false)
+        .limit(1);
+
+      const { data: col } = await auth.db
+        .from('colleges')
+        .select('manual_fine_amount')
+        .eq('affl_no', afflNo)
+        .maybeSingle();
+
+      const shouldBeFineStatus = Boolean(
+        (remainingLate && remainingLate.length > 0) ||
+        (col && (col.manual_fine_amount || 0) > 0)
+      );
+
+      await auth.db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+
+      // Update payment allocation
+      const { data, error } = await auth.db
+        .from('college_payments')
+        .update({
+          allocated_to_item_id: targetItemId,
+          item_id: targetItemId,
+          status: 'verified',
+          settled_at: new Date().toISOString(),
+          notes: `Manually allocated to Item #${targetItemId} by Admin`,
+        })
+        .eq('id', paymentId)
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, payment: data });
+    }
+
+    if (action === 'reject_payment') {
+      const paymentId = String(body?.paymentId || '');
+      const reason = String(body?.reason || 'Rejected by administration').trim();
+
+      if (!paymentId) {
+        return NextResponse.json({ error: 'paymentId is required.' }, { status: 400 });
+      }
+
+      const { data, error } = await auth.db
+        .from('college_payments')
+        .update({
+          status: 'rejected',
+          notes: reason,
+        })
+        .eq('id', paymentId)
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, payment: data });
+    }
+
+    return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  }
+}

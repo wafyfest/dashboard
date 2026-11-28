@@ -3,10 +3,13 @@
 import React from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
-import { AppealStatusBadge } from '@/components/ui/badge';
+import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
+import { CheckCircle2, FileText } from 'lucide-react';
+import { CollegePayment } from '@/lib/types/fest';
+import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
 
 interface ReplacementsTabProps {
   onRefresh?: () => void;
@@ -52,6 +55,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                 <TableHead className="font-heading font-bold text-xs text-[var(--text-secondary)]">Original Participant</TableHead>
                 <TableHead className="font-heading font-bold text-xs text-[var(--text-secondary)]">Replacement Student</TableHead>
                 <TableHead className="font-heading font-bold text-xs text-[var(--text-secondary)]">Reason</TableHead>
+                <TableHead className="font-heading font-bold text-xs text-[var(--text-secondary)] text-center">Fee Status</TableHead>
                 <TableHead className="font-heading font-bold text-xs text-[var(--text-secondary)]">Status</TableHead>
                 <TableHead className="text-right font-heading font-bold text-xs text-[var(--text-secondary)]">Action</TableHead>
               </TableRow>
@@ -59,7 +63,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
             <TableBody>
               {replacements.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-xs text-[var(--text-muted)] font-sans">
+                  <TableCell colSpan={8} className="text-center py-8 text-xs text-[var(--text-muted)] font-sans">
                     No replacement requests
                   </TableCell>
                 </TableRow>
@@ -119,6 +123,48 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                         </span>
                       </TableCell>
                       <TableCell className="text-xs text-[var(--text-secondary)] font-sans">{rep.reason}</TableCell>
+                      <TableCell className="text-center whitespace-nowrap">
+                        {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
+                          <div className="flex flex-col items-center">
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 200} Verified`}
+                            </Badge>
+                            {rep.razorpay_payment_id && (
+                              <span className="text-[9px] text-[var(--text-muted)] font-mono mt-0.5 max-w-[110px] truncate" title={rep.razorpay_payment_id}>
+                                {rep.razorpay_payment_id}
+                              </span>
+                            )}
+                            {rep.razorpay_payment_id && (
+                              <button
+                                onClick={() => {
+                                  const payObj: CollegePayment = {
+                                    id: rep.payment_id || `rep-${rep.id}`,
+                                    college_affl_no: Number(afflNo || 0),
+                                    amount: Number(rep.fee_amount || 200),
+                                    payment_reason: 'replacement',
+                                    payment_method: 'razorpay',
+                                    razorpay_payment_id: rep.razorpay_payment_id,
+                                    status: 'verified',
+                                    settled_at: rep.created_at || new Date().toISOString(),
+                                    created_at: rep.created_at || new Date().toISOString()
+                                  };
+                                  downloadPaymentReceipt({ payment: payObj, college: college || null });
+                                }}
+                                className="text-[9px] font-sans font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                                title="Download payment receipt"
+                              >
+                                <FileText className="w-2.5 h-2.5" /> Receipt
+                              </button>
+                            )}
+                          </div>
+                        ) : rep.payment_status === 'waived' ? (
+                          <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
+                        ) : (
+                          <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono">
+                            Unpaid
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <AppealStatusBadge status={rep.status} />
                       </TableCell>

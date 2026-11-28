@@ -1,0 +1,299 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Modal } from '@/components/ui/modal';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { College } from '@/lib/types/fest';
+import {
+  buildRazorpayPaymentUrl,
+  PaymentReasonCode,
+  RAZORPAY_SHORT_URL
+} from '@/lib/utils/razorpayUrl';
+import { festService } from '@/lib/services/festService';
+import {
+  CreditCard,
+  ExternalLink,
+  CheckCircle2,
+  Copy,
+  Check,
+  ShieldCheck,
+  Building2,
+  Receipt,
+  AlertCircle
+} from 'lucide-react';
+
+export interface CollegePaymentModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  college: Partial<College> & Pick<College, 'name' | 'affl_no'>;
+  amount: number;
+  reasonCode: PaymentReasonCode;
+  reasonLabel: string;
+  itemId?: number;
+  itemCode?: string;
+  itemName?: string;
+  onSuccess?: () => void;
+  onPaymentSuccess?: () => void;
+}
+
+export function CollegePaymentModal({
+  isOpen,
+  onClose,
+  college,
+  amount,
+  reasonCode,
+  reasonLabel,
+  itemId,
+  itemCode,
+  itemName,
+  onSuccess,
+  onPaymentSuccess,
+}: CollegePaymentModalProps) {
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [showManualRef, setShowManualRef] = useState(false);
+  const [razorpayPaymentId, setRazorpayPaymentId] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  const payerName =
+    (college as any).staff_coordinator_name ||
+    (college as any).coordinator_name ||
+    (college as any).team_manager_name ||
+    college.name;
+
+  const phone =
+    (college as any).staff_coordinator_phone ||
+    (college as any).coordinator_phone ||
+    (college as any).contact_no ||
+    '';
+
+  const email = (college as any).union_email || (college as any).coordinator_email || college.email || '';
+
+  const { url, token, collegeDropdown } = buildRazorpayPaymentUrl({
+    collegeAfflNo: college.affl_no,
+    collegeName: college.name,
+    amount,
+    reasonCode,
+    itemCode,
+    itemId,
+    payerName,
+    phone,
+    email,
+  });
+
+  const handleCopyToken = () => {
+    navigator.clipboard.writeText(token);
+    setCopiedToken(true);
+    setTimeout(() => setCopiedToken(false), 2000);
+  };
+
+  const handleProceedToRazorpay = () => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setShowManualRef(true);
+  };
+
+  const handleSubmitReference = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanId = razorpayPaymentId.trim();
+    if (!cleanId) return;
+
+    setIsSubmitting(true);
+    setErrorMessage('');
+    try {
+      const res = await festService.submitCollegePayment({
+        collegeAfflNo: college.affl_no,
+        amount,
+        razorpayPaymentId: cleanId,
+        paymentReason: reasonCode.toLowerCase(),
+        itemId,
+        eventCode: itemCode,
+        trackingToken: token,
+        notes: `Paid online for ${reasonLabel} - ${itemCode || ''} (ID: ${cleanId})`,
+      });
+
+      if (res.success) {
+        setSubmitSuccess(true);
+        if (onPaymentSuccess) onPaymentSuccess();
+        if (onSuccess) onSuccess();
+        setTimeout(() => {
+          onClose();
+          setSubmitSuccess(false);
+          setShowManualRef(false);
+          setRazorpayPaymentId('');
+        }, 2500);
+      } else {
+        setErrorMessage(res.error || 'Failed to record payment reference.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Official Online Payment (Razorpay)"
+      description="Pay fee/fine securely through the official Coordination of Islamic Colleges payment portal."
+      maxWidth="lg"
+    >
+      <div className="space-y-4">
+        {/* Payment Summary Header */}
+        <div className="p-4 rounded-xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/25 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-[var(--f-saffron)] text-[#090d1a] flex items-center justify-center font-bold">
+                <Receipt className="w-4 h-4" />
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {reasonLabel}
+                </span>
+                <h4 className="text-sm font-bold text-[var(--text-primary)]">
+                  {itemCode ? `${itemCode} • ${itemName || 'Event Fine'}` : 'Institutional Penalty / Fee'}
+                </h4>
+              </div>
+            </div>
+
+            <div className="text-right">
+              <span className="text-[10px] font-semibold text-[var(--text-muted)] block uppercase">
+                Payable Amount
+              </span>
+              <span className="text-xl font-black font-mono text-[var(--text-primary)]">
+                ₹{amount.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+
+          {/* Auto-filled details review */}
+          <div className="pt-2 border-t border-amber-500/15 grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <span className="text-[10px] text-[var(--text-muted)] block">Institution</span>
+              <span className="font-semibold text-[var(--text-primary)] truncate block" title={collegeDropdown}>
+                #{college.affl_no} {college.name}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] text-[var(--text-muted)] block">Payment Purpose</span>
+              <span className="font-semibold text-[var(--text-primary)] block">
+                Wafy Wafiyya Fest – Payment
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Tracking Token Badge */}
+        <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Event Tracking Token:</span>
+              <code className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] font-mono font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] border border-[var(--border-subtle)]">
+                {token}
+              </code>
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Auto-filled into Razorpay remarks so our system instantly waives this exact fine.
+            </p>
+          </div>
+
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={handleCopyToken}
+            className="shrink-0 h-7 text-xs font-semibold cursor-pointer"
+            title="Copy token to clipboard"
+          >
+            {copiedToken ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-500 mr-1" /> Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3 mr-1" /> Copy
+              </>
+            )}
+          </Button>
+        </div>
+
+        {/* Main Action Button */}
+        {!submitSuccess && (
+          <div className="space-y-2">
+            <Button
+              size="lg"
+              className="w-full bg-[var(--f-saffron)] hover:bg-[#e58a00] text-[#090d1a] font-bold text-sm shadow-md cursor-pointer flex items-center justify-center gap-2"
+              onClick={handleProceedToRazorpay}
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Proceed to Razorpay (₹{amount.toLocaleString('en-IN')})</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+            </Button>
+            <p className="text-[11px] text-center text-[var(--text-muted)]">
+              Opens the official CIC Razorpay gateway (`rzp.io/rzp/colleges`) with all fields pre-filled.
+            </p>
+          </div>
+        )}
+
+        {/* Success Banner */}
+        {submitSuccess && (
+          <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-center space-y-1">
+            <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-500" />
+            <h5 className="font-bold text-sm">Payment Reference Recorded!</h5>
+            <p className="text-xs text-emerald-700 dark:text-emerald-400">
+              Your payment reference has been submitted. The fine will be settled momentarily.
+            </p>
+          </div>
+        )}
+
+        {/* Fallback Reference Input Form */}
+        {showManualRef && !submitSuccess && (
+          <form onSubmit={handleSubmitReference} className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+              <span>Completed payment? Enter Payment ID to confirm instantly:</span>
+            </div>
+
+            {errorMessage && (
+              <p className="text-xs text-rose-500 font-medium">{errorMessage}</p>
+            )}
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={razorpayPaymentId}
+                onChange={e => setRazorpayPaymentId(e.target.value)}
+                placeholder="e.g. pay_Q8s7D9f0a or Bank UTR"
+                className="flex-1 px-3 py-2 text-xs font-mono font-bold bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                required
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSubmitting || !razorpayPaymentId.trim()}
+                className="shrink-0 font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+              >
+                {isSubmitting ? 'Recording...' : 'Confirm'}
+              </Button>
+            </div>
+            <p className="text-[10px] text-[var(--text-muted)]">
+              Tip: The Payment ID is shown on your Razorpay success receipt screen (starts with `pay_`).
+            </p>
+          </form>
+        )}
+
+        {/* Footer */}
+        <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
+          <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1">
+            <Building2 className="w-3 h-3 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]" />
+            CIC Official Merchant Gateway
+          </span>
+          <Button variant="ghost" size="xs" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

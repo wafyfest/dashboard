@@ -38,9 +38,9 @@ const HERO_SLIDES: HeroSlide[] = [
   },
   {
     id: 'concept',
-    src: '/hero-fest.jpeg',
-    alt: 'Wafy Wafiyya State Arts Fest official identity and emblem',
-    objectFit: 'object-contain bg-white',
+    src: '/images/fest-emblem.png',
+    alt: '14th Wafy Wafiyya State Arts Fest 2026 official emblem',
+    objectFit: 'object-contain p-8 bg-[#0b1022]',
   },
   {
     id: 'convocation',
@@ -208,8 +208,15 @@ export function FestHero() {
       aria-label="Fest Hero & Overview"
       className="relative overflow-hidden bg-[var(--f-canvas)] text-[var(--f-text-primary)] min-h-[92svh] lg:min-h-[100svh] flex flex-col justify-between w-full max-w-full"
     >
-      {/* Background Islamic Tile Pattern */}
-      <TilePattern id="tiles-hero" className="text-white opacity-[0.04]" />
+      {/* Official Floral Fan Pattern Watermark */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.04] bg-repeat"
+        style={{
+          backgroundImage: 'url(/images/fest-pattern.png)',
+          backgroundSize: '280px 265px',
+        }}
+        aria-hidden="true"
+      />
 
       {/* Atmospheric ambient lighting */}
       <div
@@ -471,7 +478,15 @@ export function FestHero() {
       </div>
 
       {/* ── Integrated Statistics Strip (Phase 5) ── */}
-      <div className="relative border-t border-white/10 bg-[var(--f-surface-subtle)]/90 backdrop-blur-md text-white shrink-0 z-20">
+      <div className="relative border-t border-white/10 bg-[var(--f-surface-subtle)]/90 backdrop-blur-md text-white shrink-0 z-20 overflow-hidden">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.035] bg-repeat"
+          style={{
+            backgroundImage: 'url(/images/fest-pattern.png)',
+            backgroundSize: '240px 228px',
+          }}
+          aria-hidden="true"
+        />
         <dl className="mx-auto grid max-w-7xl grid-cols-2 divide-x divide-y divide-white/10 sm:grid-cols-4 sm:divide-y-0 px-3 py-2 sm:py-3.5 sm:px-8 lg:px-12">
           {statsData.map(({ value, label, detail }) => (
             <div

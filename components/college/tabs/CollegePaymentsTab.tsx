@@ -1,0 +1,873 @@
+'use client';
+
+import React, { useState, useMemo, useEffect } from 'react';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { College, Item, Student, CollegePayment, LateRegistration } from '@/lib/types/fest';
+import { festService } from '@/lib/services/festService';
+import { useFest } from '@/lib/context/FestContext';
+import { formatIstDisplay } from '@/lib/utils/istDate';
+import { findStudentByIdentifier } from '@/lib/utils/studentIdentity';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
+import { PaymentReasonCode } from '@/lib/utils/razorpayUrl';
+import {
+  CreditCard,
+  AlertTriangle,
+  CheckCircle2,
+  Receipt,
+  RotateCcw,
+  ExternalLink,
+  ShieldAlert,
+  Search,
+  ArrowRight,
+  Clock,
+  Send,
+  HelpCircle,
+  Download,
+  Printer
+} from 'lucide-react';
+import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
+
+interface CollegePaymentsTabProps {
+  college?: College;
+  allItems?: Item[];
+  students?: Student[];
+  onRefresh?: () => void;
+  onNavigateTab?: (tabId: string) => void;
+}
+
+export function CollegePaymentsTab({
+  college,
+  allItems = [],
+  students = [],
+  onRefresh,
+  onNavigateTab
+}: CollegePaymentsTabProps) {
+  const { refreshKey, timeTick, triggerRefresh } = useFest();
+  const afflNo = college?.affl_no || college?.affiliation_no;
+  const numAffl = Number(afflNo);
+
+  const [activeSubTab, setActiveSubTab] = useState<'pending' | 'history' | 'submit'>('pending');
+  const [historySearch, setHistorySearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'pending' | 'rejected'>('all');
+
+  // Manual payment submission form state
+  const [manualPayId, setManualPayId] = useState('');
+  const [manualPayAmount, setManualPayAmount] = useState('');
+  const [manualPayReason, setManualPayReason] = useState('late_fine');
+  const [manualPayNotes, setManualPayNotes] = useState('');
+  const [isSubmittingManual, setIsSubmittingManual] = useState(false);
+  const [manualSubmitSuccess, setManualSubmitSuccess] = useState(false);
+  const [manualSubmitError, setManualSubmitError] = useState('');
+
+  // Payment modal state
+  const [paymentModalData, setPaymentModalData] = useState<{
+    isOpen: boolean;
+    amount: number;
+    reasonCode: PaymentReasonCode;
+    reasonLabel: string;
+    itemId?: number;
+    itemCode?: string;
+    itemName?: string;
+  } | null>(null);
+
+  // Prefetch payments on mount or when college changes
+  useEffect(() => {
+    if (numAffl && !isNaN(numAffl)) {
+      festService.fetchCollegePayments(numAffl);
+      festService.fetchLateRegistrationsForCollege(numAffl);
+    }
+  }, [numAffl, refreshKey]);
+
+  // Reactive Fine Summary
+  const fineSummary = useMemo(() => {
+    if (!numAffl || isNaN(numAffl)) {
+      return {
+        totalAutoFine: 0,
+        waivedAutoFine: 0,
+        pendingAutoFine: 0,
+        manualFine: 0,
+        manualFineReason: '',
+        netFine: 0,
+        hasActiveFine: false,
+      };
+    }
+    return festService.getCollegeFineSummary(numAffl);
+  }, [numAffl, refreshKey, timeTick]);
+
+  // Reactive Late Registrations for this College
+  const lateRegistrations = useMemo(() => {
+    if (!numAffl || isNaN(numAffl)) return [];
+    return festService.getLateRegistrations(numAffl);
+  }, [numAffl, refreshKey, timeTick]);
+
+  // Group late entries into pending vs waived
+  const pendingLateEntries = useMemo(() => {
+    return lateRegistrations.filter(r => !r.is_waived);
+  }, [lateRegistrations]);
+
+  const waivedLateEntries = useMemo(() => {
+    return lateRegistrations.filter(r => Boolean(r.is_waived));
+  }, [lateRegistrations]);
+
+  // Reactive Payments Ledger
+  const payments = useMemo(() => {
+    if (!numAffl || isNaN(numAffl)) return [];
+    return festService.getCollegePayments(numAffl);
+  }, [numAffl, refreshKey]);
+
+  // Quick lookup maps
+  const itemMap = useMemo(() => {
+    return new Map(allItems.map(i => [Number(i.item_id || i.id), i]));
+  }, [allItems]);
+
+  // Filtered payments list
+  const filteredPayments = useMemo(() => {
+    return payments.filter(p => {
+      const matchSearch =
+        !historySearch ||
+        (p.razorpay_payment_id && p.razorpay_payment_id.toLowerCase().includes(historySearch.toLowerCase())) ||
+        (p.tracking_token && p.tracking_token.toLowerCase().includes(historySearch.toLowerCase())) ||
+        (p.event_code && p.event_code.toLowerCase().includes(historySearch.toLowerCase())) ||
+        (p.payment_reason && p.payment_reason.toLowerCase().includes(historySearch.toLowerCase()));
+
+      const matchStatus = statusFilter === 'all' || p.status === statusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [payments, historySearch, statusFilter]);
+
+  // Manual payment submit handler
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!numAffl) return;
+    const cleanId = manualPayId.trim();
+    const cleanAmt = parseFloat(manualPayAmount);
+
+    if (!cleanId) {
+      setManualSubmitError('Please enter a valid Razorpay Payment ID (e.g. pay_...).');
+      return;
+    }
+    if (isNaN(cleanAmt) || cleanAmt <= 0) {
+      setManualSubmitError('Please enter a valid payment amount.');
+      return;
+    }
+
+    setIsSubmittingManual(true);
+    setManualSubmitError('');
+    try {
+      const res = await festService.submitCollegePayment({
+        collegeAfflNo: numAffl,
+        amount: cleanAmt,
+        razorpayPaymentId: cleanId,
+        paymentReason: manualPayReason,
+        notes: manualPayNotes ? `Manual submission: ${manualPayNotes}` : 'Manual reference submission from college panel',
+      });
+
+      if (res.success) {
+        setManualSubmitSuccess(true);
+        setManualPayId('');
+        setManualPayAmount('');
+        setManualPayNotes('');
+        triggerRefresh?.();
+        onRefresh?.();
+      } else {
+        setManualSubmitError(res.error || 'Failed to submit reference. Please check your Payment ID.');
+      }
+    } catch (err: any) {
+      setManualSubmitError(err.message || 'Network error submitting payment reference.');
+    } finally {
+      setIsSubmittingManual(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 1. TOP HEADER & SUMMARY METRICS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Net Outstanding Card */}
+        <Card className={`border ${fineSummary.netFine > 0 ? 'border-amber-500/50 bg-amber-500/[0.04]' : 'border-emerald-500/30 bg-emerald-500/[0.03]'}`}>
+          <CardContent className="p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider font-heading">
+                Net Outstanding
+              </span>
+              {fineSummary.netFine > 0 ? (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                  Due Now
+                </span>
+              ) : (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                  Clear
+                </span>
+              )}
+            </div>
+            <div className={`text-2xl font-black font-mono tracking-tight ${fineSummary.netFine > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              ₹{fineSummary.netFine.toLocaleString('en-IN')}
+            </div>
+            {fineSummary.netFine > 0 ? (
+              <Button
+                size="xs"
+                className="w-full mt-2 font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+                onClick={() => setPaymentModalData({
+                  isOpen: true,
+                  amount: fineSummary.netFine,
+                  reasonCode: 'ALL',
+                  reasonLabel: 'All Outstanding Fines',
+                })}
+              >
+                <CreditCard className="w-3.5 h-3.5" /> Pay All Fines
+              </Button>
+            ) : (
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 pt-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> All dues cleared
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Pending Late Entry Fines Card */}
+        <Card>
+          <CardContent className="p-4 space-y-1.5">
+            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider font-heading">
+              Late Registration Fines
+            </span>
+            <div className="text-2xl font-black font-mono text-[var(--text-primary)] tracking-tight">
+              ₹{fineSummary.pendingAutoFine.toLocaleString('en-IN')}
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {pendingLateEntries.length} event{pendingLateEntries.length !== 1 ? 's' : ''} pending
+              {fineSummary.waivedAutoFine > 0 && ` · ₹${fineSummary.waivedAutoFine.toLocaleString('en-IN')} waived`}
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Manual Fine Card */}
+        <Card>
+          <CardContent className="p-4 space-y-1.5">
+            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider font-heading">
+              Administrative Penalties
+            </span>
+            <div className="text-2xl font-black font-mono text-[var(--text-primary)] tracking-tight">
+              ₹{fineSummary.manualFine.toLocaleString('en-IN')}
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)] truncate">
+              {fineSummary.manualFineReason || 'No manual administrative penalties'}
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Payments Recorded */}
+        <Card>
+          <CardContent className="p-4 space-y-1.5">
+            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider font-heading">
+              Online Payments Made
+            </span>
+            <div className="text-2xl font-black font-mono text-[var(--text-primary)] tracking-tight">
+              {payments.length}
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Total Recorded: ₹{payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* 2. SUBTABS NAVIGATION */}
+      <div className="flex border-b border-[var(--border-subtle)] gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('pending')}
+          className={`pb-2.5 px-3 text-xs font-heading font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 ${
+            activeSubTab === 'pending'
+              ? 'border-[var(--f-saffron)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]'
+              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <AlertTriangle className="w-3.5 h-3.5" />
+          Pending Fines
+          {pendingLateEntries.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+              {pendingLateEntries.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('history')}
+          className={`pb-2.5 px-3 text-xs font-heading font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 ${
+            activeSubTab === 'history'
+              ? 'border-[var(--f-saffron)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]'
+              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Receipt className="w-3.5 h-3.5" />
+          Payment History & Receipts
+          {payments.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+              {payments.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('submit')}
+          className={`pb-2.5 px-3 text-xs font-heading font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 ${
+            activeSubTab === 'submit'
+              ? 'border-[var(--f-saffron)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]'
+              : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Send className="w-3.5 h-3.5" />
+          Submit Payment ID
+        </button>
+      </div>
+
+      {/* 3. TAB CONTENT */}
+
+      {/* SUBTAB 1: PENDING FINES */}
+      {activeSubTab === 'pending' && (
+        <div className="space-y-4">
+          {pendingLateEntries.length === 0 && fineSummary.manualFine === 0 ? (
+            <Card>
+              <CardContent className="p-8 text-center space-y-3">
+                <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <h3 className="font-heading font-bold text-sm text-[var(--text-primary)]">
+                  No Pending Fines
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
+                  All registrations and fees for your institution are fully cleared. No outstanding dues are currently pending.
+                </p>
+                {onNavigateTab && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onNavigateTab('registration')}
+                    className="text-xs font-heading font-semibold mt-2"
+                  >
+                    View Registered Events <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              {/* Manual Fine Banner if any */}
+              {fineSummary.manualFine > 0 && (
+                <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.04] flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="text-xs font-bold text-[var(--text-primary)]">
+                        Administrative Penalty: ₹{fineSummary.manualFine.toLocaleString('en-IN')}
+                      </strong>
+                      <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        {fineSummary.manualFineReason || 'Central fest committee administrative penalty.'}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="xs"
+                    className="bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                    onClick={() => setPaymentModalData({
+                      isOpen: true,
+                      amount: fineSummary.manualFine,
+                      reasonCode: 'MANUAL',
+                      reasonLabel: 'Manual Administrative Penalty',
+                    })}
+                  >
+                    <CreditCard className="w-3 h-3 mr-1" /> Pay Penalty (₹{fineSummary.manualFine})
+                  </Button>
+                </div>
+              )}
+
+              {/* Pending Late Event Entries Table */}
+              {pendingLateEntries.length > 0 && (
+                <Card>
+                  <CardHeader className="p-4 pb-2">
+                    <CardTitle className="text-sm font-heading flex items-center justify-between">
+                      <span>Itemized Event Fines Pending Clearance ({pendingLateEntries.length})</span>
+                      <Button
+                        size="xs"
+                        className="font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs cursor-pointer"
+                        onClick={() => setPaymentModalData({
+                          isOpen: true,
+                          amount: fineSummary.netFine,
+                          reasonCode: 'ALL',
+                          reasonLabel: 'All Outstanding Fines',
+                        })}
+                      >
+                        <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay All (₹{fineSummary.netFine})
+                      </Button>
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Late registration fines incurred for entries submitted during the fine or super fine windows. Pay each fine or clear all in one go.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <Table containerClassName="overflow-x-auto border-t border-[var(--border-subtle)]">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-12 text-center">#</TableHead>
+                          <TableHead>Event Details</TableHead>
+                          <TableHead>Participant</TableHead>
+                          <TableHead className="text-center">Tier</TableHead>
+                          <TableHead className="text-right">Fine Amount</TableHead>
+                          <TableHead className="text-center">Action</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {pendingLateEntries.map((reg, idx) => {
+                          const itm = itemMap.get(Number(reg.item_id));
+                          const itemCode = itm?.item_code || itm?.code || `ITM-${reg.item_id}`;
+                          const itemName = itm?.name_eng || itm?.name || `Event #${reg.item_id}`;
+                          const fineAmt = Number(reg.fine_amount) || (reg.fine_tier === 'super_fine' ? 1000 : 500);
+                          const student = findStudentByIdentifier(students, reg.chest_no || (reg as any).cic_no, numAffl);
+
+                          return (
+                            <TableRow key={reg.id || idx}>
+                              <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono font-bold text-xs px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                                      {itemCode}
+                                    </span>
+                                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                                      {itemName}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-[var(--text-muted)] flex items-center gap-2">
+                                    <span>{itm?.category || 'General'}</span>
+                                    <span>·</span>
+                                    <span>{itm?.mode || 'onstage'}</span>
+                                    {reg.registered_at && (
+                                      <>
+                                        <span>·</span>
+                                        <span>Registered: {formatIstDisplay(reg.registered_at)}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-0.5">
+                                  <span className="font-mono text-xs font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
+                                    {reg.chest_no || '—'}
+                                  </span>
+                                  {student?.name && (
+                                    <p className="text-xs text-[var(--text-primary)] truncate max-w-[160px]">
+                                      {student.name}
+                                    </p>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-center">
+                                <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                                  reg.fine_tier === 'super_fine'
+                                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                }`}>
+                                  {reg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Fine'}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <span className="font-mono font-bold text-sm text-rose-500">
+                                  ₹{fineAmt.toLocaleString('en-IN')}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-center">
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => setPaymentModalData({
+                                    isOpen: true,
+                                    amount: fineAmt,
+                                    reasonCode: reg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
+                                    reasonLabel: reg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
+                                    itemId: Number(reg.item_id),
+                                    itemCode,
+                                    itemName,
+                                  })}
+                                  className="h-7 px-2.5 text-xs font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+                                >
+                                  <CreditCard className="w-3 h-3 mr-1" /> Pay Fine
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
+
+          {/* Settled / Waived Fines Section */}
+          {waivedLateEntries.length > 0 && (
+            <Card>
+              <CardHeader className="p-4 pb-2">
+                <CardTitle className="text-xs font-heading uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  Cleared / Waived Fines History ({waivedLateEntries.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto">
+                  {waivedLateEntries.map((reg, idx) => {
+                    const itm = itemMap.get(Number(reg.item_id));
+                    const itemCode = itm?.item_code || itm?.code || `ITM-${reg.item_id}`;
+                    const itemName = itm?.name_eng || itm?.name || `Event #${reg.item_id}`;
+                    return (
+                      <div key={reg.id || idx} className="p-2.5 px-4 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-[11px] text-[var(--text-primary)]">
+                            {itemCode}
+                          </span>
+                          <span className="text-[var(--text-secondary)] truncate max-w-xs">
+                            {itemName}
+                          </span>
+                          <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                            ({reg.chest_no})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="line-through text-[var(--text-muted)] font-mono text-[11px]">
+                            ₹{reg.fine_amount || 500}
+                          </span>
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
+                            Cleared
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 2: PAYMENT HISTORY & RECEIPTS */}
+      {activeSubTab === 'history' && (
+        <Card>
+          <CardHeader className="p-4 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-heading">Online Payment Receipts & History</CardTitle>
+                <CardDescription className="text-xs">
+                  All transactions captured through Razorpay or submitted for reconciliation.
+                </CardDescription>
+              </div>
+
+              {/* Search & Filter Controls */}
+              <div className="flex items-center gap-2">
+                <div className="relative w-44">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={e => setHistorySearch(e.target.value)}
+                    placeholder="Search ID, event..."
+                    className="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={e => setStatusFilter(e.target.value as any)}
+                  aria-label="Filter payments by status"
+                  className="text-xs py-1 px-2 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none"
+                >
+                  <option value="all">All Status</option>
+                  <option value="verified">Verified</option>
+                  <option value="pending">Pending</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {filteredPayments.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[var(--text-muted)] space-y-1.5">
+                <Receipt className="w-8 h-8 opacity-40 mx-auto" />
+                <p className="font-semibold text-[var(--text-secondary)]">No payment records found.</p>
+                <p className="text-[11px]">When you pay online via Razorpay, receipts will appear here automatically.</p>
+              </div>
+            ) : (
+              <Table containerClassName="overflow-x-auto border-t border-[var(--border-subtle)]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-12 text-center">#</TableHead>
+                    <TableHead>Payment Reference</TableHead>
+                    <TableHead>Purpose & Event</TableHead>
+                    <TableHead>Date & Time</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead className="text-center">Status</TableHead>
+                    <TableHead className="text-center">Receipt</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredPayments.map((pay, idx) => (
+                    <TableRow key={pay.id || idx}>
+                      <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
+                        {idx + 1}
+                      </TableCell>
+                      <TableCell>
+                        <div className="space-y-0.5">
+                          <span className="font-mono text-xs font-bold text-[var(--text-primary)] block">
+                            {pay.razorpay_payment_id || 'Direct Manual Submission'}
+                          </span>
+                          {pay.tracking_token && (
+                            <span className="font-mono text-[10px] text-[var(--text-muted)] block">
+                              Token: {pay.tracking_token}
+                            </span>
+                          )}
+                          {pay.payer_email && (
+                            <span className="text-[10px] text-[var(--text-muted)] block">
+                              Payer: {pay.payer_email}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-semibold uppercase tracking-wider block font-heading">
+                            {(pay.payment_reason || 'General Payment').replace(/_/g, ' ')}
+                          </span>
+                          {pay.event_code && (
+                            <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-bold text-[var(--text-primary)] inline-block">
+                              Event: {pay.event_code}
+                            </span>
+                          )}
+                          {pay.allocated_to_item_id && (
+                            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium block">
+                              Allocated to Item #{pay.allocated_to_item_id}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs text-[var(--text-secondary)] whitespace-nowrap">
+                        {pay.created_at ? formatIstDisplay(pay.created_at) : '—'}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                        ₹{Number(pay.amount).toLocaleString('en-IN')}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <Badge
+                          className={
+                            pay.status === 'verified'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                              : pay.status === 'rejected'
+                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30'
+                          }
+                        >
+                          {pay.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => {
+                              const itm = itemMap.get(Number(pay.allocated_to_item_id || pay.item_id));
+                              downloadPaymentReceipt({
+                                payment: pay,
+                                college,
+                                item: itm,
+                              });
+                            }}
+                            className="h-6.5 px-2 text-[11px] font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                            title="Download PDF Receipt"
+                          >
+                            <Download className="w-3 h-3 mr-1" /> PDF
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => {
+                              const itm = itemMap.get(Number(pay.allocated_to_item_id || pay.item_id));
+                              openPaymentReceiptInNewTab({
+                                payment: pay,
+                                college,
+                                item: itm,
+                              });
+                            }}
+                            className="h-6.5 w-6.5 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            title="Print / View Receipt"
+                          >
+                            <Printer className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* SUBTAB 3: SUBMIT PAYMENT REFERENCE ID */}
+      {activeSubTab === 'submit' && (
+        <Card className="max-w-xl mx-auto">
+          <CardHeader className="p-4 sm:p-6 pb-2">
+            <CardTitle className="text-base font-heading flex items-center gap-2">
+              <Send className="w-4 h-4 text-[var(--f-saffron)]" />
+              Submit Razorpay Payment ID
+            </CardTitle>
+            <CardDescription className="text-xs">
+              If you completed a payment on the CIC Razorpay page directly or your webhook confirmation was delayed, enter your Payment ID below for instant reconciliation.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-4 sm:p-6 pt-2">
+            {manualSubmitSuccess ? (
+              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-900 dark:text-emerald-200 text-xs space-y-2 text-center">
+                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                <h4 className="font-heading font-bold text-sm">Payment Reference Recorded</h4>
+                <p>
+                  Your payment ID has been logged and submitted for credit reconciliation. It will be verified and matched against your outstanding fines.
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setManualSubmitSuccess(false);
+                    setActiveSubTab('history');
+                  }}
+                  className="mt-2 text-xs font-heading font-semibold"
+                >
+                  View in Payment History
+                </Button>
+              </div>
+            ) : (
+              <form onSubmit={handleManualSubmit} className="space-y-3.5">
+                {manualSubmitError && (
+                  <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{manualSubmitError}</span>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] font-heading">
+                    Razorpay Payment ID *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. pay_P2K9x8L1mM..."
+                    value={manualPayId}
+                    onChange={e => setManualPayId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  />
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    You can find this in the SMS / Email confirmation sent by Razorpay immediately after payment.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)] font-heading">
+                      Amount Paid (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      step="1"
+                      placeholder="e.g. 500"
+                      value={manualPayAmount}
+                      onChange={e => setManualPayAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--f-saffron)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)] font-heading">
+                      Payment Purpose
+                    </label>
+                    <select
+                      value={manualPayReason}
+                      onChange={e => setManualPayReason(e.target.value)}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none"
+                    >
+                      <option value="late_fine">Late Registration Fine</option>
+                      <option value="super_fine">Super Fine</option>
+                      <option value="manual_fine">Manual Administrative Fine</option>
+                      <option value="appeal">Appeal Fee</option>
+                      <option value="replacement">Participant Replacement Fee</option>
+                      <option value="wsf_fund">WSF Event Fund</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-[var(--text-secondary)] font-heading">
+                    Notes / Remarks (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Paid for Arabic Essay SE091"
+                    value={manualPayNotes}
+                    onChange={e => setManualPayNotes(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={isSubmittingManual}
+                  className="w-full font-bold bg-[var(--f-saffron)] text-[#090d1a] hover:brightness-110 cursor-pointer shadow-xs pt-2"
+                >
+                  {isSubmittingManual ? 'Submitting Reference...' : 'Submit Payment Reference'}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Online Payment Modal */}
+      {paymentModalData?.isOpen && college && (
+        <CollegePaymentModal
+          isOpen={paymentModalData.isOpen}
+          onClose={() => setPaymentModalData(null)}
+          college={{
+            id: college.id,
+            name: college.name,
+            affl_no: numAffl,
+            address: college.address,
+          }}
+          amount={paymentModalData.amount}
+          reasonCode={paymentModalData.reasonCode}
+          reasonLabel={paymentModalData.reasonLabel}
+          itemId={paymentModalData.itemId}
+          itemCode={paymentModalData.itemCode}
+          itemName={paymentModalData.itemName}
+          onPaymentSuccess={() => {
+            festService.fetchLateRegistrationsForCollege(numAffl);
+            festService.fetchCollegePayments(numAffl);
+            triggerRefresh?.();
+            onRefresh?.();
+          }}
+        />
+      )}
+    </div>
+  );
+}

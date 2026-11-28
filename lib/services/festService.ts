@@ -21,6 +21,7 @@ import {
   LeaderboardEntry,
   SubmissionEntry,
   LateRegistration,
+  CollegePayment,
   SystemAuditLog,
   UserRole,
   Profile,
@@ -35,6 +36,8 @@ import {
   isSubmissionEvent,
   isStageVenueApplicable,
   isScreeningEvent,
+  isSpecialEvent,
+  isGeneralEvent,
   isNonTabulationEvent,
   getItemParticipantBounds,
   isSpecialGroupEvent,
@@ -135,7 +138,10 @@ class FestService {
     // Attempt hydration from persistent client session storage if memory cache is empty
     if (this.isClient) {
       try {
-        const item = sessionStorage.getItem('arts_fest_' + key);
+        let item = sessionStorage.getItem('arts_fest_' + key);
+        if (!item && key === 'festSettings') {
+          item = localStorage.getItem('arts_fest_' + key);
+        }
         if (item) {
           const parsed = JSON.parse(item);
           if (parsed !== null && parsed !== undefined) {
@@ -176,7 +182,7 @@ class FestService {
     'topics'
   ];
 
-  private setStorage<T>(key: string, value: T): void {
+  public setStorage<T>(key: string, value: T): void {
     this.cache[key] = value;
     if (key === 'chest_no' && Array.isArray(value)) {
       registerChestNoMapping(value as any);
@@ -185,6 +191,9 @@ class FestService {
       try {
         if (this.PERSISTED_STORAGE_KEYS.includes(key) && value !== null && value !== undefined) {
           sessionStorage.setItem('arts_fest_' + key, JSON.stringify(value));
+          if (key === 'festSettings') {
+            localStorage.setItem('arts_fest_' + key, JSON.stringify(value));
+          }
         }
       } catch (e) {
         // Ignore storage errors (e.g. quota)
@@ -285,6 +294,9 @@ class FestService {
         console.warn('Supabase sync error (fest_settings):', festErr.message);
         hasError = true;
       } else if (festData) {
+        if (festData.replacement_fee !== undefined && festData.replacement_fee !== null) {
+          festData.replacement_fee = Number(festData.replacement_fee);
+        }
         this.setStorage('festSettings', festData);
       }
 
@@ -654,6 +666,7 @@ class FestService {
           const rep = findStudentByIdentifier(students, r.replacement_student_id);
           const reg = registrations.find(reg => reg.id === r.registration_id);
           return {
+            ...r,
             id: r.id,
             registration_id: r.registration_id,
             original_student_id: r.original_student_id,
@@ -661,6 +674,11 @@ class FestService {
             reason: r.reason,
             status: r.status as AppealStatus,
             created_at: r.created_at,
+            fee_amount: r.fee_amount ? Number(r.fee_amount) : undefined,
+            payment_id: r.payment_id || undefined,
+            razorpay_payment_id: r.razorpay_payment_id || undefined,
+            payment_status: r.payment_status || undefined,
+            admin_remarks: r.admin_remarks || undefined,
             registration: reg,
             original_student: orig,
             replacement_student: rep
@@ -955,6 +973,7 @@ class FestService {
       .on('broadcast', { event: 'lock_change' }, triggerDebouncedSync)
       .on('broadcast', { event: 'registration_change' }, triggerDebouncedSync)
       .on('broadcast', { event: 'result_change' }, triggerDebouncedSync)
+      .on('broadcast', { event: 'settings_change' }, triggerDebouncedSync)
       .subscribe((status: string) => {
         if (status === 'SUBSCRIBED') {
           console.info('⚡ Supabase Realtime channel connected: Live updates active across all tables including audit logs.');
@@ -980,9 +999,102 @@ class FestService {
       reg_deadline: defaultRegIso,
       fine_deadline: defaultRegIso,
       volunteer_reg_locked: false,
-      hall_ticket_download_enabled: false
+      hall_ticket_download_enabled: false,
+      replacement_fee: 200,
+      replacement_locked: false,
+      replacement_locked_onstage: false,
+      replacement_locked_offstage: false,
+      replacement_locked_submission: false,
+      replacement_locked_screening: false,
+      replacement_locked_general: false,
+      replacement_locked_special: false
     };
-    return this.getStorage('festSettings', defaultSettings);
+    // Merge stored value with defaults so newly added columns (e.g. replacement_locked_onstage)
+    // are always present even if the cached object was stored before those columns were added.
+    const stored = this.getStorage('festSettings', defaultSettings);
+    return { ...defaultSettings, ...stored };
+  }
+
+  public getReplacementFee(): number {
+    const fee: any = this.getFestSettings().replacement_fee;
+    if (fee !== undefined && fee !== null && fee !== '') {
+      const num = Number(fee);
+      if (!isNaN(num)) return num;
+    }
+    return 200;
+  }
+
+  public isReplacementLockedGlobal(): boolean {
+    return Boolean(this.getFestSettings().replacement_locked);
+  }
+
+  public isReplacementLockedForMode(mode?: string | null): boolean {
+    const s = this.getFestSettings();
+    if (s.replacement_locked) return true;
+    const m = (mode || '').toLowerCase().trim();
+    if (m === 'onstage' || m === 'on_stage' || m === 'on stage') {
+      return Boolean(s.replacement_locked_onstage);
+    }
+    if (m === 'submission') {
+      return Boolean(s.replacement_locked_submission);
+    }
+    if (m === 'screening') {
+      return Boolean(s.replacement_locked_screening);
+    }
+    if (m === 'general') {
+      return Boolean(s.replacement_locked_general);
+    }
+    if (m === 'special') {
+      return Boolean(s.replacement_locked_special);
+    }
+    return Boolean(s.replacement_locked_offstage);
+  }
+
+  public isReplacementLockedForItem(item?: Item | null, settings?: FestSettings): boolean {
+    const s = settings || this.getFestSettings();
+    if (s.replacement_locked) return true;
+    if (!item) return false;
+
+    if (s.replacement_locked_special && isSpecialEvent(item)) return true;
+    if (s.replacement_locked_screening && isScreeningEvent(item)) return true;
+    if (s.replacement_locked_submission && isSubmissionEvent(item)) return true;
+    if (s.replacement_locked_general && isGeneralEvent(item)) return true;
+
+    const stageMode = getEffectiveStageMode(item);
+    if (stageMode === 'onstage' && s.replacement_locked_onstage) return true;
+    if (stageMode === 'offstage' && s.replacement_locked_offstage) return true;
+
+    return false;
+  }
+
+  public getReplacementLockReasonForItem(item?: Item | null, settings?: FestSettings): { isLocked: boolean; reason: string } {
+    const s = settings || this.getFestSettings();
+    if (s.replacement_locked) {
+      return { isLocked: true, reason: 'Emergency participant replacements are locked globally across all events.' };
+    }
+    if (!item) return { isLocked: false, reason: '' };
+
+    if (s.replacement_locked_special && isSpecialEvent(item)) {
+      return { isLocked: true, reason: 'Participant replacements for Special Program events are currently locked.' };
+    }
+    if (s.replacement_locked_screening && isScreeningEvent(item)) {
+      return { isLocked: true, reason: 'Participant replacements for Screening events are currently locked.' };
+    }
+    if (s.replacement_locked_submission && isSubmissionEvent(item)) {
+      return { isLocked: true, reason: 'Participant replacements for Submission events are currently locked.' };
+    }
+    if (s.replacement_locked_general && isGeneralEvent(item)) {
+      return { isLocked: true, reason: 'Participant replacements for General Category events are currently locked.' };
+    }
+    const stageMode = getEffectiveStageMode(item);
+    if (stageMode === 'onstage' && s.replacement_locked_onstage) {
+      return { isLocked: true, reason: 'Participant replacements for On-Stage events are currently locked.' };
+    }
+    if (stageMode === 'offstage' && s.replacement_locked_offstage) {
+      return { isLocked: true, reason: 'Participant replacements for Off-Stage events are currently locked.' };
+    }
+
+    return { isLocked: false, reason: '' };
   }
 
   public isVolunteerRegistrationLocked(): boolean {
@@ -1041,6 +1153,11 @@ class FestService {
 
     if (supabase) {
       try {
+        supabase.channel('fest_realtime_sync').send({
+          type: 'broadcast',
+          event: 'settings_change',
+          payload: { settings: updated }
+        }).catch(() => {});
         await this.postServerApi('/api/admin/settings', { settings: updated });
       } catch (err: any) {
         console.error('Failed to update fest settings in Supabase:', err?.message || err);
@@ -2434,6 +2551,91 @@ class FestService {
     }
 
     return { success: true, count: removedCount };
+  }
+
+  // --- College Payments & Razorpay Reconciliation ---
+  public getCollegePayments(collegeAfflNoOrId?: number | string): CollegePayment[] {
+    const list = this.getStorage<CollegePayment[]>('college_payments', []);
+    if (!collegeAfflNoOrId) return list;
+    const col = this.getCollege(collegeAfflNoOrId);
+    const affl = col ? col.affl_no : Number(collegeAfflNoOrId);
+    return list.filter(p => Number(p.college_affl_no) === affl);
+  }
+
+  public async fetchCollegePayments(afflNo?: number): Promise<CollegePayment[]> {
+    if (supabase) {
+      try {
+        let url = '/api/payments';
+        if (afflNo) url += `?afflNo=${afflNo}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const json = await res.json();
+          const payments: CollegePayment[] = json.payments || [];
+          const allStored = this.getStorage<CollegePayment[]>('college_payments', []);
+          const numAffl = Number(afflNo);
+          const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
+          this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
+          return this.getCollegePayments(afflNo);
+        }
+      } catch (err) {
+        console.warn('Notice: fetchCollegePayments error:', err);
+      }
+    }
+    return this.getCollegePayments(afflNo);
+  }
+
+  public async submitCollegePayment(payload: {
+    collegeAfflNo: number;
+    amount: number;
+    razorpayPaymentId?: string;
+    paymentReason?: string;
+    itemId?: number;
+    eventCode?: string;
+    notes?: string;
+    trackingToken?: string;
+  }): Promise<{ success: boolean; payment?: CollegePayment; error?: string }> {
+    try {
+      const res = await fetch('/api/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Failed to submit payment.' };
+      }
+      await this.fetchCollegePayments(payload.collegeAfflNo);
+      return { success: true, payment: data.payment };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error' };
+    }
+  }
+
+  public async allocatePaymentCredit(
+    paymentId: string,
+    itemId: number,
+    collegeAfflNo: number
+  ): Promise<boolean> {
+    try {
+      const res = await fetch('/api/payments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'allocate_payment',
+          paymentId,
+          itemId,
+          collegeAfflNo,
+        }),
+      });
+      if (res.ok) {
+        await this.fetchCollegePayments(collegeAfflNo);
+        await this.fetchLateRegistrationsForCollege(collegeAfflNo);
+        return true;
+      }
+    } catch (err) {
+      console.warn('allocatePaymentCredit error:', err);
+    }
+    return false;
   }
 
   public getStudent(idOrChest: string): Student | undefined {
@@ -4332,8 +4534,16 @@ class FestService {
     registrationId: string,
     origStudentId: string,
     newStudentId: string,
-    reason: string
+    reason: string,
+    paymentDetails?: {
+      paymentId?: string;
+      razorpayPaymentId?: string;
+    }
   ): Promise<{ success: boolean; replacement?: Replacement; error?: string }> {
+    const cleanReason = (reason || '').trim();
+    if (!cleanReason) {
+      return { success: false, error: 'A valid reason for substitution is mandatory.' };
+    }
     const list = this.getStorage<Replacement[]>('replacements', []);
     const students = this.getStudents();
     const registrations = this.getRegistrations();
@@ -4382,7 +4592,9 @@ class FestService {
           original_student_id: origUuid,
           replacement_student_id: repUuid,
           reason,
-          status: 'Pending'
+          status: 'Pending',
+          payment_id: paymentDetails?.paymentId || null,
+          razorpay_payment_id: paymentDetails?.razorpayPaymentId || null,
         },
       });
       data = res.data;

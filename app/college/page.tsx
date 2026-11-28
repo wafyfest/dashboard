@@ -23,7 +23,8 @@ import {
   CheckCircle2,
   Building2,
   Trophy,
-  FileText
+  FileText,
+  CreditCard
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { useFest } from '@/lib/context/FestContext';
@@ -65,6 +66,8 @@ import { CollegeVolunteersTab } from '@/components/college/tabs/CollegeVolunteer
 import { PreFestEventsCollegeTab } from '@/components/college/tabs/PreFestEventsCollegeTab';
 import { CollegeResultsTab } from '@/components/college/tabs/CollegeResultsTab';
 import { CollegeTopicsTab } from '@/components/college/tabs/CollegeTopicsTab';
+import { CollegePaymentsTab } from '@/components/college/tabs/CollegePaymentsTab';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 
 export default function CollegePortalPage() {
   const { currentCollegeId, currentCollegeAfflNo, festSettings, refreshKey, triggerRefresh, isAuthenticated, isLoadingAuth, timeTick } = useFest();
@@ -74,11 +77,21 @@ export default function CollegePortalPage() {
 
   useEffect(() => {
     setIsMounted(true);
-
   }, []);
 
+  const college = useMemo(
+    () => festService.getCollege(currentCollegeId),
+    [currentCollegeId, refreshKey]
+  );
+
+  const collegeFineSummary = useMemo(() => {
+    const affl = currentCollegeAfflNo || (college ? college.affl_no : undefined);
+    if (!affl) return { netFine: 0, hasActiveFine: false, pendingAutoFine: 0, manualFine: 0, manualFineReason: '', totalAutoFine: 0, waivedAutoFine: 0 };
+    return festService.getCollegeFineSummary(affl);
+  }, [currentCollegeAfflNo, college, refreshKey, timeTick]);
+
   // Navigation Items
-  const navItems: NavItem[] = [
+  const navItems: NavItem[] = useMemo(() => [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'registration', label: 'Registration', icon: ClipboardPen },
     { id: 'prefest_events_registration', label: 'Pre-Fest Registration', icon: Sparkles },
@@ -88,10 +101,16 @@ export default function CollegePortalPage() {
     { id: 'schedule', label: 'Schedule', icon: Calendar },
     { id: 'topics', label: 'Topics', icon: FileText },
     { id: 'results', label: 'Results', icon: Trophy },
+    {
+      id: 'payments',
+      label: 'Payments',
+      icon: CreditCard,
+      badge: collegeFineSummary.netFine > 0 ? `₹${collegeFineSummary.netFine}` : undefined
+    },
     { id: 'admit_card', label: 'Hall Ticket', icon: Contact },
     { id: 'appeals', label: 'Appeals', icon: ShieldAlert },
     { id: 'replacements', label: 'Replacements', icon: UserPlus }
-  ];
+  ], [collegeFineSummary.netFine]);
 
   // Modals state
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(false);
@@ -112,10 +131,25 @@ export default function CollegePortalPage() {
     reason: ''
   });
 
-  const college = useMemo(
-    () => festService.getCollege(currentCollegeId),
-    [currentCollegeId, refreshKey]
-  );
+  // Replacement fee & payment verification state
+  const [replacementPaymentModalOpen, setReplacementPaymentModalOpen] = useState(false);
+  const [replacementPaymentVerified, setReplacementPaymentVerified] = useState(false);
+  const [replacementPaymentRefId, setReplacementPaymentRefId] = useState('');
+  const [replacementPaymentRecordId, setReplacementPaymentRecordId] = useState('');
+  const [isVerifyingReplacementPayment, setIsVerifyingReplacementPayment] = useState(false);
+  const [replacementPaymentError, setReplacementPaymentError] = useState('');
+  const [finePaymentModalOpen, setFinePaymentModalOpen] = useState(false);
+  const [fineHazardPopupOpen, setFineHazardPopupOpen] = useState(false);
+  const [fineHazardDismissed, setFineHazardDismissed] = useState(false);
+
+  // Auto-open hazard popup once per session when active fine is detected
+  useEffect(() => {
+    if (collegeFineSummary.hasActiveFine && collegeFineSummary.netFine > 0 && !fineHazardDismissed) {
+      const timer = setTimeout(() => setFineHazardPopupOpen(true), 800);
+      return () => clearTimeout(timer);
+    }
+  }, [collegeFineSummary.hasActiveFine, collegeFineSummary.netFine, fineHazardDismissed]);
+
   const allItems = useMemo(
     () => festService.getItems(),
     [refreshKey]
@@ -297,6 +331,31 @@ export default function CollegePortalPage() {
       return true;
     });
   }, [replacementForm.registrationId, registrations, allItems, students]);
+
+  const configuredReplacementFee = festSettings?.replacement_fee !== undefined
+    ? Number(festSettings.replacement_fee)
+    : festService.getReplacementFee();
+
+  const isReplacementLockedGlobal = Boolean(festSettings?.replacement_locked);
+
+  const selectedReplacementReg = useMemo(() => {
+    return registrations.find(r => r.id === replacementForm.registrationId);
+  }, [registrations, replacementForm.registrationId]);
+
+  const selectedReplacementItem = useMemo(() => {
+    if (!selectedReplacementReg) return null;
+    return allItems.find(i => Number(i.item_id || i.id) === Number(selectedReplacementReg.item_id)) || null;
+  }, [allItems, selectedReplacementReg]);
+
+  const replacementLockInfo = useMemo(() => {
+    if (isReplacementLockedGlobal) {
+      return { isLocked: true, reason: 'Emergency participant replacements are currently locked globally by the Fest Directorate.' };
+    }
+    if (selectedReplacementItem) {
+      return festService.getReplacementLockReasonForItem(selectedReplacementItem, festSettings);
+    }
+    return { isLocked: false, reason: '' };
+  }, [isReplacementLockedGlobal, selectedReplacementItem, festSettings, refreshKey]);
 
   // Category counts calculated in a single pass using normalized phase keys (memoized)
   const categoryCards = useMemo(() => {
@@ -567,10 +626,83 @@ export default function CollegePortalPage() {
     alert('Appeal submitted to the Fest Executive Committee.');
   };
 
+  const handleOpenReplacementModal = () => {
+    setIsReplacementModalOpen(true);
+    if (configuredReplacementFee === 0) {
+      setReplacementPaymentVerified(true);
+      setReplacementPaymentRefId('FEE_EXEMPT');
+      setReplacementPaymentRecordId('');
+    } else {
+      setReplacementPaymentVerified(false);
+      setReplacementPaymentRefId('');
+      setReplacementPaymentRecordId('');
+    }
+    setReplacementPaymentError('');
+  };
+
+  const handleAutoDetectReplacementPayment = async () => {
+    if (configuredReplacementFee === 0) {
+      setReplacementPaymentVerified(true);
+      setReplacementPaymentRefId('FEE_EXEMPT');
+      return;
+    }
+    const affl = currentCollegeAfflNo || college?.affl_no;
+    if (!affl) return;
+    setIsVerifyingReplacementPayment(true);
+    setReplacementPaymentError('');
+    try {
+      const payments = await festService.fetchCollegePayments(Number(affl));
+      const replacementsList = festService.getReplacements();
+      const usedPaymentIds = new Set(
+        replacementsList
+          .map(r => r.payment_id || r.razorpay_payment_id)
+          .filter(Boolean)
+      );
+
+      const matched = payments.find(p => {
+        if (p.status !== 'verified') return false;
+        if (Number(p.amount) < configuredReplacementFee) return false;
+        if (usedPaymentIds.has(p.id) || (p.razorpay_payment_id && usedPaymentIds.has(p.razorpay_payment_id))) {
+          return false;
+        }
+        const reason = (p.payment_reason || '').toLowerCase();
+        const token = (p.tracking_token || '').toUpperCase();
+        return reason === 'replacement' || reason === 'replace' || token.includes('REPLACE') || Number(p.amount) === configuredReplacementFee;
+      });
+
+      if (matched) {
+        setReplacementPaymentVerified(true);
+        setReplacementPaymentRecordId(matched.id);
+        setReplacementPaymentRefId(matched.razorpay_payment_id || matched.tracking_token || matched.id);
+      } else {
+        setReplacementPaymentError(`No unallocated ₹${configuredReplacementFee} replacement payment found. Please click "Pay ₹${configuredReplacementFee} via Razorpay" below.`);
+      }
+    } catch (err: any) {
+      setReplacementPaymentError(err.message || 'Error checking payment status.');
+    } finally {
+      setIsVerifyingReplacementPayment(false);
+    }
+  };
+
   const handleSubmitReplacement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replacementForm.registrationId || !replacementForm.originalStudentId || !replacementForm.replacementStudentId) {
       alert('Please complete all substitution fields.');
+      return;
+    }
+
+    if (!replacementForm.reason || !replacementForm.reason.trim()) {
+      alert('Please provide a mandatory reason for the substitution (e.g., Medical emergency).');
+      return;
+    }
+
+    if (replacementLockInfo.isLocked) {
+      alert(replacementLockInfo.reason || 'Replacements are currently locked.');
+      return;
+    }
+
+    if (configuredReplacementFee > 0 && !replacementPaymentVerified) {
+      alert(`Mandatory Replacement Fee of ₹${configuredReplacementFee} must be paid and verified before submitting your request.`);
       return;
     }
 
@@ -590,7 +722,11 @@ export default function CollegePortalPage() {
       exactStudentReg?.id || replacementForm.registrationId,
       replacementForm.originalStudentId,
       replacementForm.replacementStudentId,
-      replacementForm.reason
+      replacementForm.reason,
+      {
+        paymentId: replacementPaymentRecordId || undefined,
+        razorpayPaymentId: replacementPaymentRefId || undefined,
+      }
     );
     if (!res.success) {
       alert(`Substitution Request Error: ${res.error || 'Failed to submit substitution request'}`);
@@ -598,8 +734,11 @@ export default function CollegePortalPage() {
     }
     setIsReplacementModalOpen(false);
     setReplacementForm({ registrationId: '', originalStudentId: '', replacementStudentId: '', reason: '' });
+    setReplacementPaymentVerified(false);
+    setReplacementPaymentRefId('');
+    setReplacementPaymentRecordId('');
     triggerRefresh();
-    alert('Participant replacement request submitted for Admin verification.');
+    alert(`Participant replacement request ${configuredReplacementFee > 0 ? `(with verified ₹${configuredReplacementFee} fee)` : ''} submitted for Admin verification.`);
   };
 
   // Prevent SSR/client hydration mismatch
@@ -699,6 +838,17 @@ export default function CollegePortalPage() {
             />
           )}
 
+          {/* TAB: PAYMENTS & FINES */}
+          {activeTab === 'payments' && (
+            <CollegePaymentsTab
+              college={college}
+              allItems={allItems}
+              students={students}
+              onRefresh={triggerRefresh}
+              onNavigateTab={setActiveTab}
+            />
+          )}
+
           {/* TAB 3: PARTICIPANTS */}
           {activeTab === 'participants' && (
             <CollegeParticipantsTab
@@ -792,7 +942,8 @@ export default function CollegePortalPage() {
               allItems={allItems}
               registrations={registrations}
               onRefresh={triggerRefresh}
-              onOpenReplacementModal={() => setIsReplacementModalOpen(true)}
+              onOpenReplacementModal={handleOpenReplacementModal}
+              isReplacementLocked={isReplacementLockedGlobal}
             />
           )}
         </div>
@@ -1427,13 +1578,24 @@ export default function CollegePortalPage() {
                 required
               >
                 <option value="">-- Select Registered Event --</option>
-                {Array.from(new Map(registrations.map(r => [r.item_id, r])).values()).map(r => (
-                  <option key={r.id} value={r.id}>
-                    {r.item?.name || r.item?.name_eng} ({r.item?.code || r.item?.item_code})
-                  </option>
-                ))}
+                {Array.from(new Map(registrations.map(r => [r.item_id, r])).values()).map(r => {
+                  const itm = r.item || allItems.find(i => Number(i.item_id || i.id) === Number(r.item_id));
+                  const isItemRepLocked = itm ? festService.isReplacementLockedForItem(itm, festSettings) : false;
+                  return (
+                    <option key={r.id} value={r.id} disabled={isItemRepLocked}>
+                      {r.item?.name || r.item?.name_eng} ({r.item?.code || r.item?.item_code}) {isItemRepLocked ? '🔒 [Locked]' : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
+
+            {replacementLockInfo.isLocked && (
+              <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2 font-sans font-medium">
+                <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>{replacementLockInfo.reason}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -1478,25 +1640,298 @@ export default function CollegePortalPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Reason for Substitution</label>
+              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                Reason for Substitution <span className="text-rose-500 font-bold">* (Mandatory)</span>
+              </label>
               <input
                 type="text"
-                placeholder="e.g. Medical emergency"
+                placeholder="e.g. Medical emergency / hospitalized (Mandatory)"
                 value={replacementForm.reason}
                 onChange={e => setReplacementForm({ ...replacementForm, reason: e.target.value })}
                 className="w-full px-3 py-2 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 font-sans"
                 required
+                minLength={3}
               />
             </div>
+
+            {/* Replacement Fee Verification Block */}
+            {configuredReplacementFee === 0 ? (
+              <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-xs flex items-center justify-between font-sans">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Replacement Fee: <strong>Free (₹0)</strong> — No payment required as per current fest settings.</span>
+                </div>
+                <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-0 text-[10px] font-mono">
+                  Fee Exempt
+                </Badge>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.04] space-y-3">
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <div>
+                      <span className="text-xs font-bold text-[var(--text-primary)] block font-heading">
+                        Mandatory Replacement Fee: <span className="font-mono text-amber-600 dark:text-amber-400">₹{configuredReplacementFee}</span>
+                      </span>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        As per fest rules, fee must be paid and verified before this request can be submitted.
+                      </p>
+                    </div>
+                  </div>
+
+                  {replacementPaymentVerified ? (
+                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 font-bold text-[10px] shrink-0">
+                      <CheckCircle2 className="w-3 h-3 mr-1" /> Fee Verified (₹{configuredReplacementFee})
+                    </Badge>
+                  ) : (
+                    <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 font-bold text-[10px] shrink-0">
+                      Payment Required
+                    </Badge>
+                  )}
+                </div>
+
+                {!replacementPaymentVerified ? (
+                  <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!replacementForm.registrationId || replacementLockInfo.isLocked}
+                        onClick={() => setReplacementPaymentModalOpen(true)}
+                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer shadow-xs w-full sm:w-auto"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 mr-1.5" /> Pay ₹{configuredReplacementFee} via Razorpay
+                      </Button>
+                    </div>
+
+                    {replacementPaymentError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {replacementPaymentError}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                    <span>Attached Reference: <strong className="font-mono">{replacementPaymentRefId}</strong></span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplacementPaymentVerified(false);
+                        setReplacementPaymentRefId('');
+                        setReplacementPaymentRecordId('');
+                      }}
+                      className="text-[10px] text-[var(--text-muted)] hover:text-rose-500 underline cursor-pointer"
+                    >
+                      Change Payment
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="pt-4 flex justify-end gap-2 border-t border-[var(--border-subtle)]">
               <Button type="button" variant="outline" className="font-heading" onClick={() => setIsReplacementModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="saffron" className="font-heading font-bold">Submit Request</Button>
+              <Button
+                type="submit"
+                variant="saffron"
+                disabled={
+                  replacementLockInfo.isLocked ||
+                  !replacementForm.registrationId ||
+                  !replacementForm.originalStudentId ||
+                  !replacementForm.replacementStudentId ||
+                  !replacementForm.reason.trim() ||
+                  (configuredReplacementFee > 0 && !replacementPaymentVerified)
+                }
+                className="font-heading font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {replacementLockInfo.isLocked
+                  ? 'Replacements Locked'
+                  : !replacementForm.reason.trim()
+                  ? 'Enter Reason to Submit'
+                  : configuredReplacementFee === 0 || replacementPaymentVerified
+                  ? 'Submit Replacement Request'
+                  : `Pay ₹${configuredReplacementFee} Fee to Submit`}
+              </Button>
             </div>
           </form>
         </Modal>
+
+        {/* Razorpay Online Payment Modal for Replacement Fee */}
+        {replacementPaymentModalOpen && college && (() => {
+          const selectedReplacementReg = registrations.find(r => r.id === replacementForm.registrationId);
+          const selectedReplacementItem = allItems.find(i => Number(i.item_id || i.id) === Number(selectedReplacementReg?.item_id));
+          return (
+            <CollegePaymentModal
+              isOpen={replacementPaymentModalOpen}
+              onClose={() => setReplacementPaymentModalOpen(false)}
+              college={{
+                id: college.id,
+                name: college.name,
+                affl_no: Number(currentCollegeAfflNo || college.affl_no),
+                address: college.address,
+              }}
+              amount={configuredReplacementFee}
+              reasonCode="REPLACE"
+              reasonLabel="Participant Replacement Fee"
+              itemId={selectedReplacementItem ? Number(selectedReplacementItem.item_id || selectedReplacementItem.id) : undefined}
+              itemCode={selectedReplacementItem?.item_code || selectedReplacementItem?.code}
+              itemName={selectedReplacementItem?.name_eng || selectedReplacementItem?.name}
+              onPaymentSuccess={() => {
+                festService.fetchCollegePayments(Number(currentCollegeAfflNo || college.affl_no)).then(() => {
+                  handleAutoDetectReplacementPayment();
+                });
+              }}
+            />
+          );
+        })()}
+
+        {/* Modal: Direct Settlement for Active Fines Hazard */}
+        {finePaymentModalOpen && college && (
+          <CollegePaymentModal
+            isOpen={finePaymentModalOpen}
+            onClose={() => setFinePaymentModalOpen(false)}
+            college={{
+              id: college.id,
+              name: college.name,
+              affl_no: Number(currentCollegeAfflNo || college.affl_no),
+              address: college.address,
+            }}
+            amount={collegeFineSummary.netFine}
+            reasonCode="ALL"
+            reasonLabel="All Outstanding Fines"
+            onPaymentSuccess={() => {
+              const affl = Number(currentCollegeAfflNo || college.affl_no);
+              festService.fetchLateRegistrationsForCollege(affl);
+              festService.fetchCollegePayments(affl);
+              triggerRefresh();
+              setFinePaymentModalOpen(false);
+            }}
+          />
+        )}
+
+        {/* POPUP: Urgent Fine Hazard Alert — appears once on load */}
+        {fineHazardPopupOpen && college && collegeFineSummary.netFine > 0 && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            {/* Backdrop */}
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => { setFineHazardPopupOpen(false); setFineHazardDismissed(true); }}
+            />
+
+            {/* Panel */}
+            <div className="relative z-10 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl border-2 border-rose-500 bg-[var(--bg-surface)]">
+              {/* Hazard stripe top bar */}
+              <div
+                className="h-2.5 w-full"
+                style={{ backgroundImage: 'repeating-linear-gradient(45deg, #f43f5e, #f43f5e 14px, #f59e0b 14px, #f59e0b 28px)' }}
+              />
+
+              {/* Close button */}
+              <button
+                type="button"
+                onClick={() => { setFineHazardPopupOpen(false); setFineHazardDismissed(true); }}
+                className="absolute top-4 right-4 w-7 h-7 flex items-center justify-center rounded-full bg-[var(--bg-subtle)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-600 transition-colors cursor-pointer"
+                aria-label="Dismiss"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="p-6 space-y-4">
+                {/* Icon + badge */}
+                <div className="flex items-center gap-3">
+                  <div className="relative flex items-center justify-center w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-600 dark:text-rose-400 shrink-0">
+                    <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-rose-500" />
+                    </span>
+                    <AlertTriangle className="w-6 h-6 animate-pulse" />
+                  </div>
+                  <div>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-black uppercase tracking-wider bg-rose-500 text-white">
+                      ⚠️ URGENT — ACTION REQUIRED
+                    </span>
+                    <p className="text-[11px] text-[var(--text-muted)] font-sans mt-0.5">Immediate Payment Demanded</p>
+                  </div>
+                </div>
+
+                {/* Amount */}
+                <div>
+                  <h2 className="text-xl font-heading font-black text-[var(--text-primary)] tracking-tight">
+                    Outstanding Fine: <span className="text-rose-600 dark:text-rose-400">₹{collegeFineSummary.netFine.toLocaleString('en-IN')}</span>
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)] font-sans mt-1 leading-relaxed">
+                    Your institution has an active unpaid fine balance. Hall ticket downloads, late registrations and certificate releases may be blocked until this is cleared.
+                  </p>
+                </div>
+
+                {/* Breakdown */}
+                <div className="space-y-1.5">
+                  {collegeFineSummary.pendingAutoFine > 0 && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/8 border border-rose-500/20 text-xs font-sans">
+                      <span className="text-[var(--text-secondary)] font-medium">Late Registration Fine</span>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-400">₹{collegeFineSummary.pendingAutoFine.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  {collegeFineSummary.manualFine > 0 && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs font-sans">
+                      <span className="text-[var(--text-secondary)] font-medium">
+                        Administrative Penalty{collegeFineSummary.manualFineReason ? ` — ${collegeFineSummary.manualFineReason}` : ''}
+                      </span>
+                      <span className="font-mono font-bold text-amber-700 dark:text-amber-400">₹{collegeFineSummary.manualFine.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-sans">
+                    <span className="font-heading font-bold text-[var(--text-primary)]">Total Due</span>
+                    <span className="font-mono font-black text-rose-600 dark:text-rose-400 text-sm">₹{collegeFineSummary.netFine.toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="flex gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setFineHazardPopupOpen(false);
+                      setFineHazardDismissed(true);
+                      setActiveTab('payments');
+                    }}
+                    className="flex-1 text-xs font-heading font-bold border-[var(--border-medium)] cursor-pointer"
+                  >
+                    View Details
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setFineHazardPopupOpen(false);
+                      setFineHazardDismissed(true);
+                      setFinePaymentModalOpen(true);
+                    }}
+                    className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-heading font-black text-xs shadow-md shadow-rose-600/25 cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    Pay Now — ₹{collegeFineSummary.netFine.toLocaleString('en-IN')}
+                  </Button>
+                </div>
+
+                <p className="text-center text-[10px] text-[var(--text-muted)] font-sans">
+                  You can dismiss this and pay later from the <strong>Payments</strong> tab.
+                </p>
+              </div>
+
+              {/* Hazard stripe bottom bar */}
+              <div
+                className="h-1.5 w-full"
+                style={{ backgroundImage: 'repeating-linear-gradient(45deg, #f43f5e, #f43f5e 14px, #f59e0b 14px, #f59e0b 28px)' }}
+              />
+            </div>
+          </div>
+        )}
       </DashboardLayout>
     </ProtectedRoute>
   );

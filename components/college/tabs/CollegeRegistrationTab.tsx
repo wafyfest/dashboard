@@ -22,8 +22,10 @@ import { festService, RegistrationStatus } from '@/lib/services/festService';
 import { getCanonicalChestNo, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { useFest } from '@/lib/context/FestContext';
 import { evaluateEventDeadlineSetting, formatIstDisplay } from '@/lib/utils/istDate';
-import { ChevronDown, Plus, Lock, Unlock, Clock, SquarePen, Trash2, CalendarCheck, AlertTriangle, Search, X, CheckCircle2, Link2 } from 'lucide-react';
+import { ChevronDown, Plus, Lock, Unlock, Clock, SquarePen, Trash2, CalendarCheck, AlertTriangle, Search, X, CheckCircle2, Link2, CreditCard, Check } from 'lucide-react';
 import { SubmissionLinkModal, SubmissionLinkTarget } from '@/components/college/SubmissionLinkModal';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
+import { PaymentReasonCode } from '@/lib/utils/razorpayUrl';
 
 interface CollegeRegistrationTabProps {
   filteredItems: Item[];
@@ -66,6 +68,40 @@ export function CollegeRegistrationTab({
   const [statusFilter, setStatusFilter] = React.useState<'All' | 'enrolled' | 'not_enrolled' | 'link_submitted' | 'link_pending'>('All');
   const [eventSearch, setEventSearch] = React.useState<string>('');
   const [selectedSubmissionTarget, setSelectedSubmissionTarget] = React.useState<SubmissionLinkTarget | null>(null);
+
+  const [paymentModalData, setPaymentModalData] = React.useState<{
+    isOpen: boolean;
+    amount: number;
+    reasonCode: PaymentReasonCode;
+    reasonLabel: string;
+    itemId?: number;
+    itemCode?: string;
+    itemName?: string;
+  } | null>(null);
+
+  const currentCollege = React.useMemo(() => {
+    return (currentCollegeAfflNo ? festService.getCollege(currentCollegeAfflNo) : currentCollegeId ? festService.getCollege(currentCollegeId) : undefined);
+  }, [currentCollegeAfflNo, currentCollegeId]);
+
+  const collegeLateRegistrations = React.useMemo(() => {
+    if (!currentCollege) return [];
+    return festService.getLateRegistrations(currentCollege.affl_no);
+  }, [currentCollege, timeTick]);
+
+  const collegeFineSummary = React.useMemo(() => {
+    if (!currentCollege) {
+      return {
+        totalAutoFine: 0,
+        waivedAutoFine: 0,
+        pendingAutoFine: 0,
+        manualFine: 0,
+        manualFineReason: '',
+        netFine: 0,
+        hasActiveFine: false,
+      };
+    }
+    return festService.getCollegeFineSummary(currentCollege.affl_no);
+  }, [currentCollege, timeTick]);
 
   const onstageSetting = festService.getEventDeadlineSetting('onstage');
   const offstageSetting = festService.getEventDeadlineSetting('offstage');
@@ -280,6 +316,34 @@ export function CollegeRegistrationTab({
           </div>
         </div>
 
+
+        {/* Outstanding College Fine Balance Banner */}
+        {collegeFineSummary && collegeFineSummary.netFine > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent text-xs text-amber-900 dark:text-amber-200 shadow-sm">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <div>
+                <strong className="font-heading font-bold text-sm block">Outstanding Fine Balance: ₹{collegeFineSummary.netFine.toLocaleString('en-IN')}</strong>
+                <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                  {collegeFineSummary.pendingAutoFine > 0 && `₹${collegeFineSummary.pendingAutoFine.toLocaleString('en-IN')} late registration fines pending.`}
+                  {collegeFineSummary.manualFine > 0 && ` Includes ₹${collegeFineSummary.manualFine.toLocaleString('en-IN')} manual penalty.`}
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="font-bold bg-amber-600 hover:bg-amber-700 text-white shrink-0 shadow-xs flex items-center gap-1.5"
+              onClick={() => setPaymentModalData({
+                isOpen: true,
+                amount: collegeFineSummary.netFine,
+                reasonCode: 'ALL',
+                reasonLabel: 'All Outstanding Fines',
+              })}
+            >
+              <CreditCard className="w-4 h-4" /> Pay All Fines (₹{collegeFineSummary.netFine.toLocaleString('en-IN')})
+            </Button>
+          </div>
+        )}
 
         {/* Registration Deadline Alert Banner (Active Schedules) */}
         {activeDeadlineSetting.is_active !== false && activeDeadlineEval.tier === 'fine' && (
@@ -572,18 +636,76 @@ export function CollegeRegistrationTab({
                         </Button>
                       )}
                     </div>
-                    {!isLocked && (lockCheck.isSuperFinePeriod || lockCheck.isFinePeriod) && lockCheck.lockType !== 'admin_clearance' && (
-                      <div className="mt-1">
-                        <span
-                          className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border ${lockCheck.isSuperFinePeriod
-                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
-                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
-                            }`}
-                        >
-                          {lockCheck.isSuperFinePeriod ? `Super Fine ₹${lockCheck.fineAmount || 1000}` : `Fine ₹${lockCheck.fineAmount || 500}`}
-                        </span>
-                      </div>
-                    )}
+                    {/* Fine Indicators and Online Payment Actions */}
+                    {(() => {
+                      const pendingLateReg = collegeLateRegistrations.find(lr => Number(lr.item_id) === itmId && !lr.is_waived);
+                      if (pendingLateReg) {
+                        return (
+                          <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
+                              Fine: ₹{pendingLateReg.fine_amount}
+                            </span>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPaymentModalData({
+                                  isOpen: true,
+                                  amount: Number(pendingLateReg.fine_amount) || 500,
+                                  reasonCode: pendingLateReg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
+                                  reasonLabel: pendingLateReg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
+                                  itemId: itmId,
+                                  itemCode: item.item_code || item.code,
+                                  itemName: item.name_eng || item.name,
+                                });
+                              }}
+                              className="h-4.5 px-1.5 text-[9px] font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+                            >
+                              <CreditCard className="w-2.5 h-2.5 mr-1" /> Pay Fine
+                            </Button>
+                          </div>
+                        );
+                      }
+
+                      if (!isLocked && (lockCheck.isSuperFinePeriod || lockCheck.isFinePeriod) && lockCheck.lockType !== 'admin_clearance') {
+                        return (
+                          <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border ${lockCheck.isSuperFinePeriod
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                                }`}
+                            >
+                              {lockCheck.isSuperFinePeriod ? `Super Fine ₹${lockCheck.fineAmount || 1000}` : `Fine ₹${lockCheck.fineAmount || 500}`}
+                            </span>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPaymentModalData({
+                                  isOpen: true,
+                                  amount: lockCheck.fineAmount || (lockCheck.isSuperFinePeriod ? 1000 : 500),
+                                  reasonCode: lockCheck.isSuperFinePeriod ? 'SUPER' : 'LATE',
+                                  reasonLabel: lockCheck.isSuperFinePeriod ? 'Super Fine' : 'Late Registration Fine',
+                                  itemId: itmId,
+                                  itemCode: item.item_code || item.code,
+                                  itemName: item.name_eng || item.name,
+                                });
+                              }}
+                              className="h-4.5 px-1.5 text-[9px] font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+                            >
+                              <CreditCard className="w-2.5 h-2.5 mr-1" /> Pay Online
+                            </Button>
+                          </div>
+                        );
+                      }
+
+                      return null;
+                    })()}
 
                   </TableCell>
                 </TableRow>
@@ -627,6 +749,29 @@ export function CollegeRegistrationTab({
           target={selectedSubmissionTarget}
           onClose={() => setSelectedSubmissionTarget(null)}
           onSaved={_onRefresh}
+        />
+      )}
+
+      {/* Razorpay Online Payment Modal */}
+      {paymentModalData?.isOpen && currentCollege && (
+        <CollegePaymentModal
+          isOpen={paymentModalData.isOpen}
+          onClose={() => setPaymentModalData(null)}
+          college={{
+            id: currentCollege.id,
+            name: currentCollege.name,
+            affl_no: currentCollege.affl_no,
+            address: currentCollege.address,
+          }}
+          amount={paymentModalData.amount}
+          reasonCode={paymentModalData.reasonCode}
+          reasonLabel={paymentModalData.reasonLabel}
+          itemId={paymentModalData.itemId}
+          itemCode={paymentModalData.itemCode}
+          itemName={paymentModalData.itemName}
+          onPaymentSuccess={() => {
+            _onRefresh?.();
+          }}
         />
       )}
     </Card>

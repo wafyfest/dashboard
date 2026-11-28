@@ -4,6 +4,7 @@ import React, { useState, useEffect, useTransition } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import type { FestSettings } from '@/lib/types/fest';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import {
@@ -15,7 +16,9 @@ import {
   Save,
   Loader2,
   RefreshCw,
-  Check
+  Check,
+  Users2,
+  DollarSign
 } from 'lucide-react';
 
 export function FestSettingsTab() {
@@ -24,19 +27,41 @@ export function FestSettingsTab() {
 
   const [festName, setFestName] = useState('');
   const [rulebookUrl, setRulebookUrl] = useState('');
+  const [replacementFee, setReplacementFee] = useState<number | string>(200);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [togglingLock, setTogglingLock] = useState<'hall_ticket' | 'volunteer' | null>(null);
+  const [isSavingFee, setIsSavingFee] = useState(false);
+  const [feeSaveSuccess, setFeeSaveSuccess] = useState(false);
+  const [togglingLock, setTogglingLock] = useState<
+    | 'hall_ticket'
+    | 'volunteer'
+    | 'rep_global'
+    | 'rep_onstage'
+    | 'rep_offstage'
+    | 'rep_submission'
+    | 'rep_screening'
+    | 'rep_general'
+    | 'rep_special'
+    | null
+  >(null);
   const [syncSuccess, setSyncSuccess] = useState(false);
 
   const settings = festService.getFestSettings();
   const isHallTicketUnlocked = Boolean(settings.hall_ticket_download_enabled);
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
+  const isReplacementLockedGlobal = Boolean(settings.replacement_locked);
+  const isReplacementLockedOnstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_onstage);
+  const isReplacementLockedOffstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_offstage);
+  const isReplacementLockedSubmission = isReplacementLockedGlobal || Boolean(settings.replacement_locked_submission);
+  const isReplacementLockedScreening = isReplacementLockedGlobal || Boolean(settings.replacement_locked_screening);
+  const isReplacementLockedGeneral = isReplacementLockedGlobal || Boolean(settings.replacement_locked_general);
+  const isReplacementLockedSpecial = isReplacementLockedGlobal || Boolean(settings.replacement_locked_special);
 
   useEffect(() => {
     setFestName(settings.fest_name || '');
     setRulebookUrl(settings.rulebook_url || '');
-  }, [settings.fest_name, settings.rulebook_url, refreshKey]);
+    setReplacementFee(settings.replacement_fee !== undefined ? settings.replacement_fee : 200);
+  }, [settings.fest_name, settings.rulebook_url, settings.replacement_fee, refreshKey]);
 
   const handleSaveIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,6 +70,7 @@ export function FestSettingsTab() {
       await festService.updateFestSettings({
         fest_name: festName.trim().toUpperCase(),
         rulebook_url: rulebookUrl.trim() || null,
+        replacement_fee: Math.max(0, Number(replacementFee) || 0),
       });
 
       startTransition(() => {
@@ -128,6 +154,140 @@ export function FestSettingsTab() {
       setTimeout(() => setSyncSuccess(false), 2500);
     } catch (err) {
       console.error('Failed to broadcast sync:', err);
+    }
+  };
+
+  const handleToggleReplacementGlobal = async () => {
+    const nextState = !isReplacementLockedGlobal;
+    const msg = nextState
+      ? 'Lock Emergency Participant Replacements across ALL modes and categories for all colleges?'
+      : 'Unlock Emergency Participant Replacements across ALL modes and categories for all colleges?';
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextState ? 'Lock All Replacements' : 'Unlock All Replacements',
+      message: msg,
+      type: nextState ? 'warning' : 'info',
+      confirmText: nextState ? 'Lock All' : 'Unlock All',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    try {
+      setTogglingLock('rep_global');
+      await festService.updateFestSettings({
+        replacement_locked: nextState,
+        replacement_locked_onstage: nextState,
+        replacement_locked_offstage: nextState,
+        replacement_locked_submission: nextState,
+        replacement_locked_screening: nextState,
+        replacement_locked_general: nextState,
+        replacement_locked_special: nextState,
+      });
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error('Failed to toggle global replacement lock:', err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+  const handleToggleReplacementMode = async (
+    mode: 'onstage' | 'offstage' | 'submission' | 'screening' | 'general' | 'special'
+  ) => {
+    const keyMap = {
+      onstage: 'replacement_locked_onstage',
+      offstage: 'replacement_locked_offstage',
+      submission: 'replacement_locked_submission',
+      screening: 'replacement_locked_screening',
+      general: 'replacement_locked_general',
+      special: 'replacement_locked_special'
+    } as const;
+    const lockKey = keyMap[mode];
+    // If global is locked or this specific mode is locked, current state is locked
+    const current = Boolean(settings.replacement_locked) || Boolean(settings[lockKey]);
+    const nextState = !current;
+    const labels = {
+      onstage: 'On-Stage',
+      offstage: 'Off-Stage',
+      submission: 'Digital Submission',
+      screening: 'Screening',
+      general: 'General Category',
+      special: 'Special Program'
+    };
+    const msg = nextState
+      ? `Lock participant replacements for all ${labels[mode]} events?`
+      : `Unlock participant replacements for all ${labels[mode]} events?`;
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextState ? `Lock ${labels[mode]}` : `Unlock ${labels[mode]}`,
+      message: msg,
+      type: nextState ? 'warning' : 'info',
+      confirmText: nextState ? 'Lock' : 'Unlock',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    try {
+      setTogglingLock(`rep_${mode}` as any);
+
+      const payload: Partial<FestSettings> = {
+        [lockKey]: nextState,
+      };
+
+      if (!nextState) {
+        // When unlocking this specific mode:
+        // 1. Global master switch must be set to false so it does not block this unlocked mode
+        payload.replacement_locked = false;
+
+        // 2. If the global lock was previously true, the other 5 modes were implicitly locked by global.
+        // Explicitly keep them locked so only this targeted mode becomes open:
+        if (settings.replacement_locked) {
+          (Object.keys(keyMap) as (keyof typeof keyMap)[]).forEach(k => {
+            if (k !== mode) {
+              payload[keyMap[k]] = true;
+            }
+          });
+        }
+      } else {
+        // When locking this mode: check if all 5 other modes are already locked.
+        // If all 6 modes become locked, synchronize global lock to true as well.
+        const otherModesLocked = (Object.keys(keyMap) as (keyof typeof keyMap)[])
+          .filter(k => k !== mode)
+          .every(k => Boolean(settings[keyMap[k]]));
+        if (otherModesLocked) {
+          payload.replacement_locked = true;
+        }
+      }
+
+      await festService.updateFestSettings(payload);
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error(`Failed to toggle ${mode} replacement lock:`, err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+  const handleSaveReplacementFee = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const feeNum = Math.max(0, Number(replacementFee) || 0);
+    try {
+      setIsSavingFee(true);
+      await festService.updateFestSettings({ replacement_fee: feeNum });
+      startTransition(() => {
+        triggerRefresh();
+      });
+      setFeeSaveSuccess(true);
+      setTimeout(() => setFeeSaveSuccess(false), 2500);
+    } catch (err) {
+      console.error('Failed to update replacement fee:', err);
+      alert('Failed to save replacement fee. Please try again.');
+    } finally {
+      setIsSavingFee(false);
     }
   };
 
@@ -242,6 +402,349 @@ export function FestSettingsTab() {
           </Button>
         </Card>
       </div>
+
+      {/* Participant Emergency Replacement Configuration & Mode Locks */}
+      <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 rounded-2xl space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+              <Users2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-heading font-bold text-[var(--text-primary)]">
+                Participant Replacement Fee &amp; Mode Lock Controls
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] font-sans mt-0.5">
+                Configure mandatory fee amount and lock substitution permissions across different event modes.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider self-start sm:self-auto ${
+              !isReplacementLockedGlobal
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+            }`}
+          >
+            {!isReplacementLockedGlobal ? 'System Open' : 'System Locked'}
+          </span>
+        </div>
+
+        {/* Fee Configuration Sub-Card */}
+        <div className="bg-[var(--bg-subtle)]/60 border border-[var(--border-subtle)] p-4 rounded-xl space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <label className="block text-xs font-heading font-bold text-[var(--text-primary)] mb-0.5">
+                Replacement Fee Amount (₹)
+              </label>
+              <p className="text-[11px] text-[var(--text-muted)] font-sans">
+                Amount required before submitting replacement. Set to ₹0 to make replacements completely free.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative w-36">
+                <span className="absolute left-3 top-2 text-xs font-bold text-[var(--text-muted)]">₹</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="10"
+                  value={replacementFee}
+                  onChange={e => setReplacementFee(e.target.value)}
+                  className="w-full bg-[var(--bg-surface)] border border-[var(--border-medium)] focus:border-[var(--f-saffron)] rounded-xl pl-7 pr-3 py-1.5 text-xs font-mono font-bold text-[var(--text-primary)] focus:outline-none"
+                />
+              </div>
+              <Button
+                size="xs"
+                variant="saffron"
+                onClick={() => handleSaveReplacementFee()}
+                disabled={isSavingFee}
+                className="font-heading font-bold text-xs"
+              >
+                {isSavingFee ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 mr-1" />}
+                <span>{feeSaveSuccess ? 'Saved!' : 'Save Fee'}</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Quick presets */}
+          <div className="flex items-center gap-1.5 pt-1">
+            <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] mr-1">Quick Presets:</span>
+            {[
+              { label: 'Free (₹0)', val: 0 },
+              { label: '₹100', val: 100 },
+              { label: '₹200', val: 200 },
+              { label: '₹300', val: 300 },
+              { label: '₹500', val: 500 }
+            ].map(preset => (
+              <button
+                key={preset.val}
+                type="button"
+                onClick={() => setReplacementFee(preset.val)}
+                className={`text-[10px] font-mono px-2 py-0.5 rounded-lg border transition-all ${
+                  Number(replacementFee) === preset.val
+                    ? 'bg-amber-500/20 border-amber-500/50 text-[var(--f-saffron-text)] font-bold'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-amber-500/40'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Mode Locks Grid */}
+        <div>
+          <h3 className="text-xs font-heading font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2.5">
+            Different Mode &amp; Category Locks for Replacements
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {/* Global Lock Card */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">All Modes (Global)</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedGlobal
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedGlobal ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Master killswitch for all substitutions
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedGlobal ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_global'}
+                onClick={handleToggleReplacementGlobal}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_global' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedGlobal ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedGlobal ? 'Lock All' : 'Unlock All'}</span>
+              </Button>
+            </div>
+
+            {/* On-Stage Mode Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">On-Stage Mode</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedOnstage
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedOnstage ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Live stage competitions
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedOnstage ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_onstage'}
+                onClick={() => handleToggleReplacementMode('onstage')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_onstage' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedOnstage ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedOnstage ? 'Lock On-Stage' : 'Unlock On-Stage'}</span>
+              </Button>
+            </div>
+
+            {/* Off-Stage Mode Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">Off-Stage Mode</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedOffstage
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedOffstage ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Written &amp; venue events
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedOffstage ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_offstage'}
+                onClick={() => handleToggleReplacementMode('offstage')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_offstage' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedOffstage ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedOffstage ? 'Lock Off-Stage' : 'Unlock Off-Stage'}</span>
+              </Button>
+            </div>
+
+            {/* Screening Mode Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">Screening Mode</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedScreening
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedScreening ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Pre-fest screening rounds
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedScreening ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_screening'}
+                onClick={() => handleToggleReplacementMode('screening')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_screening' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedScreening ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedScreening ? 'Lock Screening' : 'Unlock Screening'}</span>
+              </Button>
+            </div>
+
+            {/* Submission Mode Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">Submission Mode</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedSubmission
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedSubmission ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Digital link / upload events
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedSubmission ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_submission'}
+                onClick={() => handleToggleReplacementMode('submission')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_submission' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedSubmission ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedSubmission ? 'Lock Submission' : 'Unlock Submission'}</span>
+              </Button>
+            </div>
+
+            {/* General Category Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">General Category</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedGeneral
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedGeneral ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Open / General category items
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedGeneral ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_general'}
+                onClick={() => handleToggleReplacementMode('general')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_general' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedGeneral ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedGeneral ? 'Lock General' : 'Unlock General'}</span>
+              </Button>
+            </div>
+
+            {/* Special Program Lock */}
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3.5 rounded-xl flex flex-col justify-between gap-2.5">
+              <div>
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">Special Program</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    !isReplacementLockedSpecial
+                      ? 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/25'
+                      : 'bg-rose-500/15 text-rose-600 border border-rose-500/25'
+                  }`}>
+                    {!isReplacementLockedSpecial ? 'OPEN' : 'LOCKED'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-sans">
+                  Category D / SE items
+                </p>
+              </div>
+              <Button
+                size="xs"
+                variant={!isReplacementLockedSpecial ? 'destructive' : 'saffron'}
+                disabled={togglingLock === 'rep_special'}
+                onClick={() => handleToggleReplacementMode('special')}
+                className="w-full font-heading font-bold text-[11px]"
+              >
+                {togglingLock === 'rep_special' ? (
+                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                ) : !isReplacementLockedSpecial ? (
+                  <Lock className="w-3 h-3 mr-1" />
+                ) : (
+                  <Unlock className="w-3 h-3 mr-1" />
+                )}
+                <span>{!isReplacementLockedSpecial ? 'Lock Special' : 'Unlock Special'}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* Fest Identity & Rulebook */}
       <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 rounded-2xl">

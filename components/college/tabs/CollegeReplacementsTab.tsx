@@ -10,13 +10,16 @@ import {
   AlertCircle,
   Users,
   Search,
-  ArrowRight
+  ArrowRight,
+  FileText,
+  Lock
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Replacement, Student, Registration, Item, College } from '@/lib/types/fest';
+import { Replacement, Student, Registration, Item, College, CollegePayment } from '@/lib/types/fest';
+import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
 
 interface CollegeReplacementsTabProps {
   replacements: Replacement[];
@@ -26,6 +29,7 @@ interface CollegeReplacementsTabProps {
   registrations: Registration[];
   onRefresh?: () => void;
   onOpenReplacementModal: () => void;
+  isReplacementLocked?: boolean;
 }
 
 export function CollegeReplacementsTab({
@@ -35,7 +39,8 @@ export function CollegeReplacementsTab({
   allItems,
   registrations,
   onRefresh,
-  onOpenReplacementModal
+  onOpenReplacementModal,
+  isReplacementLocked = false
 }: CollegeReplacementsTabProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
@@ -73,13 +78,21 @@ export function CollegeReplacementsTab({
         </div>
         <Button
           onClick={onOpenReplacementModal}
-          variant="saffron"
-          className="font-heading font-bold text-xs flex items-center gap-2 self-start sm:self-auto"
+          disabled={isReplacementLocked}
+          variant={isReplacementLocked ? 'outline' : 'saffron'}
+          className="font-heading font-bold text-xs flex items-center gap-2 self-start sm:self-auto disabled:opacity-50"
         >
-          <PlusCircle className="w-3.5 h-3.5" />
-          Request New Replacement
+          {isReplacementLocked ? <Lock className="w-3.5 h-3.5" /> : <PlusCircle className="w-3.5 h-3.5" />}
+          <span>{isReplacementLocked ? 'Replacements Locked' : 'Request New Replacement'}</span>
         </Button>
       </div>
+
+      {isReplacementLocked && (
+        <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2.5 font-sans font-medium">
+          <Lock className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+          <span>Emergency participant replacements are currently locked by the Fest Directorate.</span>
+        </div>
+      )}
 
       {/* Minimalist Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -178,6 +191,7 @@ export function CollegeReplacementsTab({
                 <TableHead>Original Participant</TableHead>
                 <TableHead>Replacement Participant</TableHead>
                 <TableHead>Reason / Notes</TableHead>
+                <TableHead className="whitespace-nowrap text-center">Fee Status</TableHead>
                 <TableHead className="whitespace-nowrap">Status</TableHead>
                 <TableHead className="whitespace-nowrap">Requested On</TableHead>
               </TableRow>
@@ -185,7 +199,7 @@ export function CollegeReplacementsTab({
             <TableBody>
               {filteredReplacements.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-14 text-center">
+                  <TableCell colSpan={6} className="py-14 text-center">
                     <div className="max-w-sm mx-auto space-y-2">
                       <div className="w-10 h-10 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto border border-[var(--border-subtle)]">
                         <AlertCircle className="w-5 h-5" />
@@ -229,6 +243,48 @@ export function CollegeReplacementsTab({
                     </TableCell>
                     <TableCell className="max-w-xs">
                       <p className="line-clamp-2 text-[var(--text-secondary)] font-sans text-[11px]">{rep.reason}</p>
+                    </TableCell>
+                    <TableCell className="text-center whitespace-nowrap">
+                      {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
+                        <div className="inline-flex flex-col items-center">
+                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
+                            <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 200} Paid`}
+                          </Badge>
+                          {rep.razorpay_payment_id && (
+                            <span className="text-[9px] text-[var(--text-muted)] font-mono mt-0.5 max-w-[100px] truncate" title={rep.razorpay_payment_id}>
+                              {rep.razorpay_payment_id}
+                            </span>
+                          )}
+                          {rep.razorpay_payment_id && (
+                            <button
+                              onClick={() => {
+                                const payObj: CollegePayment = {
+                                  id: rep.payment_id || `rep-${rep.id}`,
+                                  college_affl_no: Number(college?.affl_no || rep.registration?.college_affl_no || 0),
+                                  amount: Number(rep.fee_amount || 200),
+                                  payment_reason: 'replacement',
+                                  payment_method: 'razorpay',
+                                  razorpay_payment_id: rep.razorpay_payment_id,
+                                  status: 'verified',
+                                  settled_at: rep.created_at || new Date().toISOString(),
+                                  created_at: rep.created_at || new Date().toISOString()
+                                };
+                                downloadPaymentReceipt({ payment: payObj, college: college || null });
+                              }}
+                              className="text-[9px] font-sans font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                              title="Download fee receipt"
+                            >
+                              <FileText className="w-2.5 h-2.5" /> Receipt
+                            </button>
+                          )}
+                        </div>
+                      ) : rep.payment_status === 'waived' ? (
+                        <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
+                      ) : (
+                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono">
+                          Unpaid
+                        </Badge>
+                      )}
                     </TableCell>
                     <TableCell>
                       {rep.status === 'Approved' ? (

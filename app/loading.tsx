@@ -2,31 +2,42 @@ import React from 'react';
 
 export default function Loading() {
   return (
-    <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col items-center justify-center p-6">
-      <div className="flex flex-col items-center max-w-sm w-full space-y-6 text-center">
-        {/* Animated Brand Emblem */}
-        <div className="relative">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-emerald-400 flex items-center justify-center text-white text-2xl font-black shadow-lg shadow-emerald-500/20 animate-bounce">
-            ✦
-          </div>
-          <span className="absolute inset-0 rounded-2xl border-2 border-emerald-400 animate-ping opacity-25" />
-        </div>
+    <div className="fixed inset-0 z-[9999] bg-[#4537D4] flex flex-col items-center justify-center overflow-hidden select-none">
+      {/* Fullscreen Video Animation: Desktop Landscape */}
+      <video
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="auto"
+        className="hidden sm:block absolute inset-0 w-full h-full object-cover"
+      >
+        <source src="/videos/fest-logo-animation.mp4" type="video/mp4" />
+      </video>
 
-        {/* Text Details */}
-        <div className="space-y-2">
-          <h2 className="text-base font-bold text-[var(--text-primary)] tracking-tight">
-            Loading Arts Fest Portal...
-          </h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            Synchronizing live schedules, stages & registrations
-          </p>
-        </div>
+      {/* Fullscreen Video Animation: Mobile Portrait */}
+      <video
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="auto"
+        className="block sm:hidden absolute inset-0 w-full h-full object-cover"
+      >
+        <source src="/videos/fest-logo-animation-portrait.mp4" type="video/mp4" />
+      </video>
 
-        {/* Shimmer Bar Skeleton */}
-        <div className="w-48 h-1.5 rounded-full bg-[var(--border-subtle)] overflow-hidden relative">
-          <div className="h-full bg-emerald-500 rounded-full animate-indeterminate" />
+      {/* Minimalist Floating Status */}
+      <div className="absolute bottom-7 z-20 flex flex-col items-center gap-2 pointer-events-none">
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[11px] text-white/85 font-medium shadow-sm">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+          <span>Loading...</span>
+        </div>
+        <div className="w-20 h-0.5 rounded-full bg-white/20 overflow-hidden">
+          <div className="h-full bg-amber-400 rounded-full animate-indeterminate" />
         </div>
       </div>
     </div>
   );
 }
+

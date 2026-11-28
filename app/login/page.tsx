@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
@@ -127,10 +128,14 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col justify-center items-center p-4 sm:p-6 transition-colors duration-200 relative overflow-hidden font-sans selection:bg-amber-500 selection:text-black">
-      {/* Khatam 8-Point Star Geometric Watermark Pattern */}
-      <TilePattern
-        id="login-khatam-pattern"
-        className="text-[var(--text-primary)] opacity-[0.035] dark:opacity-[0.05]"
+      {/* Official Floral Fan Pattern Watermark */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.04] dark:opacity-[0.05] bg-repeat"
+        style={{
+          backgroundImage: 'url(/images/fest-pattern.png)',
+          backgroundSize: '280px 265px',
+        }}
+        aria-hidden="true"
       />
 
       {/* Atmospheric Ambient Lighting Orbs */}
@@ -178,35 +183,22 @@ export default function LoginPage() {
         </div>
       </header>
 
-      {/* Brand Header with Fest Motifs */}
+      {/* Brand Header with Official Fest Crest & Motto */}
       <div className="text-center mb-6 z-10 flex flex-col items-center">
-        {/* Moorish Arch Silhouette Crown framing Brand Crest */}
-        <div className="relative mb-3 flex flex-col items-center">
-          {/* Architectural Arch SVG contour */}
-          <svg
-            viewBox="0 0 100 40"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-24 h-10 text-[var(--f-saffron)] opacity-85 -mb-6"
-            aria-hidden="true"
-          >
-            <path
-              d="M 10 38 C 10 24, 22 14, 38 6 C 46 2, 50 0, 50 0 C 50 0, 54 2, 62 6 C 78 14, 90 24, 90 38"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-            <circle cx="50" cy="1" r="2" fill="currentColor" />
-          </svg>
+        <div className="relative mb-2 flex flex-col items-center">
+          <Image
+            src="/images/fest-emblem.png"
+            alt="Wafy Arts Fest Emblem"
+            width={76}
+            height={81}
+            className="h-18 w-auto object-contain drop-shadow-[0_0_24px_rgba(245,158,11,0.55)] transition-transform duration-200 hover:scale-105"
+            priority
+          />
+        </div>
 
-          {/* Brand Emblem Icon with Specular Highlight and Saffron Glow */}
-          <div className="relative inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[var(--bg-elevated)] text-[var(--f-saffron)] border border-amber-500/30 shadow-[0_0_20px_rgba(245,158,11,0.15)] [box-shadow:var(--shadow-card),var(--glass-highlight)] transition-transform duration-200 hover:scale-105">
-            <Award className="w-6 h-6 text-[var(--f-saffron)]" />
-            <span
-              className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[var(--f-saffron)] shadow-[0_0_8px_var(--f-saffron)] ring-2 ring-[var(--bg-page)] animate-pulse"
-              aria-hidden="true"
-            />
-          </div>
+        {/* Official Malayalam Motto */}
+        <div className="text-xs font-bold text-[var(--f-saffron-text)] tracking-wide font-sans mb-1">
+          ഇസ്‌ലാം: ലളിതം, സുന്ദരം
         </div>
 
         {/* Fest Name with Outfit Typography */}
@@ -356,25 +348,35 @@ export default function LoginPage() {
             type="submit"
             id="login-submit"
             disabled={loading || !!rateLimitRetryAt}
-            className="w-full mt-2 bg-[var(--f-saffron)] hover:bg-[var(--f-saffron-hover)] disabled:opacity-50 disabled:cursor-not-allowed text-[#090d1a] py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-bold flex items-center justify-center gap-2 shadow-md shadow-amber-500/20 hover:shadow-lg hover:shadow-amber-500/30 active:scale-[0.98] transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] group"
+            className="w-full mt-2 relative overflow-hidden bg-[#0a0f1d] hover:bg-[#12182b] border border-[#4536D3]/60 hover:border-[#4536D3] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-bold flex items-center justify-center gap-2.5 shadow-[0_4px_20px_rgba(69,54,211,0.25)] hover:shadow-[0_4px_25px_rgba(69,54,211,0.4)] active:scale-[0.98] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4536D3] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] disabled:opacity-50 disabled:cursor-not-allowed group"
           >
             {loading ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-[#090d1a]" />
-                <span className="font-heading">Verifying Credentials...</span>
+                <Image
+                  src="/images/fest-emblem.png"
+                  alt="14th Fest Emblem"
+                  width={20}
+                  height={20}
+                  className="w-5 h-5 object-contain animate-pulse drop-shadow-[0_0_8px_rgba(255,120,74,0.7)]"
+                />
+                <span className="font-heading tracking-wide">Verifying Credentials...</span>
+                {/* Logo Fluid Wave Hairline (Royal -> Coral -> Gold) */}
+                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-white/10 overflow-hidden">
+                  <div className="h-full w-2/5 bg-gradient-to-r from-[#4536D3] via-[#FF5755] to-[#FFA03C] animate-indeterminate shadow-[0_0_8px_#FF5755]" />
+                </div>
               </>
             ) : rateLimitRetryAt ? (
               <>
-                <Lock className="w-4 h-4 text-[#090d1a]" />
-                <span className="font-heading tracking-wide font-mono">
+                <Lock className="w-4 h-4 text-amber-400" />
+                <span className="font-heading tracking-wide font-mono text-amber-400">
                   Locked · {rateLimitSecsLeft}s
                 </span>
               </>
             ) : (
               <>
-                <ShieldCheck className="w-4 h-4 text-[#090d1a]" />
+                <ShieldCheck className="w-4 h-4 text-[#FF5755] transition-transform group-hover:scale-110" />
                 <span className="font-heading tracking-wide">Sign In to Dashboard</span>
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5 text-[#090d1a]" />
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-white/80" />
               </>
             )}
           </button>

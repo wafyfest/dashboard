@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
 import {
   Menu,
   Sun,
@@ -63,19 +65,25 @@ export function Header({
         )}
 
         <div className="flex items-center gap-2.5 min-w-0">
-          {/* Brand Signature with Illuminated Saffron Micro-Dot */}
-          <div className="flex items-center tracking-tight leading-none shrink-0">
-            <span className="font-heading font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
-              WAFY
-            </span>
-            <span
-              className="inline-block w-2 h-2 rounded-full bg-[var(--f-saffron)] mx-1.5 shadow-[0_0_8px_var(--f-saffron)] animate-pulse"
-              aria-hidden="true"
+          {/* Brand Signature with Standalone Emblem & Refined Typography */}
+          <Link href="/" className="flex items-center gap-2 shrink-0 group focus:outline-none" aria-label="Wafy Arts Fest Home">
+            <Image
+              src="/images/fest-emblem.png"
+              alt="Fest Emblem"
+              width={34}
+              height={36}
+              className="h-8 w-auto object-contain drop-shadow-[0_0_8px_rgba(245,158,11,0.35)] transition-transform group-hover:scale-105"
+              priority
             />
-            <span className="font-heading font-extrabold text-sm sm:text-base text-[var(--f-saffron-text)] hidden xs:inline">
-              FEST
-            </span>
-          </div>
+            <div className="hidden xs:flex items-center tracking-tight leading-none">
+              <span className="font-heading font-extrabold text-sm sm:text-base text-[var(--text-primary)]">
+                WAFY
+              </span>
+              <span className="font-heading font-extrabold text-sm sm:text-base text-[var(--f-saffron-text)] ml-1">
+                ARTS
+              </span>
+            </div>
+          </Link>
 
           <span className="text-[var(--border-medium)] hidden sm:inline select-none" aria-hidden="true">
             /

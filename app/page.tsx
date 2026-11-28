@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   Award,
   Sun,
@@ -102,13 +103,31 @@ export default function HomePage() {
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          {/* Brand Logo with Illuminated Saffron Accent Dot */}
+          {/* Brand Logo with Official Horizontal Logo & Standalone Emblem */}
           <Link href="/" className="f-focus flex items-center gap-2 group shrink-0 rounded-lg" aria-label="Wafy Arts Fest Home">
-            <span className="font-extrabold text-sm sm:text-base tracking-widest uppercase text-white font-heading">
-              WAFY
-              <span className="inline-block w-2 h-2 rounded-full bg-[var(--f-saffron)] mx-1.5 shadow-[0_0_8px_var(--f-saffron)] align-middle" />
-              FEST
-            </span>
+            {/* Desktop: Full Logo with White Text */}
+            <Image
+              src="/images/fest-logo-white.png"
+              alt="Wafy Wafiyya State Arts Fest 2026"
+              width={160}
+              height={38}
+              className="hidden md:block h-9 w-auto object-contain transition-transform group-hover:scale-[1.02]"
+              priority
+            />
+            {/* Mobile: Standalone Emblem + Compact Label */}
+            <div className="flex md:hidden items-center gap-2">
+              <Image
+                src="/images/fest-emblem.png"
+                alt="Fest Emblem"
+                width={32}
+                height={34}
+                className="h-8 w-auto object-contain drop-shadow-[0_0_10px_rgba(245,158,11,0.5)]"
+                priority
+              />
+              <span className="font-heading font-extrabold text-sm tracking-wider uppercase text-white">
+                WAFY FEST
+              </span>
+            </div>
           </Link>
 
           {/* Center Navigation Links (Desktop) */}

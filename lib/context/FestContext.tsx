@@ -125,9 +125,14 @@ export function FestProvider({ children }: { children: ReactNode }) {
 
   // 2. Cross-tab BroadcastChannel & Storage Event Listeners for Instant Multi-Window Synchronization
   useEffect(() => {
-    const applyFreshSettings = () => {
-      const fresh = festService.getFestSettings();
-      setFestSettings(fresh);
+    const applyFreshSettings = (incomingSettings?: FestSettings) => {
+      if (incomingSettings) {
+        festService.setStorage('festSettings', incomingSettings);
+        setFestSettings(incomingSettings);
+      } else {
+        const fresh = festService.getFestSettings();
+        setFestSettings(fresh);
+      }
       setRefreshKey(prev => prev + 1);
     };
 
@@ -147,31 +152,46 @@ export function FestProvider({ children }: { children: ReactNode }) {
         bc = new BroadcastChannel('wsf_settings_sync');
         bc.onmessage = (event) => {
           if (event.data?.type === 'SETTINGS_UPDATED') {
-            applyFreshSettings();
+            applyFreshSettings(event.data?.settings);
           }
         };
 
         globalBc = new BroadcastChannel('wsf_global_sync');
         globalBc.onmessage = (event) => {
           if (event.data?.type === 'DATA_MUTATED') {
-            applyGlobalSync();
+            if (event.data?.entity === 'festSettings' && event.data?.detail?.settings) {
+              applyFreshSettings(event.data.detail.settings);
+            } else {
+              applyGlobalSync();
+            }
           }
         };
       } catch {}
     }
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'festSettings' || e.key === 'fest_settings' || e.key === 'event_deadline_settings') {
+      if (e.key === 'arts_fest_festSettings' || e.key === 'festSettings' || e.key === 'fest_settings') {
+        if (e.newValue) {
+          try {
+            const parsed = JSON.parse(e.newValue);
+            applyFreshSettings(parsed);
+            return;
+          } catch {}
+        }
         applyFreshSettings();
       }
     };
 
-    const handleCustomEvent = () => {
-      applyFreshSettings();
+    const handleCustomEvent = (e: any) => {
+      applyFreshSettings(e?.detail);
     };
 
-    const handleGlobalSyncEvent = () => {
-      applyGlobalSync();
+    const handleGlobalSyncEvent = (e: any) => {
+      if (e?.detail?.entity === 'festSettings' && e?.detail?.detail?.settings) {
+        applyFreshSettings(e.detail.detail.settings);
+      } else {
+        applyGlobalSync();
+      }
     };
 
     if (typeof window !== 'undefined') {
@@ -327,7 +347,8 @@ export function FestProvider({ children }: { children: ReactNode }) {
     // Subscribe to live Realtime updates via WebSockets
     const unsubscribeRealtime = festService.subscribeToRealtimeChanges(
       () => {
-        triggerRefresh();
+        setFestSettings(festService.getFestSettings());
+        setRefreshKey(prev => prev + 1);
       },
       () => currentCollegeAfflNoRef.current || undefined
     );
@@ -545,6 +566,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
   };
 
   const triggerRefresh = () => {
+    setFestSettings(festService.getFestSettings());
     setRefreshKey(prev => prev + 1);
   };
 

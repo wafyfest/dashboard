@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
-import { College, LateRegistration } from '@/lib/types/fest';
+import { College, LateRegistration, CollegePayment } from '@/lib/types/fest';
 import { findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 import {
@@ -40,8 +40,13 @@ import {
   DollarSign,
   RotateCcw,
   Receipt,
-  Check
+  Check,
+  CreditCard,
+  ExternalLink,
+  Download,
+  Printer,
 } from 'lucide-react';
+import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
 
 interface CollegesTabProps {
   onOpenMatrix?: () => void;
@@ -53,7 +58,7 @@ type SortType = 'affl_asc' | 'affl_desc' | 'name_asc';
 
 export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabProps) {
   const { refreshKey, triggerRefresh } = useFest();
-  const { showConfirm } = useThemedAlert();
+  const { showAlert, showConfirm } = useThemedAlert();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const [sortBy, setSortBy] = useState<SortType>('affl_asc');
@@ -67,6 +72,19 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
 
   // Waive & Manage Event Fines Modal State
   const [collegeForWaiveModal, setCollegeForWaiveModal] = useState<College | null>(null);
+  const [collegePayments, setCollegePayments] = useState<CollegePayment[]>([]);
+  const [allocatingPaymentId, setAllocatingPaymentId] = useState<string | null>(null);
+  const [selectedItemForAllocation, setSelectedItemForAllocation] = useState<Record<string, number>>({});
+
+  React.useEffect(() => {
+    if (collegeForWaiveModal?.affl_no) {
+      festService.fetchCollegePayments(collegeForWaiveModal.affl_no)
+        .then(res => setCollegePayments(res))
+        .catch(err => console.warn('Could not fetch college payments:', err));
+    } else {
+      setCollegePayments([]);
+    }
+  }, [collegeForWaiveModal, refreshKey]);
 
   // Reactive colleges from festService keyed to refreshKey
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
@@ -295,10 +313,48 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
   const handleOpenWaiveModal = async (col: College) => {
     setCollegeForWaiveModal(col);
     try {
-      await festService.fetchLateRegistrationsForCollege(col.affl_no);
+      await Promise.all([
+        festService.fetchLateRegistrationsForCollege(col.affl_no),
+        festService.fetchCollegePayments(col.affl_no),
+      ]);
       triggerRefresh();
     } catch (err) {
-      console.warn('Failed to prefetch college late registrations:', err);
+      console.warn('Failed to prefetch college late registrations and payments:', err);
+    }
+  };
+
+  const handleAllocateCredit = async (paymentId: string, itemId: number) => {
+    if (!collegeForWaiveModal) return;
+    setAllocatingPaymentId(paymentId);
+    try {
+      const success = await festService.allocatePaymentCredit(
+        paymentId,
+        itemId,
+        collegeForWaiveModal.affl_no
+      );
+      if (success) {
+        showAlert({
+          title: 'Credit Allocated',
+          message: 'Payment has been successfully applied to waive the event fine.',
+          type: 'success',
+        });
+        const [updatedPayments] = await Promise.all([
+          festService.fetchCollegePayments(collegeForWaiveModal.affl_no),
+          festService.fetchLateRegistrationsForCollege(collegeForWaiveModal.affl_no),
+        ]);
+        setCollegePayments(updatedPayments);
+        triggerRefresh();
+        const fresh = festService.getCollege(collegeForWaiveModal.affl_no);
+        if (fresh) setCollegeForWaiveModal(fresh);
+      } else {
+        showAlert({
+          title: 'Allocation Failed',
+          message: 'Could not allocate payment credit to this event.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setAllocatingPaymentId(null);
     }
   };
 
@@ -1329,6 +1385,146 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Razorpay Online Payments & Receipts Section */}
+              <div className="space-y-3 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="w-4 h-4 text-emerald-500" />
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)] font-heading">
+                      Online Payments & Receipts ({collegePayments.length})
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Reconciled Razorpay transactions and fee receipts
+                  </span>
+                </div>
+
+                {collegePayments.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30 text-center text-xs text-[var(--text-muted)]">
+                    No online payments recorded yet for this institution.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                    {collegePayments.map(payment => {
+                      const isAllocated = Boolean(payment.allocated_to_item_id);
+                      const pendingEvents = eventFineGroups.filter(g => g.pendingAmount > 0);
+                      const targetItemId = selectedItemForAllocation[payment.id] || (pendingEvents[0]?.itemId ?? 0);
+
+                      return (
+                        <div
+                          key={payment.id}
+                          className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                {payment.razorpay_payment_id || payment.tracking_token || 'Direct Payment'}
+                              </span>
+                              <Badge
+                                className={
+                                  payment.status === 'verified'
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                                    : payment.status === 'rejected'
+                                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30'
+                                }
+                              >
+                                {payment.status}
+                              </Badge>
+                              {payment.payment_reason && (
+                                <Badge variant="outline" className="text-[10px] uppercase font-mono">
+                                  {payment.payment_reason.replace(/_/g, ' ')}
+                                </Badge>
+                              )}
+                              {payment.event_code && (
+                                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-bold text-[var(--text-primary)]">
+                                  Event: {payment.event_code}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] flex-wrap">
+                              <span>Amount: <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">₹{Number(payment.amount).toLocaleString('en-IN')}</strong></span>
+                              {payment.created_at && <span>Recorded: {formatIstDisplay(payment.created_at)}</span>}
+                              {payment.payer_email && <span>Payer: {payment.payer_email}</span>}
+                              {isAllocated && (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                                  <Check className="w-3 h-3" /> Allocated to Event #{payment.allocated_to_item_id}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Action Controls: Download Receipt & Allocation */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            {/* Download / Print Official Receipt Buttons */}
+                            <div className="flex items-center gap-1">
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                onClick={() => {
+                                  const itm = itemMap.get(Number(payment.allocated_to_item_id || payment.item_id));
+                                  downloadPaymentReceipt({
+                                    payment,
+                                    college: collegeForWaiveModal,
+                                    item: itm,
+                                  });
+                                }}
+                                className="h-7 text-xs font-semibold border-[var(--border-medium)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                                title="Download official PDF fee receipt"
+                              >
+                                <Download className="w-3.5 h-3.5 mr-1" /> Receipt
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => {
+                                  const itm = itemMap.get(Number(payment.allocated_to_item_id || payment.item_id));
+                                  openPaymentReceiptInNewTab({
+                                    payment,
+                                    college: collegeForWaiveModal,
+                                    item: itm,
+                                  });
+                                }}
+                                className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                title="View / Print Receipt in new tab"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+
+                            {/* 1-Click Allocation Controls for unallocated credits */}
+                            {!isAllocated && pendingEvents.length > 0 && payment.status !== 'rejected' && (
+                              <div className="flex items-center gap-1.5 pl-2 border-l border-[var(--border-subtle)]">
+                                <Select
+                                  value={String(targetItemId)}
+                                  onChange={e => setSelectedItemForAllocation(prev => ({ ...prev, [payment.id]: Number(e.target.value) }))}
+                                  className="h-7 text-xs w-36"
+                                >
+                                  {pendingEvents.map(ev => (
+                                    <option key={ev.itemId} value={ev.itemId}>
+                                      {ev.itemCode} (₹{ev.pendingAmount})
+                                    </option>
+                                  ))}
+                                </Select>
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={allocatingPaymentId === payment.id || !targetItemId}
+                                  onClick={() => handleAllocateCredit(payment.id, targetItemId)}
+                                  className="h-7 text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                                >
+                                  {allocatingPaymentId === payment.id ? 'Applying...' : 'Apply Credit'}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

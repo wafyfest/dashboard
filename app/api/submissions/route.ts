@@ -196,14 +196,20 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Invalid replacement payload.' }, { status: 400 });
       }
 
+      let targetItem: any = null;
+
       if (auth.role === 'college') {
         if (auth.collegeAfflNo === null) {
           return NextResponse.json({ error: 'Forbidden: college affiliation not found.' }, { status: 403 });
         }
         const origId = String(payload.original_student_id ?? '').trim();
         const repId = String(payload.replacement_student_id ?? '').trim();
+        const reason = String(payload.reason ?? '').trim();
         if (!origId || !repId) {
           return NextResponse.json({ error: 'Original and replacement student IDs are required.' }, { status: 400 });
+        }
+        if (!reason) {
+          return NextResponse.json({ error: 'Reason for substitution is mandatory.' }, { status: 400 });
         }
         const { data: studentRows } = await auth.db
           .from('students')
@@ -222,7 +228,7 @@ export async function POST(req: NextRequest) {
         if (payload.registration_id) {
           const { data: regRow } = await auth.db
             .from('registrations')
-            .select('college_affl_no')
+            .select('college_affl_no, item_id, item:events!registrations_item_id_fkey(item_id, item_code, name_eng, mode, is_submission, is_screening, category, phase)')
             .eq('id', payload.registration_id)
             .maybeSingle();
           if (!regRow || Number(regRow.college_affl_no) !== Number(auth.collegeAfflNo)) {
@@ -231,7 +237,132 @@ export async function POST(req: NextRequest) {
               { status: 403 }
             );
           }
+          targetItem = regRow.item;
         }
+      }
+
+      // Fetch fest settings for replacement fee and mode locks
+      const { data: festSettings } = await auth.db
+        .from('fest_settings')
+        .select('replacement_fee, replacement_locked, replacement_locked_onstage, replacement_locked_offstage, replacement_locked_submission, replacement_locked_screening, replacement_locked_general, replacement_locked_special')
+        .limit(1)
+        .maybeSingle();
+
+      const globalLocked = Boolean(festSettings?.replacement_locked);
+      if (globalLocked && auth.role === 'college') {
+        return NextResponse.json({
+          error: 'Emergency participant replacements are currently locked by the Fest Directorate.'
+        }, { status: 403 });
+      }
+
+      // Check event mode and category locks
+      if (auth.role === 'college' && targetItem) {
+        const itmMode = (targetItem.mode || '').toLowerCase().trim();
+        const itemCode = (targetItem.item_code || '').toUpperCase().trim();
+        const cat = (targetItem.category || '').toUpperCase().trim();
+        const phase = (targetItem.phase || '').toUpperCase().trim();
+
+        const isSpecial = itemCode.startsWith('SE') || cat === 'D' || phase.includes('SPECIAL');
+        const isScreening = Boolean(targetItem.is_screening) || itmMode === 'screening';
+        const isSub = Boolean(targetItem.is_submission) || itmMode === 'submission' || itmMode === 'prefest';
+        const isGeneral = cat === 'GENERAL' || phase.includes('GENERAL');
+        const isOnStage = itmMode === 'onstage' || itmMode === 'on_stage' || itmMode === 'on stage';
+
+        if (isSpecial && festSettings?.replacement_locked_special) {
+          return NextResponse.json({
+            error: 'Replacements for Special Program events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+        if (isScreening && festSettings?.replacement_locked_screening) {
+          return NextResponse.json({
+            error: 'Replacements for Screening events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+        if (isSub && festSettings?.replacement_locked_submission) {
+          return NextResponse.json({
+            error: 'Replacements for Submission / Pre-Fest events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+        if (isGeneral && festSettings?.replacement_locked_general) {
+          return NextResponse.json({
+            error: 'Replacements for General Category events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+        if (isOnStage && festSettings?.replacement_locked_onstage) {
+          return NextResponse.json({
+            error: 'Replacements for On-Stage events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+        if (!isOnStage && !isSub && !isScreening && festSettings?.replacement_locked_offstage) {
+          return NextResponse.json({
+            error: 'Replacements for Off-Stage events are currently locked by the Fest Directorate.'
+          }, { status: 403 });
+        }
+      }
+
+      const configuredFee = typeof festSettings?.replacement_fee === 'number'
+        ? Number(festSettings.replacement_fee)
+        : 200;
+
+      // Verify fee payment if configuredFee > 0 and user is college
+      let paymentRecord: any = null;
+      if (auth.role === 'college' && configuredFee > 0) {
+        const paymentId = payload.payment_id ? String(payload.payment_id).trim() : null;
+        const rzpId = payload.razorpay_payment_id ? String(payload.razorpay_payment_id).trim() : null;
+
+        if (!paymentId && !rzpId) {
+          return NextResponse.json({
+            error: `Pre-requisite fee of ₹${configuredFee} must be paid and verified before submitting a participant replacement.`
+          }, { status: 400 });
+        }
+
+        let payQuery = auth.db.from('college_payments').select('*');
+        if (paymentId) {
+          payQuery = payQuery.eq('id', paymentId);
+        } else {
+          payQuery = payQuery.eq('razorpay_payment_id', rzpId);
+        }
+
+        const { data: matchedPayment, error: payErr } = await payQuery.maybeSingle();
+
+        if (payErr || !matchedPayment) {
+          return NextResponse.json({
+            error: `No payment record found matching the submitted reference. Please complete the ₹${configuredFee} payment first.`
+          }, { status: 400 });
+        }
+
+        if (Number(matchedPayment.college_affl_no) !== Number(auth.collegeAfflNo)) {
+          return NextResponse.json({
+            error: 'Payment does not belong to your institution.'
+          }, { status: 403 });
+        }
+
+        if (matchedPayment.status !== 'verified') {
+          return NextResponse.json({
+            error: `Payment is currently ${matchedPayment.status}. It must be verified before submitting replacement.`
+          }, { status: 400 });
+        }
+
+        if (Number(matchedPayment.amount) < configuredFee) {
+          return NextResponse.json({
+            error: `Payment amount of ₹${matchedPayment.amount} is insufficient. Replacement fee is ₹${configuredFee}.`
+          }, { status: 400 });
+        }
+
+        // Check if this payment was already consumed by an existing replacement
+        const { data: existingUsed } = await auth.db
+          .from('replacements')
+          .select('id')
+          .eq('payment_id', matchedPayment.id)
+          .maybeSingle();
+
+        if (existingUsed) {
+          return NextResponse.json({
+            error: 'This payment reference has already been used for another replacement request.'
+          }, { status: 400 });
+        }
+
+        paymentRecord = matchedPayment;
       }
 
       const cleanReplacement = {
@@ -240,6 +371,10 @@ export async function POST(req: NextRequest) {
         replacement_student_id: payload.replacement_student_id,
         reason: payload.reason,
         status: 'Pending',
+        fee_amount: configuredFee,
+        payment_id: paymentRecord?.id || payload.payment_id || null,
+        razorpay_payment_id: paymentRecord?.razorpay_payment_id || payload.razorpay_payment_id || null,
+        payment_status: configuredFee === 0 ? 'verified' : (paymentRecord ? 'verified' : (auth.role === 'admin' ? 'waived' : 'unpaid')),
       };
 
       const { data, error } = await auth.db
@@ -248,6 +383,15 @@ export async function POST(req: NextRequest) {
         .select()
         .single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      // Update payment record with replacement note
+      if (paymentRecord) {
+        await auth.db.from('college_payments').update({
+          payment_reason: 'replacement',
+          notes: 'Replacement fee verified (₹200)',
+        }).eq('id', paymentRecord.id);
+      }
+
       return NextResponse.json({ success: true, data });
     }
 
