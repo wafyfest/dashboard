@@ -469,16 +469,19 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() => handleOpenEditModal(rep)}
-                            className="h-7 text-xs font-semibold gap-1 border-[var(--border-medium)] hover:bg-[var(--bg-subtle)]"
-                            title="Edit event, candidates, reason, or payment"
-                          >
-                            <Edit2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                            <span>Edit</span>
-                          </Button>
+                          {/* Only show Edit button for pending replacements and unassigned direct submissions */}
+                          {(rep.status === 'Pending' || (rep.is_direct_fee_submission && !rep.replacement_student)) && (
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              onClick={() => handleOpenEditModal(rep)}
+                              className="h-7 text-xs font-semibold gap-1 border-[var(--border-medium)] hover:bg-[var(--bg-subtle)]"
+                              title="Edit event, candidates, reason, or payment"
+                            >
+                              <Edit2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>Edit</span>
+                            </Button>
+                          )}
 
                           {rep.is_direct_fee_submission && !rep.replacement_student ? (
                             <Button
