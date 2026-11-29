@@ -318,11 +318,11 @@ export async function POST(req: NextRequest) {
         afflNo !== null && !Number.isNaN(afflNo)
           ? await Promise.all([
             auth.db.from('late_registrations').delete().eq('college_affl_no', afflNo),
-            auth.db.from('colleges').update({ fine_status: false }).eq('affl_no', afflNo),
+            auth.db.from('colleges').update({ fine_status: false, manual_fine_amount: 0, fine_reason: null }).eq('affl_no', afflNo),
           ])
           : await Promise.all([
             auth.db.from('late_registrations').delete().gte('college_affl_no', 0),
-            auth.db.from('colleges').update({ fine_status: false }).gte('college_affl_no', 0),
+            auth.db.from('colleges').update({ fine_status: false, manual_fine_amount: 0, fine_reason: null }).gte('college_affl_no', 0),
           ]);
 
       const err = results.find(r => r.error)?.error;

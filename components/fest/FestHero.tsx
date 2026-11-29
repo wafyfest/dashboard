@@ -252,16 +252,6 @@ export function FestHero() {
             <span className="block text-white">Arts Fest</span>
           </h1>
 
-          {/* Arabic Subtitle */}
-          <p
-            lang="ar"
-            dir="rtl"
-            className="f-kufi f-rise mt-2 sm:mt-3 text-center lg:text-left text-lg sm:text-2xl lg:text-3xl font-bold text-[var(--f-saffron)]"
-            style={delay(200)}
-          >
-            مهرجان وافي الرابع عشر للفنون
-          </p>
-
           {/* Editorial Lead Paragraph */}
           <p
             className="f-rise mt-3 sm:mt-4 max-w-lg text-xs sm:text-sm lg:text-base leading-relaxed text-[var(--f-text-secondary)] text-center lg:text-left mx-auto lg:mx-0 font-sans"

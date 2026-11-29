@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   LayoutDashboard,
   ClipboardPen,
@@ -141,6 +141,36 @@ export default function CollegePortalPage() {
   const [finePaymentModalOpen, setFinePaymentModalOpen] = useState(false);
   const [fineHazardPopupOpen, setFineHazardPopupOpen] = useState(false);
   const [fineHazardDismissed, setFineHazardDismissed] = useState(false);
+
+  // Sync hazard dismissal state from sessionStorage to avoid repeat popups on refresh
+  useEffect(() => {
+    const affl = currentCollegeAfflNo || currentCollegeId;
+    if (affl && typeof window !== 'undefined') {
+      if (sessionStorage.getItem(`wsf_fine_hazard_dismissed_${affl}`) === 'true') {
+        setFineHazardDismissed(true);
+      }
+    }
+  }, [currentCollegeAfflNo, currentCollegeId]);
+
+  // Clear dismissal memory if net fine is cleared to 0
+  useEffect(() => {
+    if (collegeFineSummary.netFine === 0) {
+      const affl = currentCollegeAfflNo || currentCollegeId;
+      if (affl && typeof window !== 'undefined') {
+        sessionStorage.removeItem(`wsf_fine_hazard_dismissed_${affl}`);
+      }
+      setFineHazardDismissed(false);
+    }
+  }, [collegeFineSummary.netFine, currentCollegeAfflNo, currentCollegeId]);
+
+  const handleDismissFineHazard = useCallback(() => {
+    setFineHazardPopupOpen(false);
+    setFineHazardDismissed(true);
+    const affl = currentCollegeAfflNo || currentCollegeId;
+    if (typeof window !== 'undefined' && affl) {
+      sessionStorage.setItem(`wsf_fine_hazard_dismissed_${affl}`, 'true');
+    }
+  }, [currentCollegeAfflNo, currentCollegeId]);
 
   // Auto-open hazard popup once per session when active fine is detected
   useEffect(() => {
@@ -1818,7 +1848,7 @@ export default function CollegePortalPage() {
             {/* Backdrop */}
             <div
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => { setFineHazardPopupOpen(false); setFineHazardDismissed(true); }}
+              onClick={handleDismissFineHazard}
             />
 
             {/* Panel */}
@@ -1832,7 +1862,7 @@ export default function CollegePortalPage() {
               {/* Close button */}
               <button
                 type="button"
-                onClick={() => { setFineHazardPopupOpen(false); setFineHazardDismissed(true); }}
+                onClick={handleDismissFineHazard}
                 className="absolute top-4 right-4 w-7 h-7 flex items-center justify-center rounded-full bg-[var(--bg-subtle)] hover:bg-rose-500/15 text-[var(--text-muted)] hover:text-rose-600 transition-colors cursor-pointer"
                 aria-label="Dismiss"
               >
@@ -1896,8 +1926,7 @@ export default function CollegePortalPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setFineHazardPopupOpen(false);
-                      setFineHazardDismissed(true);
+                      handleDismissFineHazard();
                       setActiveTab('payments');
                     }}
                     className="flex-1 text-xs font-heading font-bold border-[var(--border-medium)] cursor-pointer"
@@ -1908,8 +1937,7 @@ export default function CollegePortalPage() {
                     type="button"
                     size="sm"
                     onClick={() => {
-                      setFineHazardPopupOpen(false);
-                      setFineHazardDismissed(true);
+                      handleDismissFineHazard();
                       setFinePaymentModalOpen(true);
                     }}
                     className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-heading font-black text-xs shadow-md shadow-rose-600/25 cursor-pointer flex items-center justify-center gap-1.5"

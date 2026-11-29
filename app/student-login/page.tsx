@@ -198,44 +198,9 @@ export default function StudentLoginPage() {
           ഇസ്‌ലാം: ലളിതം, സുന്ദരം
         </div>
 
-        {/* Fest Name with Outfit Typography */}
-        <div className="flex items-center justify-center gap-2 mb-1">
-          <span className="font-heading font-extrabold text-lg sm:text-xl text-[var(--text-primary)] tracking-tight">
-            WAFY
-          </span>
-          <span
-            className="inline-block w-2 h-2 rounded-full bg-[var(--f-saffron)] shadow-[0_0_8px_var(--f-saffron)] animate-pulse"
-            aria-hidden="true"
-          />
-          <span className="font-heading font-extrabold text-lg sm:text-xl text-[var(--f-saffron-text)]">
-            FEST
-          </span>
-          <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-[var(--f-saffron-text)] border border-amber-500/30 font-semibold tracking-wider ml-1">
-            14th Ed.
-          </span>
-        </div>
-
         <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)] tracking-[-0.02em] leading-tight flex items-center justify-center gap-2">
           <span suppressHydrationWarning>{festSettings.fest_name}</span>
         </h1>
-
-        {/* Arabic Kufi Calligraphic Flourish */}
-        <p
-          lang="ar"
-          dir="rtl"
-          className="font-['Reem_Kufi'] text-sm sm:text-base font-bold text-[var(--f-saffron-text)] mt-1 drop-shadow-xs"
-        >
-          مهرجان وافي الرابع عشر للفنون
-        </p>
-
-        {/* Subtitle with Space Grotesk */}
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] font-sans mt-1.5 flex items-center gap-1.5">
-          <span>Student Participants &amp; Results Portal</span>
-          <span className="text-[var(--text-muted)]">•</span>
-          <span className="font-mono text-[11px] font-semibold text-[var(--f-saffron-text)] uppercase tracking-wider">
-            14th Edition
-          </span>
-        </p>
       </div>
 
       {/* ── Main Moorish Arch Glass Card ── */}
