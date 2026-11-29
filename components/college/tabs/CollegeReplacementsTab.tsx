@@ -12,7 +12,8 @@ import {
   Search,
   ArrowRight,
   FileText,
-  Lock
+  Lock,
+  CreditCard
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -20,6 +21,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Badge } from '@/components/ui/badge';
 import { Replacement, Student, Registration, Item, College, CollegePayment } from '@/lib/types/fest';
 import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 
 interface CollegeReplacementsTabProps {
   replacements: Replacement[];
@@ -44,6 +46,7 @@ export function CollegeReplacementsTab({
 }: CollegeReplacementsTabProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
+  const [payingReplacement, setPayingReplacement] = useState<Replacement | null>(null);
 
   const pendingCount = replacements.filter(r => r.status === 'Pending').length;
   const approvedCount = replacements.filter(r => r.status === 'Approved').length;
@@ -281,9 +284,21 @@ export function CollegeReplacementsTab({
                       ) : rep.payment_status === 'waived' ? (
                         <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
                       ) : (
-                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono">
-                          Unpaid
-                        </Badge>
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
+                            Unpaid (₹{rep.fee_amount || 200})
+                          </Badge>
+                          {rep.status === 'Pending' && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              className="h-6 px-2 text-[10px] font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs flex items-center gap-1"
+                              onClick={() => setPayingReplacement(rep)}
+                            >
+                              <CreditCard className="w-2.5 h-2.5" /> Pay Fee
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </TableCell>
                     <TableCell>
@@ -311,6 +326,35 @@ export function CollegeReplacementsTab({
           </Table>
         </CardContent>
       </Card>
+
+      {/* Online Payment Modal for Unpaid Replacement */}
+      {payingReplacement && college && (() => {
+        const repReg = registrations.find(r => r.id === payingReplacement.registration_id);
+        const repItem = allItems.find(i => Number(i.item_id || i.id) === Number(repReg?.item_id));
+        return (
+          <CollegePaymentModal
+            isOpen={Boolean(payingReplacement)}
+            onClose={() => setPayingReplacement(null)}
+            college={{
+              id: college.id,
+              name: college.name,
+              affl_no: Number(college.affl_no),
+              address: college.address,
+            }}
+            amount={Number(payingReplacement.fee_amount || 200)}
+            reasonCode="REPLACE"
+            reasonLabel="Participant Replacement Fee"
+            replacementId={payingReplacement.id}
+            itemId={repItem ? Number(repItem.item_id || repItem.id) : undefined}
+            itemCode={repItem?.item_code || repItem?.code}
+            itemName={repItem?.name_eng || repItem?.name}
+            onPaymentSuccess={() => {
+              if (onRefresh) onRefresh();
+              setPayingReplacement(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

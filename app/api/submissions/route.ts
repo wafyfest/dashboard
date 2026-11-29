@@ -395,6 +395,103 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, data });
     }
 
+    if (action === 'pay_replacement') {
+      const repId = String(body?.replacementId ?? '').trim();
+      const rzpPaymentId = String(body?.razorpayPaymentId ?? '').trim();
+      if (!repId || !rzpPaymentId) {
+        return NextResponse.json({ error: 'replacementId and razorpayPaymentId are required.' }, { status: 400 });
+      }
+
+      // Fetch the replacement
+      const { data: rep, error: repErr } = await auth.db
+        .from('replacements')
+        .select('*, registration:registrations(college_affl_no, item_id)')
+        .eq('id', repId)
+        .maybeSingle();
+
+      if (repErr || !rep) {
+        return NextResponse.json({ error: 'Replacement request not found.' }, { status: 404 });
+      }
+
+      const collegeAffl = Number((rep.registration as any)?.college_affl_no || auth.collegeAfflNo);
+      if (auth.role === 'college' && Number(auth.collegeAfflNo) !== collegeAffl) {
+        return NextResponse.json({ error: 'Unauthorized: replacement does not belong to your institution.' }, { status: 403 });
+      }
+
+      // Check if payment already exists in college_payments
+      let paymentRecord = null;
+      const { data: pay } = await auth.db
+        .from('college_payments')
+        .select('*')
+        .eq('razorpay_payment_id', rzpPaymentId)
+        .maybeSingle();
+
+      if (pay) {
+        paymentRecord = pay;
+      } else {
+        const { data: newPay, error: newPayErr } = await auth.db
+          .from('college_payments')
+          .insert({
+            college_affl_no: collegeAffl,
+            amount: Number(rep.fee_amount || 200),
+            payment_reason: 'replacement',
+            payment_method: 'razorpay',
+            razorpay_payment_id: rzpPaymentId,
+            status: 'verified',
+            item_id: (rep.registration as any)?.item_id || null,
+            notes: `Replacement fee payment verified for replacement request #${repId}`,
+          })
+          .select()
+          .single();
+
+        if (!newPayErr && newPay) {
+          paymentRecord = newPay;
+        }
+      }
+
+      // Update replacement row to verified
+      const { data: updatedRep, error: updateErr } = await auth.db
+        .from('replacements')
+        .update({
+          payment_status: 'verified',
+          payment_id: paymentRecord?.id || null,
+          razorpay_payment_id: rzpPaymentId,
+          fee_amount: Number(paymentRecord?.amount || rep.fee_amount || 200),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', repId)
+        .select()
+        .single();
+
+      if (updateErr) {
+        return NextResponse.json({ error: updateErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, data: updatedRep });
+    }
+
+    if (action === 'waive_replacement_fee') {
+      if (auth.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden: only executive admin can waive replacement fees.' }, { status: 403 });
+      }
+      const repId = String(body?.replacementId ?? '').trim();
+      if (!repId) return NextResponse.json({ error: 'replacementId is required.' }, { status: 400 });
+
+      const { data, error } = await auth.db
+        .from('replacements')
+        .update({
+          payment_status: 'waived',
+          fee_amount: 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', repId)
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, data });
+    }
+
     if (action === 'upsert_entry_link') {
       const collegeAfflNo = Number(body?.collegeAfflNo);
       const itemId = Number(body?.itemId);

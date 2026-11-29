@@ -160,9 +160,27 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                         ) : rep.payment_status === 'waived' ? (
                           <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
                         ) : (
-                          <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono">
-                            Unpaid
-                          </Badge>
+                          <div className="flex flex-col items-center gap-1">
+                            <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
+                              Unpaid (₹{rep.fee_amount || 200})
+                            </Badge>
+                            {rep.status === 'Pending' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (confirm(`Waive the ₹${rep.fee_amount || 200} replacement fee for this request?`)) {
+                                    await festService.waiveReplacementFee(rep.id);
+                                    if (onRefresh) onRefresh();
+                                    else triggerRefresh();
+                                  }
+                                }}
+                                className="text-[9px] font-sans font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                                title="Exempt / waive fee for this request"
+                              >
+                                Waive Fee
+                              </button>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                       <TableCell>

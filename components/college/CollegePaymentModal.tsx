@@ -34,6 +34,7 @@ export interface CollegePaymentModalProps {
   itemId?: number;
   itemCode?: string;
   itemName?: string;
+  replacementId?: string;
   onSuccess?: () => void;
   onPaymentSuccess?: () => void;
 }
@@ -48,6 +49,7 @@ export function CollegePaymentModal({
   itemId,
   itemCode,
   itemName,
+  replacementId,
   onSuccess,
   onPaymentSuccess,
 }: CollegePaymentModalProps) {
@@ -118,6 +120,9 @@ export function CollegePaymentModal({
       });
 
       if (res.success) {
+        if (replacementId) {
+          await festService.payReplacement(replacementId, cleanId);
+        }
         setSubmitSuccess(true);
         if (onPaymentSuccess) onPaymentSuccess();
         if (onSuccess) onSuccess();

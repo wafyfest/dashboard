@@ -4673,6 +4673,45 @@ class FestService {
     return { success: false, error: 'Replacement not found' };
   }
 
+  public async payReplacement(replacementId: string, razorpayPaymentId: string): Promise<{ success: boolean; error?: string }> {
+    if (supabase) {
+      try {
+        const res = await this.postServerApi<{ success: boolean; error?: string }>('/api/submissions', {
+          action: 'pay_replacement',
+          replacementId,
+          razorpayPaymentId,
+        });
+        if (res.success) {
+          await this.syncWithSupabase(undefined, true);
+          this.broadcastGlobalSync('replacements', { replacementId });
+        }
+        return res;
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+    return { success: true };
+  }
+
+  public async waiveReplacementFee(replacementId: string): Promise<{ success: boolean; error?: string }> {
+    if (supabase) {
+      try {
+        const res = await this.postServerApi<{ success: boolean; error?: string }>('/api/submissions', {
+          action: 'waive_replacement_fee',
+          replacementId,
+        });
+        if (res.success) {
+          await this.syncWithSupabase(undefined, true);
+          this.broadcastGlobalSync('replacements', { replacementId });
+        }
+        return res;
+      } catch (err: any) {
+        return { success: false, error: err.message };
+      }
+    }
+    return { success: true };
+  }
+
   // --- Submissions & Pre-Fest Screening ---
   public getSubmissionEntries(collegeAfflNoOrId?: number | string): SubmissionEntry[] {
     const subs = this.getStorage<SubmissionEntry[]>('submissions', []);
