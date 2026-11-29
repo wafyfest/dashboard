@@ -216,12 +216,10 @@ export function FestProvider({ children }: { children: ReactNode }) {
   // settings and deadlines are guaranteed to stay up-to-date across all clients within 15 seconds
   useEffect(() => {
     const pollTimer = setInterval(() => {
-      const scopedAffl = currentCollegeAfflNoRef.current || undefined;
-      festService.syncWithSupabase(scopedAffl, true).then(connected => {
-        if (connected) {
+      festService.syncSettingsAndDeadlines().then(updated => {
+        if (updated) {
           const fresh = festService.getFestSettings();
           setFestSettings(fresh);
-          setRefreshKey(prev => prev + 1);
         }
       });
     }, 15000);
@@ -265,11 +263,18 @@ export function FestProvider({ children }: { children: ReactNode }) {
     if (role === 'admin' || role === 'convenor' || role === 'stage_controller' || role === 'result_entry') {
       setCurrentRoleState(role);
       currentCollegeAfflNoRef.current = 0;
-      const connected = await festService.syncWithSupabase(undefined, forceSync);
-      setIsSupabaseConnected(connected);
-      setFestSettings(festService.getFestSettings());
-      if (updateRefresh) setRefreshKey(prev => prev + 1);
       setIsAuthenticated(true);
+      setIsLoadingAuth(false);
+      setFestSettings(festService.getFestSettings());
+
+      // Fast non-blocking background sync so full DB sync doesn't freeze the dashboard loading screen
+      festService.syncWithSupabase(undefined, forceSync).then(connected => {
+        setIsSupabaseConnected(connected);
+        setFestSettings(festService.getFestSettings());
+        if (updateRefresh) setRefreshKey(prev => prev + 1);
+      }).catch(err => {
+        console.warn('Background sync error:', err);
+      });
       return true;
     }
 
@@ -278,16 +283,24 @@ export function FestProvider({ children }: { children: ReactNode }) {
       setCurrentCollegeAfflNoState(afflNo);
       setCurrentCollegeIdState(`col-${afflNo}`);
       currentCollegeAfflNoRef.current = afflNo;
-      const connected = await festService.syncWithSupabase(afflNo, forceSync);
-      setIsSupabaseConnected(connected);
-      setFestSettings(festService.getFestSettings());
-      if (updateRefresh) setRefreshKey(prev => prev + 1);
       setIsAuthenticated(true);
+      setIsLoadingAuth(false);
+      setFestSettings(festService.getFestSettings());
+
+      // Fast non-blocking background sync so full DB sync doesn't freeze the dashboard loading screen
+      festService.syncWithSupabase(afflNo, forceSync).then(connected => {
+        setIsSupabaseConnected(connected);
+        setFestSettings(festService.getFestSettings());
+        if (updateRefresh) setRefreshKey(prev => prev + 1);
+      }).catch(err => {
+        console.warn('Background sync error:', err);
+      });
       return true;
     }
 
     console.warn('[FestContext] User profile missing or college affiliation not assigned');
     setIsAuthenticated(false);
+    setIsLoadingAuth(false);
     return false;
   }, []);
 
@@ -301,11 +314,12 @@ export function FestProvider({ children }: { children: ReactNode }) {
         setCurrentCollegeIdState(sAffl > 0 ? `col-${sAffl}` : '');
         currentCollegeAfflNoRef.current = sAffl;
         setIsAuthenticated(true);
-        const connected = await festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, true);
-        setIsSupabaseConnected(connected);
-        setFestSettings(festService.getFestSettings());
-        setRefreshKey(prev => prev + 1);
         setIsLoadingAuth(false);
+        festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, true).then(connected => {
+          setIsSupabaseConnected(connected);
+          setFestSettings(festService.getFestSettings());
+          setRefreshKey(prev => prev + 1);
+        }).catch(() => null);
         return true;
       }
     }

@@ -254,6 +254,32 @@ class FestService {
     return this.authenticatedScopes.has(scopeKey) || this.authenticatedScopes.has('global');
   }
 
+  // Fast lightweight sync for countdowns & deadline changes (~300ms)
+  public async syncSettingsAndDeadlines(): Promise<boolean> {
+    if (!supabase) return false;
+    try {
+      const client = supabase;
+      const [festRes, dlRes] = await Promise.allSettled([
+        client.from('fest_settings').select('*').limit(1).maybeSingle(),
+        client.from('event_deadline_settings').select('*')
+      ]);
+
+      if (festRes.status === 'fulfilled' && festRes.value.data) {
+        const festData = festRes.value.data;
+        if (festData.replacement_fee !== undefined && festData.replacement_fee !== null) {
+          festData.replacement_fee = Number(festData.replacement_fee);
+        }
+        this.setStorage('festSettings', festData);
+      }
+      if (dlRes.status === 'fulfilled' && dlRes.value.data && dlRes.value.data.length > 0) {
+        this.setStorage('event_deadline_settings', dlRes.value.data);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // --- Live Supabase Sync (Throttled & Scoped with Specific Columns) ---
   public async syncWithSupabase(collegeAfflNo?: number, force = false): Promise<boolean> {
     if (!supabase) return false;
@@ -265,8 +291,8 @@ class FestService {
     }
 
     const existingFlight = this.syncInFlight.get(scopeKey);
-    if (existingFlight && !force) {
-      return existingFlight;
+    if (existingFlight) {
+      return existingFlight; // Reuse existing in-flight sync to avoid duplicate requests
     }
 
     const runPromise = this.performSyncWithSupabase(collegeAfflNo, scopeKey).finally(() => {
@@ -284,63 +310,76 @@ class FestService {
       const client = supabase;
       let hasError = false;
 
-      // 1. Settings
-      const { data: festData, error: festErr } = await client
-        .from('fest_settings')
-        .select('*')
-        .limit(1)
-        .maybeSingle();
-      if (festErr) {
-        console.warn('Supabase sync error (fest_settings):', festErr.message);
-        hasError = true;
-      } else if (festData) {
-        if (festData.replacement_fee !== undefined && festData.replacement_fee !== null) {
-          festData.replacement_fee = Number(festData.replacement_fee);
-        }
-        this.setStorage('festSettings', festData);
-      }
-
-      // 1.1 Universal Event Deadlines & Fines Settings
-      try {
-        const { data: dlData, error: dlErr } = await client
-          .from('event_deadline_settings')
-          .select('*');
-        if (!dlErr && dlData && dlData.length > 0) {
-          this.setStorage('event_deadline_settings', dlData);
-        }
-      } catch (dlErr) {
-        // Fallback to defaults
-      }
-
-      // 2. Colleges
-      const { data: colData, error: colErr } = await client
-        .from('colleges')
-        .select('*')
-        .order('affl_no', { ascending: true });
-      if (colErr) {
-        console.warn('Supabase sync error (colleges):', colErr.message);
-        hasError = true;
-      } else if (colData) {
-        this.setStorage('colleges', colData);
-      }
-
-      // 3. Events catalog
-      const { data: itemData, error: itemErr } = await client
-        .from('events')
-        .select('*')
-        .order('item_code', { ascending: true });
-      if (itemErr) {
-        console.warn('Supabase sync error (events):', itemErr.message);
-        hasError = true;
-      } else if (itemData && itemData.length > 0) {
-        this.setStorage('items', itemData);
-      }
-
-      // 3.5. Chest Nos mapping table (fetch early so students & registrations immediately resolve numeric chest numbers)
       const { data: sessionData } = await client.auth.getSession();
       const hasAuthSession = Boolean(sessionData?.session);
 
-      if (hasAuthSession) {
+      // 1. Settings
+      const syncFestSettings = async () => {
+        try {
+          const { data: festData, error: festErr } = await client
+            .from('fest_settings')
+            .select('*')
+            .limit(1)
+            .maybeSingle();
+          if (festErr) {
+            console.warn('Supabase sync error (fest_settings):', festErr.message);
+            hasError = true;
+          } else if (festData) {
+            if (festData.replacement_fee !== undefined && festData.replacement_fee !== null) {
+              festData.replacement_fee = Number(festData.replacement_fee);
+            }
+            this.setStorage('festSettings', festData);
+          }
+        } catch {}
+      };
+
+      // 1.1 Universal Event Deadlines & Fines Settings
+      const syncDeadlines = async () => {
+        try {
+          const { data: dlData, error: dlErr } = await client
+            .from('event_deadline_settings')
+            .select('*');
+          if (!dlErr && dlData && dlData.length > 0) {
+            this.setStorage('event_deadline_settings', dlData);
+          }
+        } catch {}
+      };
+
+      // 2. Colleges
+      const syncColleges = async () => {
+        try {
+          const { data: colData, error: colErr } = await client
+            .from('colleges')
+            .select('*')
+            .order('affl_no', { ascending: true });
+          if (colErr) {
+            console.warn('Supabase sync error (colleges):', colErr.message);
+            hasError = true;
+          } else if (colData) {
+            this.setStorage('colleges', colData);
+          }
+        } catch {}
+      };
+
+      // 3. Events catalog
+      const syncEvents = async () => {
+        try {
+          const { data: itemData, error: itemErr } = await client
+            .from('events')
+            .select('*')
+            .order('item_code', { ascending: true });
+          if (itemErr) {
+            console.warn('Supabase sync error (events):', itemErr.message);
+            hasError = true;
+          } else if (itemData && itemData.length > 0) {
+            this.setStorage('items', itemData);
+          }
+        } catch {}
+      };
+
+      // 3.5 Chest Nos mapping table
+      const syncChestNo = async () => {
+        if (!hasAuthSession) return;
         try {
           let chestQuery = client.from('chest_no').select('*');
           if (collegeAfflNo) {
@@ -361,435 +400,417 @@ class FestService {
         } catch (err) {
           console.warn('Notice: Supabase chest_no sync deferred');
         }
-      }
+      };
 
-      // 4. Students: Scoped fetch or Deterministic Paged Global fetch (authenticated staff/college only)
-      if (hasAuthSession) {
+      // 4. Students
+      const syncStudents = async () => {
+        if (!hasAuthSession) return;
         const SAFE_STUDENT_SELECT = 'id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at';
-
-        if (collegeAfflNo) {
-          const { data: studentData, error: stuErr } = await client
-            .from('students')
-            .select(SAFE_STUDENT_SELECT)
-            .eq('college_affl_no', collegeAfflNo)
-            .order('id', { ascending: true })
-            .limit(1000);
-
-          if (stuErr) {
-            console.warn('Supabase sync error (students):', stuErr.message);
-            hasError = true;
-          } else if (studentData) {
-            const safeStudents = studentData.map((s: Record<string, any>) => this.sanitizeStudentRow(s));
-            const existing = this.getStorage<Student[]>('students', []);
-            const otherColleges = existing.filter(s => s.college_affl_no !== collegeAfflNo);
-            this.setStorage('students', [...otherColleges, ...safeStudents]);
-          }
-        } else {
-          let allStudents: Student[] = [];
-          let page = 0;
-          const pageSize = 1000;
-          let hasMore = true;
-
-          while (hasMore) {
-            const { data, error } = await client
+        try {
+          if (collegeAfflNo) {
+            const { data: studentData, error: stuErr } = await client
               .from('students')
               .select(SAFE_STUDENT_SELECT)
+              .eq('college_affl_no', collegeAfflNo)
               .order('id', { ascending: true })
-              .range(page * pageSize, (page + 1) * pageSize - 1);
+              .limit(1000);
 
-            if (error) {
-              console.error('Supabase student page sync error:', error.message);
+            if (stuErr) {
+              console.warn('Supabase sync error (students):', stuErr.message);
               hasError = true;
-              break; // Abort: do NOT overwrite complete cache with partial data
+            } else if (studentData) {
+              const safeStudents = studentData.map((s: Record<string, any>) => this.sanitizeStudentRow(s));
+              const existing = this.getStorage<Student[]>('students', []);
+              const otherColleges = existing.filter(s => s.college_affl_no !== collegeAfflNo);
+              this.setStorage('students', [...otherColleges, ...safeStudents]);
             }
-            if (data && data.length > 0) {
-              allStudents = allStudents.concat(
-                data.map((s: Record<string, any>) => this.sanitizeStudentRow(s))
-              );
-              if (data.length < pageSize) hasMore = false;
-              page++;
-            } else {
-              hasMore = false;
-            }
-          }
+          } else {
+            let allStudents: Student[] = [];
+            let page = 0;
+            const pageSize = 1000;
+            let hasMore = true;
 
-          if (!hasError) {
-            this.setStorage('students', allStudents);
+            while (hasMore) {
+              const { data, error } = await client
+                .from('students')
+                .select(SAFE_STUDENT_SELECT)
+                .order('id', { ascending: true })
+                .range(page * pageSize, (page + 1) * pageSize - 1);
+
+              if (error) {
+                console.error('Supabase student page sync error:', error.message);
+                hasError = true;
+                break;
+              }
+              if (data && data.length > 0) {
+                allStudents = allStudents.concat(
+                  data.map((s: Record<string, any>) => this.sanitizeStudentRow(s))
+                );
+                if (data.length < pageSize) hasMore = false;
+                page++;
+              } else {
+                hasMore = false;
+              }
+            }
+
+            if (!hasError) {
+              this.setStorage('students', allStudents);
+            }
           }
-        }
-      }
+        } catch {}
+      };
 
       // 5. Stages & Schedules
-      const { data: stgData, error: stgErr } = await client.from('stages').select('*');
-      if (stgErr) {
-        console.warn('Supabase sync error (stages):', stgErr.message);
-        hasError = true;
-      } else if (stgData) {
-        this.setStorage('stages', stgData);
-      }
-
-      const { data: schData, error: schErr } = await client.from('schedules').select('*');
-      if (schErr) {
-        console.warn('Supabase sync error (schedules):', schErr.message);
-        hasError = true;
-      } else if (schData) {
-        this.setStorage('schedules', schData);
-      }
-
-      // 6. Registrations: Scoped fetch
-      let regQuery = client.from('registrations').select('*');
-      if (collegeAfflNo) {
-        regQuery = regQuery.eq('college_affl_no', collegeAfflNo);
-      }
-      let { data: regData, error: regErr } = await regQuery;
-
-      // Fallback to server API if client fetch failed or returned empty in browser
-      if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
+      const syncStagesAndSchedules = async () => {
         try {
-          const apiParam = collegeAfflNo ? `?collegeAfflNo=${collegeAfflNo}` : '';
-          const res = await fetch(`/api/registrations${apiParam}`);
-          if (res.ok) {
-            const json = await res.json();
-            if (Array.isArray(json.registrations) && json.registrations.length > 0) {
-              regData = json.registrations;
-              regErr = null;
+          const [stgRes, schRes] = await Promise.all([
+            client.from('stages').select('*'),
+            client.from('schedules').select('*')
+          ]);
+          if (stgRes.data) this.setStorage('stages', stgRes.data);
+          if (schRes.data) this.setStorage('schedules', schRes.data);
+        } catch {}
+      };
+
+      // 6. Registrations
+      const syncRegistrations = async () => {
+        try {
+          let regQuery = client.from('registrations').select('*');
+          if (collegeAfflNo) {
+            regQuery = regQuery.eq('college_affl_no', collegeAfflNo);
+          }
+          let { data: regData, error: regErr } = await regQuery;
+
+          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
+            try {
+              const apiParam = collegeAfflNo ? `?collegeAfflNo=${collegeAfflNo}` : '';
+              const res = await fetch(`/api/registrations${apiParam}`);
+              if (res.ok) {
+                const json = await res.json();
+                if (Array.isArray(json.registrations) && json.registrations.length > 0) {
+                  regData = json.registrations;
+                  regErr = null;
+                }
+              }
+            } catch {}
+          }
+
+          if (regErr) {
+            console.warn('Supabase sync error (registrations):', regErr.message);
+            hasError = true;
+          } else if (regData) {
+            const normalizedData = regData.map((r: Record<string, any>) => ({
+              ...r,
+              college_affl_no: Number(r.college_affl_no),
+              item_id: Number(r.item_id),
+              cic_no: r.cic_no ? Number(r.cic_no) : undefined,
+            }));
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<Registration[]>('registrations', []);
+              const otherColleges = existing.filter(r => Number(r.college_affl_no) !== numAffl);
+              this.setStorage('registrations', [...otherColleges, ...normalizedData]);
+            } else {
+              this.setStorage('registrations', normalizedData);
+            }
+            this.repairLegacyRegistrations();
+          }
+        } catch {}
+      };
+
+      // 6.1 Late Registrations
+      const syncLateRegistrations = async () => {
+        try {
+          let lateRegQuery = client.from('late_registrations').select('*');
+          if (collegeAfflNo) {
+            lateRegQuery = lateRegQuery.eq('college_affl_no', collegeAfflNo);
+          }
+          const { data: lateData, error: lateErr } = await lateRegQuery;
+          if (!lateErr && lateData) {
+            const normalizedLate = lateData.map((r: Record<string, any>) => ({
+              ...r,
+              college_affl_no: Number(r.college_affl_no),
+              item_id: Number(r.item_id),
+              cic_no: r.cic_no ? Number(r.cic_no) : undefined,
+            }));
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existingLate = this.getStorage<LateRegistration[]>('late_registrations', []);
+              const otherLate = existingLate.filter(r => Number(r.college_affl_no) !== numAffl);
+              this.setStorage('late_registrations', [...otherLate, ...normalizedLate]);
+            } else {
+              this.setStorage('late_registrations', normalizedLate);
             }
           }
-        } catch {
-          // Fallback handled below
+        } catch (err) {
+          console.warn('Supabase sync notice (late_registrations):', err);
         }
-      }
+      };
 
-      if (regErr) {
-        console.warn('Supabase sync error (registrations):', regErr.message);
-        hasError = true;
-      } else if (regData) {
-        const normalizedData = regData.map((r: Record<string, any>) => ({
-          ...r,
-          college_affl_no: Number(r.college_affl_no),
-          item_id: Number(r.item_id),
-          cic_no: r.cic_no ? Number(r.cic_no) : undefined,
-        }));
-        if (collegeAfflNo) {
-          const numAffl = Number(collegeAfflNo);
-          const existing = this.getStorage<Registration[]>('registrations', []);
-          const otherColleges = existing.filter(r => Number(r.college_affl_no) !== numAffl);
-          this.setStorage('registrations', [...otherColleges, ...normalizedData]);
-        } else {
-          this.setStorage('registrations', normalizedData);
-        }
-        // Run self-healing repair for legacy UUID chest numbers
-        this.repairLegacyRegistrations();
-      }
-
-      // 6.1. Late Registrations: Scoped fetch from new late_registrations table
-      try {
-        let lateRegQuery = client.from('late_registrations').select('*');
-        if (collegeAfflNo) {
-          lateRegQuery = lateRegQuery.eq('college_affl_no', collegeAfflNo);
-        }
-        const { data: lateData, error: lateErr } = await lateRegQuery;
-        if (!lateErr && lateData) {
-          const normalizedLate = lateData.map((r: Record<string, any>) => ({
-            ...r,
-            college_affl_no: Number(r.college_affl_no),
-            item_id: Number(r.item_id),
-            cic_no: r.cic_no ? Number(r.cic_no) : undefined,
-          }));
+      // 6.2 Pre-fest Submission Entries
+      const syncSubmissions = async () => {
+        try {
+          let subQuery = client.from('submission_entries').select('*');
           if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existingLate = this.getStorage<LateRegistration[]>('late_registrations', []);
-            const otherLate = existingLate.filter(r => Number(r.college_affl_no) !== numAffl);
-            this.setStorage('late_registrations', [...otherLate, ...normalizedLate]);
-          } else {
-            this.setStorage('late_registrations', normalizedLate);
+            subQuery = subQuery.eq('college_affl_no', collegeAfflNo);
           }
+          const { data: subData, error: subErr } = await subQuery;
+          if (!subErr && subData) {
+            const normalizedSubs: SubmissionEntry[] = subData.map((s: Record<string, any>) => ({
+              id: s.id,
+              college_affl_no: Number(s.college_affl_no),
+              chest_no: s.chest_no,
+              item_id: Number(s.item_id),
+              status: (s.status || 'on_time') as SubmissionStatus,
+              file_url: s.file_url || null,
+              submitted_at: s.submitted_at || new Date().toISOString()
+            }));
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existingSubs = this.getStorage<SubmissionEntry[]>('submissions', []);
+              const otherSubs = existingSubs.filter(s => Number(s.college_affl_no) !== numAffl);
+              this.setStorage('submissions', [...otherSubs, ...normalizedSubs]);
+            } else {
+              this.setStorage('submissions', normalizedSubs);
+            }
+          }
+        } catch (err) {
+          console.warn('Supabase sync notice (submission_entries):', err);
         }
-      } catch (err) {
-        console.warn('Supabase sync notice (late_registrations):', err);
-      }
+      };
 
-      // 6.2. Pre-fest Submission & Screening Entries
-      try {
-        let subQuery = client.from('submission_entries').select('*');
-        if (collegeAfflNo) {
-          subQuery = subQuery.eq('college_affl_no', collegeAfflNo);
-        }
-        const { data: subData, error: subErr } = await subQuery;
-        if (!subErr && subData) {
-          const normalizedSubs: SubmissionEntry[] = subData.map((s: Record<string, any>) => ({
-            id: s.id,
-            college_affl_no: Number(s.college_affl_no),
-            chest_no: s.chest_no,
-            item_id: Number(s.item_id),
-            status: (s.status || 'on_time') as SubmissionStatus,
-            file_url: s.file_url || null,
-            submitted_at: s.submitted_at || new Date().toISOString()
-          }));
+      // 7. Results
+      const syncResults = async () => {
+        try {
+          const { data: resData, error: resErr } = await client.from('results').select('*');
+          if (resErr) {
+            console.warn('Supabase sync notice (results):', resErr.message);
+          } else if (resData) {
+            const dedupedMap = new Map<string, any>();
+            for (const res of resData) {
+              const cleanChest = (res.chest_no || '').trim().toUpperCase();
+              const cleanCode = (res.code_letter || '').trim().toUpperCase();
+              const key = cleanChest ? `${res.item_id}:chest:${cleanChest}` : `${res.item_id}:code:${cleanCode}`;
+              dedupedMap.set(key, {
+                ...res,
+                item_id: Number(res.item_id),
+                college_affl_no: res.college_affl_no ? Number(res.college_affl_no) : null,
+                mark_percentage: res.mark_percentage !== null ? Number(res.mark_percentage) : null,
+                rank: res.rank !== null ? Number(res.rank) : null,
+                points: res.points !== null ? Number(res.points) : 0,
+                published: Boolean(res.published)
+              });
+            }
+            this.setStorage('results', Array.from(dedupedMap.values()));
+          }
+        } catch {}
+      };
+
+      // 7.1 Points Matrix
+      const syncPointsMatrix = async () => {
+        try {
+          const { data: pmData, error: pmErr } = await client.from('points_matrix').select('*');
+          if (!pmErr && pmData) {
+            this.setStorage('points_matrix', pmData);
+          }
+        } catch {}
+      };
+
+      // 7.2 Entry Locks
+      const syncEntryLocks = async () => {
+        try {
           if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existingSubs = this.getStorage<SubmissionEntry[]>('submissions', []);
-            const otherSubs = existingSubs.filter(s => Number(s.college_affl_no) !== numAffl);
-            this.setStorage('submissions', [...otherSubs, ...normalizedSubs]);
+            const { data: cLocks, error: cLockErr } = await client
+              .from('entry_locks')
+              .select('*')
+              .eq('college_affl_no', collegeAfflNo);
+            if (cLockErr) {
+              console.warn('Supabase sync notice (entry_locks):', cLockErr.message);
+            } else if (cLocks) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<EntryLock[]>('entryLocks', []);
+              const otherLocks = existing.filter(l => Number(l.college_affl_no) !== numAffl);
+              const normalized = cLocks.map((l: Record<string, any>) => ({
+                ...l,
+                item_id: Number(l.item_id),
+                college_affl_no: Number(l.college_affl_no || l.affl_no || 0),
+                is_open: Boolean(l.is_open)
+              }));
+              this.setStorage('entryLocks', [...otherLocks, ...normalized]);
+            }
           } else {
-            this.setStorage('submissions', normalizedSubs);
+            let allLocks: any[] = [];
+            let lockPage = 0;
+            const lockPageSize = 1000;
+            let hasMoreLocks = true;
+            let lockFetchError = false;
+
+            while (hasMoreLocks) {
+              const { data, error } = await client
+                .from('entry_locks')
+                .select('*')
+                .order('item_id', { ascending: true })
+                .range(lockPage * lockPageSize, (lockPage + 1) * lockPageSize - 1);
+
+              if (error) {
+                console.warn('Supabase entry_locks page sync notice:', error.message);
+                lockFetchError = true;
+                break;
+              }
+              if (data && data.length > 0) {
+                allLocks = allLocks.concat(data);
+                if (data.length < lockPageSize) hasMoreLocks = false;
+                lockPage++;
+              } else {
+                hasMoreLocks = false;
+              }
+            }
+
+            if (!lockFetchError && allLocks.length > 0) {
+              const normalizedLocks = allLocks.map((l: Record<string, any>) => ({
+                ...l,
+                item_id: Number(l.item_id),
+                college_affl_no: Number(l.college_affl_no || l.affl_no || (l.college_id ? String(l.college_id).replace('col-', '') : 0)),
+                is_open: Boolean(l.is_open)
+              }));
+              this.setStorage('entryLocks', normalizedLocks);
+            }
           }
-        }
-      } catch (err) {
-        console.warn('Supabase sync notice (submission_entries):', err);
-      }
+        } catch {}
+      };
 
-      // 7. Results: Safe fetch with deduplication
-      const { data: resData, error: resErr } = await client.from('results').select('*');
-      if (resErr) {
-        console.warn('Supabase sync notice (results):', resErr.message);
-      } else if (resData) {
-        const dedupedMap = new Map<string, any>();
-        for (const res of resData) {
-          const cleanChest = (res.chest_no || '').trim().toUpperCase();
-          const cleanCode = (res.code_letter || '').trim().toUpperCase();
-          const key = cleanChest ? `${res.item_id}:chest:${cleanChest}` : `${res.item_id}:code:${cleanCode}`;
-          dedupedMap.set(key, {
-            ...res,
-            item_id: Number(res.item_id),
-            college_affl_no: res.college_affl_no ? Number(res.college_affl_no) : null,
-            mark_percentage: res.mark_percentage !== null ? Number(res.mark_percentage) : null,
-            rank: res.rank !== null ? Number(res.rank) : null,
-            points: res.points !== null ? Number(res.points) : 0,
-            published: Boolean(res.published)
-          });
-        }
-        this.setStorage('results', Array.from(dedupedMap.values()));
-      }
-
-      // 7.1. Points Matrix
-      try {
-        const { data: pmData, error: pmErr } = await client.from('points_matrix').select('*');
-        if (!pmErr && pmData) {
-          this.setStorage('points_matrix', pmData);
-        }
-      } catch (err) {
-        // Optional table
-      }
-
-      if (collegeAfflNo) {
-        const { data: cLocks, error: cLockErr } = await client
-          .from('entry_locks')
-          .select('*')
-          .eq('college_affl_no', collegeAfflNo);
-        if (cLockErr) {
-          console.warn('Supabase sync notice (entry_locks):', cLockErr.message);
-        } else if (cLocks) {
-          const numAffl = Number(collegeAfflNo);
-          const existing = this.getStorage<EntryLock[]>('entryLocks', []);
-          const otherLocks = existing.filter(l => Number(l.college_affl_no) !== numAffl);
-          const normalized = cLocks.map((l: Record<string, any>) => ({
-            ...l,
-            item_id: Number(l.item_id),
-            college_affl_no: Number(l.college_affl_no || l.affl_no || 0),
-            is_open: Boolean(l.is_open)
-          }));
-          this.setStorage('entryLocks', [...otherLocks, ...normalized]);
-        }
-      } else {
-        let allLocks: any[] = [];
-        let lockPage = 0;
-        const lockPageSize = 1000;
-        let hasMoreLocks = true;
-        let lockFetchError = false;
-
-        while (hasMoreLocks) {
-          const { data, error } = await client
-            .from('entry_locks')
-            .select('*')
-            .order('item_id', { ascending: true })
-            .range(lockPage * lockPageSize, (lockPage + 1) * lockPageSize - 1);
-
-          if (error) {
-            console.warn('Supabase entry_locks page sync notice:', error.message);
-            lockFetchError = true;
-            break;
+      // 8. Appeals
+      const syncAppeals = async () => {
+        try {
+          let appealQuery = client.from('appeals').select('*');
+          if (collegeAfflNo) {
+            appealQuery = appealQuery.eq('college_affl_no', collegeAfflNo);
           }
-          if (data && data.length > 0) {
-            allLocks = allLocks.concat(data);
-            if (data.length < lockPageSize) hasMoreLocks = false;
-            lockPage++;
-          } else {
-            hasMoreLocks = false;
+          const { data: appealData, error: appealErr } = await appealQuery;
+          if (appealErr) {
+            console.warn('Supabase sync notice (appeals):', appealErr.message);
+            const { data: fallbackAppeals } = await client.from('appeals').select('*');
+            if (fallbackAppeals) {
+              this.setStorage('appeals', fallbackAppeals);
+            }
+          } else if (appealData) {
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<Appeal[]>('appeals', []);
+              const otherColleges = existing.filter(a => Number(a.college_affl_no) !== numAffl);
+              this.setStorage('appeals', [...otherColleges, ...appealData]);
+            } else {
+              this.setStorage('appeals', appealData);
+            }
           }
-        }
+        } catch {}
+      };
 
-        if (!lockFetchError && allLocks.length > 0) {
-          const normalizedLocks = allLocks.map((l: Record<string, any>) => ({
-            ...l,
-            item_id: Number(l.item_id),
-            college_affl_no: Number(l.college_affl_no || l.affl_no || (l.college_id ? String(l.college_id).replace('col-', '') : 0)),
-            is_open: Boolean(l.is_open)
-          }));
-          this.setStorage('entryLocks', normalizedLocks);
-        }
-      }
-
-      // 8. Appeals: Scoped fetch with safe fallback
-      let appealQuery = client.from('appeals').select('*');
-      if (collegeAfflNo) {
-        appealQuery = appealQuery.eq('college_affl_no', collegeAfflNo);
-      }
-      const { data: appealData, error: appealErr } = await appealQuery;
-      if (appealErr) {
-        console.warn('Supabase sync notice (appeals):', appealErr.message);
-        // Fallback: query without college_affl_no filter if column isn't populated on remote table yet
-        const { data: fallbackAppeals } = await client.from('appeals').select('*');
-        if (fallbackAppeals) {
-          this.setStorage('appeals', fallbackAppeals);
-        }
-      } else if (appealData) {
-        if (collegeAfflNo) {
-          const numAffl = Number(collegeAfflNo);
-          const existing = this.getStorage<Appeal[]>('appeals', []);
-          const otherColleges = existing.filter(a => Number(a.college_affl_no) !== numAffl);
-          this.setStorage('appeals', [...otherColleges, ...appealData]);
-        } else {
-          this.setStorage('appeals', appealData);
-        }
-      }
-
-      // 9. Replacements: Fetch from Supabase
-      const { data: replacementData, error: replacementErr } = await client.from('replacements').select('*');
-      if (replacementErr) {
-        console.warn('Supabase sync notice (replacements):', replacementErr.message);
-      } else if (replacementData) {
-        const students = this.getStudents();
-        const registrations = this.getRegistrations();
-        const enrichedReplacements: Replacement[] = replacementData.map((r: any) => {
-          const orig = findStudentByIdentifier(students, r.original_student_id);
-          const rep = findStudentByIdentifier(students, r.replacement_student_id);
-          const reg = registrations.find(reg => reg.id === r.registration_id);
-          return {
-            ...r,
-            id: r.id,
-            registration_id: r.registration_id,
-            original_student_id: r.original_student_id,
-            replacement_student_id: r.replacement_student_id,
-            reason: r.reason,
-            status: r.status as AppealStatus,
-            created_at: r.created_at,
-            fee_amount: r.fee_amount ? Number(r.fee_amount) : undefined,
-            payment_id: r.payment_id || undefined,
-            razorpay_payment_id: r.razorpay_payment_id || undefined,
-            payment_status: r.payment_status || undefined,
-            admin_remarks: r.admin_remarks || undefined,
-            registration: reg,
-            original_student: orig,
-            replacement_student: rep
-          };
-        });
-        this.setStorage('replacements', enrichedReplacements);
-      }
-
-      // 10. Max Participation Quotas
-      const { data: quotaData, error: quotaErr } = await client.from('max_participation').select('*');
-      if (quotaErr) {
-        console.warn('Supabase sync notice (max_participation):', quotaErr.message);
-      } else if (quotaData) {
-        this.setStorage('maxParticipation', quotaData);
-      }
+      // 10. Max Participation
+      const syncMaxParticipation = async () => {
+        try {
+          const { data: quotaData, error: quotaErr } = await client.from('max_participation').select('*');
+          if (!quotaErr && quotaData) {
+            this.setStorage('maxParticipation', quotaData);
+          }
+        } catch {}
+      };
 
       // 11. Volunteers
-      try {
-        let volQuery = client
-          .from('volunteers')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (collegeAfflNo) {
-          volQuery = volQuery.eq('college_affl_no', collegeAfflNo);
-        }
-        const { data: volData, error: volErr } = await volQuery;
-        if (!volErr && volData) {
+      const syncVolunteers = async () => {
+        try {
+          let volQuery = client
+            .from('volunteers')
+            .select('*')
+            .order('created_at', { ascending: false });
           if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existing = this.getStorage<Volunteer[]>('volunteers', []);
-            const otherVols = existing.filter(v => Number(v.college_affl_no) !== numAffl);
-            const merged = [...otherVols, ...volData];
-            this.setStorage('volunteers', merged);
-            if (this.isClient) {
-              try {
-                window.localStorage.setItem('wsf_volunteers', JSON.stringify(merged));
-              } catch (e) { }
-            }
-          } else {
-            this.setStorage('volunteers', volData);
-            if (this.isClient) {
-              try {
-                window.localStorage.setItem('wsf_volunteers', JSON.stringify(volData));
-              } catch (e) { }
+            volQuery = volQuery.eq('college_affl_no', collegeAfflNo);
+          }
+          const { data: volData, error: volErr } = await volQuery;
+          if (!volErr && volData) {
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<Volunteer[]>('volunteers', []);
+              const otherVols = existing.filter(v => Number(v.college_affl_no) !== numAffl);
+              const merged = [...otherVols, ...volData];
+              this.setStorage('volunteers', merged);
+              if (this.isClient) {
+                try {
+                  window.localStorage.setItem('wsf_volunteers', JSON.stringify(merged));
+                } catch (e) { }
+              }
+            } else {
+              this.setStorage('volunteers', volData);
+              if (this.isClient) {
+                try {
+                  window.localStorage.setItem('wsf_volunteers', JSON.stringify(volData));
+                } catch (e) { }
+              }
             }
           }
-        }
-      } catch (err) {
-        // Table sync deferred
-      }
+        } catch {}
+      };
 
       // 11b. Blocked Students
-      try {
-        let blockQuery = client
-          .from('blocked_students')
-          .select('*')
-          .eq('is_active', true);
-        if (collegeAfflNo) {
-          blockQuery = blockQuery.eq('college_affl_no', collegeAfflNo);
-        }
-        const { data: blockData, error: blockErr } = await blockQuery;
-        let blockItems: BlockedStudent[] = (!blockErr && blockData && blockData.length > 0) ? blockData : [];
+      const syncBlockedStudents = async () => {
+        try {
+          let blockQuery = client
+            .from('blocked_students')
+            .select('*')
+            .eq('is_active', true);
+          if (collegeAfflNo) {
+            blockQuery = blockQuery.eq('college_affl_no', collegeAfflNo);
+          }
+          const { data: blockData, error: blockErr } = await blockQuery;
+          let blockItems: BlockedStudent[] = (!blockErr && blockData && blockData.length > 0) ? blockData : [];
 
-        // Fallback: If client direct query returned empty/error (e.g. RLS boundary), fetch via secure server endpoint
-        if (blockItems.length === 0 && typeof window !== 'undefined') {
-          const endpoint = collegeAfflNo ? `/api/admin/blocked-students?collegeAfflNo=${collegeAfflNo}` : '/api/admin/blocked-students';
-          const apiRes = await fetch(endpoint).catch(() => null);
-          if (apiRes && apiRes.ok) {
-            const json = await apiRes.json().catch(() => ({}));
-            if (Array.isArray(json.blockedStudents)) {
-              blockItems = json.blockedStudents;
+          if (blockItems.length === 0 && typeof window !== 'undefined') {
+            const endpoint = collegeAfflNo ? `/api/admin/blocked-students?collegeAfflNo=${collegeAfflNo}` : '/api/admin/blocked-students';
+            const apiRes = await fetch(endpoint).catch(() => null);
+            if (apiRes && apiRes.ok) {
+              const json = await apiRes.json().catch(() => ({}));
+              if (Array.isArray(json.blockedStudents)) {
+                blockItems = json.blockedStudents;
+              }
             }
           }
-        }
 
-        if (blockItems && blockItems.length > 0) {
-          if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existing = this.getStorage<BlockedStudent[]>('blocked_students', []);
-            const otherBlocks = existing.filter(b => Number(b.college_affl_no) !== numAffl);
-            this.setStorage('blocked_students', [...otherBlocks, ...blockItems]);
-          } else {
-            this.setStorage('blocked_students', blockItems);
+          if (blockItems && blockItems.length > 0) {
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<BlockedStudent[]>('blocked_students', []);
+              const otherBlocks = existing.filter(b => Number(b.college_affl_no) !== numAffl);
+              this.setStorage('blocked_students', [...otherBlocks, ...blockItems]);
+            } else {
+              this.setStorage('blocked_students', blockItems);
+            }
           }
-        }
-      } catch (err) {
-        // Table sync deferred
-      }
+        } catch {}
+      };
 
       // 12. Announcements
-      try {
-        const { data: annData, error: annErr } = await client
-          .from('announcements')
-          .select('*')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false });
-        if (!annErr && annData) {
-          this.setStorage('announcements', annData);
-          if (this.isClient) {
-            try {
-              window.localStorage.setItem('wsf_announcements', JSON.stringify(annData));
-            } catch (e) { }
+      const syncAnnouncements = async () => {
+        try {
+          const { data: annData, error: annErr } = await client
+            .from('announcements')
+            .select('*')
+            .eq('is_active', true)
+            .order('created_at', { ascending: false });
+          if (!annErr && annData) {
+            this.setStorage('announcements', annData);
+            if (this.isClient) {
+              try {
+                window.localStorage.setItem('wsf_announcements', JSON.stringify(annData));
+              } catch (e) { }
+            }
           }
-        }
-      } catch (err) {
-        // Deferred
-      }
+        } catch {}
+      };
 
-      // 12.5. Topics
-      try {
-        if (this.isClient) {
+      // 12.5 Topics
+      const syncTopics = async () => {
+        if (!this.isClient) return;
+        try {
           const res = await fetch('/api/topics');
           if (res.ok) {
             const json = await res.json();
@@ -797,104 +818,172 @@ class FestService {
               this.setStorage('topics', json.topics);
             }
           }
-        }
-      } catch (err) {
-        // Deferred
-      }
+        } catch {}
+      };
 
-      // 13. System Audit Logs
-      try {
-        const { data: logData, error: logErr } = await client
-          .from('system_audit_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(500);
-        if (!logErr && logData) {
-          this.setStorage('system_audit_logs', logData);
-        }
-      } catch (err) {
-        // Deferred
-      }
-
-      // 14. Code Letters: Fetch from Supabase code_letters table
-      try {
-        const { data: codeData, error: codeErr } = await client
-          .from('code_letters')
-          .select('*');
-        if (!codeErr && codeData) {
-          const normalizedCodes = codeData.map((c: any) => ({
-            ...c,
-            item_id: Number(c.item_id),
-            college_affl_no: Number(c.college_affl_no)
-          }));
-          this.setStorage('code_letters', normalizedCodes);
-
-          // Backfill into cached registrations
-          const regs = this.getStorage<Registration[]>('registrations', []);
-          if (regs.length > 0) {
-            const codeMap = new Map<string, string>();
-            normalizedCodes.forEach((c: any) => {
-              if (c.chest_no && c.code_letter) {
-                codeMap.set(`${c.item_id}:${c.chest_no.trim().toUpperCase()}`, c.code_letter.trim());
-              }
-            });
-            regs.forEach(r => {
-              const cleanChest = (r.chest_no || '').trim().toUpperCase();
-              const foundCode = codeMap.get(`${r.item_id}:${cleanChest}`);
-              if (foundCode) {
-                r.code_letter = foundCode;
-              }
-            });
-            this.setStorage('registrations', regs);
+      // 13. System Audit Logs (only for admin global scope)
+      const syncSystemAuditLogs = async () => {
+        if (collegeAfflNo) return;
+        try {
+          const { data: logData, error: logErr } = await client
+            .from('system_audit_logs')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(500);
+          if (!logErr && logData) {
+            this.setStorage('system_audit_logs', logData);
           }
-        }
-      } catch (err) {
-        console.warn('Notice: Supabase code_letters sync deferred');
-      }
+        } catch {}
+      };
 
-      // 15. Pre-Fest Events: Settings, Registrations, Submissions
-      try {
-        const { data: seSettings, error: seSettingsErr } = await client
-          .from('prefest_registration_settings')
-          .select('*');
-        if (!seSettingsErr && seSettings) {
-          this.setStorage('preFestSettings', seSettings);
-        }
+      // 14. Code Letters
+      const syncCodeLetters = async () => {
+        try {
+          const { data: codeData, error: codeErr } = await client
+            .from('code_letters')
+            .select('*');
+          if (!codeErr && codeData) {
+            const normalizedCodes = codeData.map((c: any) => ({
+              ...c,
+              item_id: Number(c.item_id),
+              college_affl_no: Number(c.college_affl_no)
+            }));
+            this.setStorage('code_letters', normalizedCodes);
 
-        let seRegQuery = client.from('prefest_registrations').select('*');
-        if (collegeAfflNo) {
-          seRegQuery = seRegQuery.eq('college_affl_no', collegeAfflNo);
+            const regs = this.getStorage<Registration[]>('registrations', []);
+            if (regs.length > 0) {
+              const codeMap = new Map<string, string>();
+              normalizedCodes.forEach((c: any) => {
+                if (c.chest_no && c.code_letter) {
+                  codeMap.set(`${c.item_id}:${c.chest_no.trim().toUpperCase()}`, c.code_letter.trim());
+                }
+              });
+              regs.forEach(r => {
+                const cleanChest = (r.chest_no || '').trim().toUpperCase();
+                const foundCode = codeMap.get(`${r.item_id}:${cleanChest}`);
+                if (foundCode) {
+                  r.code_letter = foundCode;
+                }
+              });
+              this.setStorage('registrations', regs);
+            }
+          }
+        } catch (err) {
+          console.warn('Notice: Supabase code_letters sync deferred');
         }
-        const { data: seRegData, error: seRegErr } = await seRegQuery;
-        if (!seRegErr && seRegData) {
+      };
+
+      // 15. Pre-Fest Events
+      const syncPreFest = async () => {
+        try {
+          const { data: seSettings, error: seSettingsErr } = await client
+            .from('prefest_registration_settings')
+            .select('*');
+          if (!seSettingsErr && seSettings) {
+            this.setStorage('preFestSettings', seSettings);
+          }
+
+          let seRegQuery = client.from('prefest_registrations').select('*');
           if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existingRegs = this.getStorage<any[]>('preFestRegistrations', []);
-            const otherRegs = existingRegs.filter(r => Number(r.college_affl_no) !== numAffl);
-            this.setStorage('preFestRegistrations', [...otherRegs, ...seRegData]);
-          } else {
-            this.setStorage('preFestRegistrations', seRegData);
+            seRegQuery = seRegQuery.eq('college_affl_no', collegeAfflNo);
           }
-        }
+          const { data: seRegData, error: seRegErr } = await seRegQuery;
+          if (!seRegErr && seRegData) {
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existingRegs = this.getStorage<any[]>('preFestRegistrations', []);
+              const otherRegs = existingRegs.filter(r => Number(r.college_affl_no) !== numAffl);
+              this.setStorage('preFestRegistrations', [...otherRegs, ...seRegData]);
+            } else {
+              this.setStorage('preFestRegistrations', seRegData);
+            }
+          }
 
-        let seSubQuery = client.from('prefest_submissions').select('*');
-        if (collegeAfflNo) {
-          seSubQuery = seSubQuery.eq('college_affl_no', collegeAfflNo);
-        }
-        const { data: seSubData, error: seSubErr } = await seSubQuery;
-        if (!seSubErr && seSubData) {
+          let seSubQuery = client.from('prefest_submissions').select('*');
           if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existingSubs = this.getStorage<any[]>('preFestSubmissions', []);
-            const otherSubs = existingSubs.filter(s => Number(s.college_affl_no) !== numAffl);
-            this.setStorage('preFestSubmissions', [...otherSubs, ...seSubData]);
-          } else {
-            this.setStorage('preFestSubmissions', seSubData);
+            seSubQuery = seSubQuery.eq('college_affl_no', collegeAfflNo);
           }
+          const { data: seSubData, error: seSubErr } = await seSubQuery;
+          if (!seSubErr && seSubData) {
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existingSubs = this.getStorage<any[]>('preFestSubmissions', []);
+              const otherSubs = existingSubs.filter(s => Number(s.college_affl_no) !== numAffl);
+              this.setStorage('preFestSubmissions', [...otherSubs, ...seSubData]);
+            } else {
+              this.setStorage('preFestSubmissions', seSubData);
+            }
+          }
+        } catch (err) {
+          console.warn('Notice: Supabase prefest_events sync deferred', err);
         }
-      } catch (err) {
-        console.warn('Notice: Supabase prefest_events sync deferred', err);
-      }
+      };
+
+      // 9. Replacements (runs after students & registrations to properly enrich relations)
+      const syncReplacements = async () => {
+        try {
+          const { data: replacementData, error: replacementErr } = await client.from('replacements').select('*');
+          if (!replacementErr && replacementData) {
+            const students = this.getStudents();
+            const registrations = this.getRegistrations();
+            const enrichedReplacements: Replacement[] = replacementData.map((r: any) => {
+              const orig = findStudentByIdentifier(students, r.original_student_id);
+              const rep = findStudentByIdentifier(students, r.replacement_student_id);
+              const reg = registrations.find(reg => reg.id === r.registration_id);
+              return {
+                ...r,
+                id: r.id,
+                registration_id: r.registration_id,
+                original_student_id: r.original_student_id,
+                replacement_student_id: r.replacement_student_id,
+                reason: r.reason,
+                status: r.status as AppealStatus,
+                created_at: r.created_at,
+                fee_amount: r.fee_amount ? Number(r.fee_amount) : undefined,
+                payment_id: r.payment_id || undefined,
+                razorpay_payment_id: r.razorpay_payment_id || undefined,
+                payment_status: r.payment_status || undefined,
+                admin_remarks: r.admin_remarks || undefined,
+                registration: reg,
+                original_student: orig,
+                replacement_student: rep
+              };
+            });
+            this.setStorage('replacements', enrichedReplacements);
+          }
+        } catch (err) {
+          console.warn('Supabase sync notice (replacements):', err);
+        }
+      };
+
+      // Execute all independent sync operations concurrently in parallel
+      await Promise.allSettled([
+        syncFestSettings(),
+        syncDeadlines(),
+        syncColleges(),
+        syncEvents(),
+        syncChestNo(),
+        syncStudents(),
+        syncStagesAndSchedules(),
+        syncRegistrations(),
+        syncLateRegistrations(),
+        syncSubmissions(),
+        syncResults(),
+        syncPointsMatrix(),
+        syncEntryLocks(),
+        syncAppeals(),
+        syncMaxParticipation(),
+        syncVolunteers(),
+        syncBlockedStudents(),
+        syncAnnouncements(),
+        syncTopics(),
+        syncSystemAuditLogs(),
+        syncCodeLetters(),
+        syncPreFest(),
+      ]);
+
+      // Enrich replacements with freshly synchronized students and registrations
+      await syncReplacements();
 
       if (!hasError) {
         this.scopeSyncTimes.set(scopeKey, Date.now());
