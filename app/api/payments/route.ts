@@ -117,6 +117,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Check if a payment with this razorpayPaymentId already exists
+    if (razorpayPaymentId) {
+      const { data: existingPay } = await auth.db
+        .from('college_payments')
+        .select('*')
+        .eq('razorpay_payment_id', razorpayPaymentId)
+        .maybeSingle();
+
+      if (existingPay) {
+        // If already exists, attach the receipt_url if missing and return existing
+        if (receiptUrl && !existingPay.receipt_url) {
+          await auth.db
+            .from('college_payments')
+            .update({ receipt_url: receiptUrl, updated_at: new Date().toISOString() })
+            .eq('id', existingPay.id);
+        }
+        return NextResponse.json({ success: true, payment: { ...existingPay, receipt_url: receiptUrl || existingPay.receipt_url } });
+      }
+    }
+
     const { data, error } = await auth.db
       .from('college_payments')
       .insert({

@@ -162,10 +162,13 @@ export function CollegeRegistrationsTab({
 
   const currentColAffl = Number(currentCol?.affl_no) || 11;
   const collegeRegs = useMemo(() => {
+    // Keep ALL registrations for this college — do NOT drop rows whose item_id
+    // is not yet in the local items cache (that caused silent missing-registration bugs).
+    // Items that aren't cached yet will be shown with a fallback label.
     return registrations.filter(
-      r => Number(r.college_affl_no) === currentColAffl && itemMap.has(Number(r.item_id))
+      r => Number(r.college_affl_no) === currentColAffl
     );
-  }, [registrations, currentColAffl, itemMap]);
+  }, [registrations, currentColAffl]);
 
   const collegeStudents = useMemo(() => {
     return students.filter(s => Number(s.college_affl_no) === currentColAffl);

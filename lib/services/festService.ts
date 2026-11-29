@@ -179,7 +179,8 @@ class FestService {
     'preFestSettings',
     'preFestRegistrations',
     'preFestSubmissions',
-    'topics'
+    'topics',
+    'college_payments'
   ];
 
   public setStorage<T>(key: string, value: T): void {
@@ -539,7 +540,12 @@ class FestService {
               const otherColleges = existing.filter(r => Number(r.college_affl_no) !== numAffl);
               this.setStorage('registrations', [...otherColleges, ...normalizedData]);
             } else {
+              // Global sync: replace entire registrations cache and clear all scoped
+              // per-college sync timestamps so stale partial data can't persist.
               this.setStorage('registrations', normalizedData);
+              this.scopeSyncTimes.forEach((_v, k) => {
+                if (typeof k === 'number') this.scopeSyncTimes.delete(k);
+              });
             }
             this.repairLegacyRegistrations();
           }
@@ -2746,6 +2752,7 @@ class FestService {
           const numAffl = Number(afflNo);
           const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
           this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
+          this.broadcastGlobalSync('college_payments', { count: payments.length });
           return this.getCollegePayments(afflNo);
         }
       } catch (err) {

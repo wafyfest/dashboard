@@ -90,10 +90,21 @@ export function EventRegistrationsTab() {
     return map;
   }, [students]);
 
-  // Keep registrations synced with live Supabase database on mount & refresh
+  // Keep ALL registrations (all colleges) synced on mount.
+  // Using a separate tracking ref so we don't re-fetch on every refreshKey tick
+  // (which would cause infinite loops), but DO re-fetch if this tab is opened
+  // after a per-college scoped fetch has narrowed the cache.
+  const hasFetchedAllRef = React.useRef(false);
   useEffect(() => {
+    // Reset the flag whenever the component is unmounted so the next mount re-fetches.
+    return () => { hasFetchedAllRef.current = false; };
+  }, []);
+  useEffect(() => {
+    if (hasFetchedAllRef.current) return;
+    hasFetchedAllRef.current = true;
     let isMounted = true;
-    festService.fetchRegistrationsForCollege().then(() => {
+    // Force force=true equivalent: clear scoped TTL then fetch all colleges
+    festService.fetchRegistrationsForCollege(undefined).then(() => {
       if (isMounted) triggerRefresh();
     }).catch(() => null);
     return () => {
