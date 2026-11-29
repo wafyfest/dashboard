@@ -259,10 +259,10 @@ export function CollegeReplacementsTab({
                               href={rep.receipt_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
-                              title="Open Google Drive Receipt"
+                              className="text-[9px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                              title="Open original uploaded bank receipt"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              <ExternalLink className="w-2.5 h-2.5" /> Original Proof
                             </a>
                           )}
                           {rep.razorpay_payment_id && (
@@ -288,9 +288,9 @@ export function CollegeReplacementsTab({
                                 downloadPaymentReceipt({ payment: payObj, college: college || null });
                               }}
                               className="text-[9px] font-sans font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 mt-0.5"
-                              title="Download fee receipt"
+                              title="Download official festival voucher"
                             >
-                              <FileText className="w-2.5 h-2.5" /> Receipt
+                              <FileText className="w-2.5 h-2.5" /> Official Voucher
                             </button>
                           )}
                         </div>

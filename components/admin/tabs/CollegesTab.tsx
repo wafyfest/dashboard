@@ -1494,10 +1494,10 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                                   href={payment.receipt_url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-sans font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                                  title="Open Google Drive Receipt in new tab"
+                                  className="inline-flex items-center gap-1 font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                                  title="Open Original Uploaded Bank Receipt / Screenshot"
                                 >
-                                  <ExternalLink className="w-3 h-3" /> Drive Proof
+                                  <ExternalLink className="w-3 h-3" /> Original Proof
                                 </a>
                               )}
                               {isAllocated && (
@@ -1526,7 +1526,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                                 className="h-7 text-xs font-semibold border-[var(--border-medium)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                                 title="Download official PDF fee receipt"
                               >
-                                <Download className="w-3.5 h-3.5 mr-1" /> Receipt
+                                <Download className="w-3.5 h-3.5 mr-1" /> Voucher
                               </Button>
                               <Button
                                 size="xs"

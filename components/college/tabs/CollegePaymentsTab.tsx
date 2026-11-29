@@ -741,10 +741,10 @@ export function CollegePaymentsTab({
                               href={pay.receipt_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[10px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline mt-0.5"
-                              title="Open Google Drive Receipt in new tab"
+                              className="inline-flex items-center gap-1 text-[10px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline mt-0.5"
+                              title="Open Original Uploaded Bank Receipt / Screenshot"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              <ExternalLink className="w-2.5 h-2.5" /> Original Proof
                             </a>
                           )}
                           {pay.tracking_token && (
@@ -810,9 +810,9 @@ export function CollegePaymentsTab({
                               });
                             }}
                             className="h-6.5 px-2 text-[11px] font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                            title="Download PDF Receipt"
+                            title="Download official festival voucher"
                           >
-                            <Download className="w-3 h-3 mr-1" /> PDF
+                            <Download className="w-3 h-3 mr-1" /> Voucher
                           </Button>
                           <Button
                             type="button"
