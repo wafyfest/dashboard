@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
     let query = auth.db
       .from('college_payments')
       .select('*, event:events!college_payments_item_id_fkey(item_id, item_code, name_eng)')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(500);
 
     if (auth.role === 'college') {
       if (!auth.collegeAfflNo) {

@@ -178,21 +178,40 @@ export function EventDeadlinesTab() {
 
   // Load latest data from API & sync server
   const loadData = async () => {
+    // ── STEP 1: Show cached data instantly so the UI is usable immediately ──
+    const cached = {
+      lateRegs:   festService.getLateRegistrations(),
+      regs:       festService.getRegistrations(),
+      submissions: festService.getPreFestSubmissions(),
+      payments:   festService.getCollegePayments(),
+      colleges:   festService.getColleges(),
+      items:      festService.getItems(),
+      students:   festService.getStudents(),
+    };
+    if (cached.lateRegs.length > 0) setLateRegistrations(cached.lateRegs);
+    if (cached.regs.length > 0)     setRegistrations(cached.regs);
+    if (cached.submissions.length > 0) setPreFestSubmissions(cached.submissions);
+    if (cached.payments.length > 0) setCollegePayments(cached.payments);
+    setColleges(cached.colleges);
+    setItems(cached.items);
+    setStudents(cached.students);
+
     setIsLoading(true);
     try {
-      // Trigger background sync on server to ensure remote DB late_registrations table is complete
+      // Fire background sync (don't await — non-blocking)
       fetch('/api/admin/event-deadlines', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'sync' })
       }).catch(() => null);
 
-      const [deadlinesRes, lateList, regsList, preFestData, paymentsData] = await Promise.all([
+      // ── STEP 2: Fetch critical deadline data + late registrations in parallel ──
+      // Payments are fetched separately after to avoid blocking the main view
+      const [deadlinesRes, lateList, regsList, preFestData] = await Promise.all([
         fetch('/api/admin/event-deadlines').then(r => r.ok ? r.json() : null).catch(() => null),
         festService.fetchLateRegistrationsForCollege().catch(() => []),
         festService.fetchRegistrationsForCollege().catch(() => []),
         festService.fetchPreFestEventsData().catch(() => null),
-        festService.fetchCollegePayments().catch(() => [])
       ]);
 
       if (deadlinesRes?.settings && Array.isArray(deadlinesRes.settings)) {
@@ -200,30 +219,27 @@ export function EventDeadlinesTab() {
       }
       if (Array.isArray(lateList) && lateList.length > 0) {
         setLateRegistrations(lateList);
-      } else {
-        setLateRegistrations(festService.getLateRegistrations());
       }
       if (Array.isArray(regsList) && regsList.length > 0) {
         setRegistrations(regsList);
-      } else {
-        setRegistrations(festService.getRegistrations());
       }
       if (preFestData?.submissions && Array.isArray(preFestData.submissions)) {
         setPreFestSubmissions(preFestData.submissions);
-      } else {
-        setPreFestSubmissions(festService.getPreFestSubmissions());
-      }
-      if (Array.isArray(paymentsData) && paymentsData.length > 0) {
-        setCollegePayments(paymentsData);
-      } else {
-        setCollegePayments(festService.getCollegePayments());
       }
       setColleges(festService.getColleges());
       setItems(festService.getItems());
       setStudents(festService.getStudents());
+
+      // ── STEP 3: Fetch payments in background after main view is rendered ──
+      setIsLoading(false);
+      festService.fetchCollegePayments().then(paymentsData => {
+        if (Array.isArray(paymentsData) && paymentsData.length > 0) {
+          setCollegePayments(paymentsData);
+        }
+      }).catch(() => null);
+
     } catch {
-      // Retain cached data
-    } finally {
+      // Retain cached data on error
       setIsLoading(false);
     }
   };
