@@ -138,16 +138,6 @@ export default function LoginPage() {
         aria-hidden="true"
       />
 
-      {/* Atmospheric Ambient Lighting Orbs */}
-      <div
-        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-96 w-96 rounded-full bg-[var(--f-saffron)] opacity-10 dark:opacity-15 blur-[130px]"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -bottom-40 right-10 h-80 w-80 rounded-full bg-[var(--f-lapis)] opacity-5 dark:opacity-10 blur-[140px]"
-        aria-hidden="true"
-      />
-
       {/* Top Bar Navigation */}
       <header className="absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 z-20 flex items-center justify-between">
         {/* <Link
@@ -191,7 +181,7 @@ export default function LoginPage() {
             alt="Wafy Arts Fest Emblem"
             width={76}
             height={81}
-            className="h-18 w-auto object-contain drop-shadow-[0_0_24px_rgba(245,158,11,0.55)] transition-transform duration-200 hover:scale-105"
+            className="h-18 w-auto object-contain transition-transform duration-200 hover:scale-105"
             priority
           />
         </div>

@@ -20,7 +20,8 @@ import {
   ShieldCheck,
   Building2,
   Receipt,
-  AlertCircle
+  AlertCircle,
+  Lock
 } from 'lucide-react';
 
 export interface CollegePaymentModalProps {
@@ -56,6 +57,9 @@ export function CollegePaymentModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  const isFinePayment = reasonCode !== 'REPLACE';
+  const isFineBlocked = isFinePayment && festService.isFinePaymentBlocked();
 
   const payerName =
     (college as any).staff_coordinator_name ||
@@ -218,8 +222,18 @@ export function CollegePaymentModal({
           </Button>
         </div>
 
-        {/* Main Action Button */}
-        {!submitSuccess && (
+        {/* Main Action Button / Blocked Banner */}
+        {isFineBlocked ? (
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2">
+            <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h5 className="font-bold text-sm text-[var(--text-primary)]">Online Fine Payments Suspended</h5>
+            <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
+              Online settlement for institutional fines is currently closed by the Central Fest Committee. For manual fine verification, waivers, or queries, please report to the administrative desk.
+            </p>
+          </div>
+        ) : !submitSuccess && (
           <div className="space-y-2">
             <Button
               size="lg"
@@ -248,7 +262,7 @@ export function CollegePaymentModal({
         )}
 
         {/* Fallback Reference Input Form */}
-        {showManualRef && !submitSuccess && (
+        {showManualRef && !submitSuccess && !isFineBlocked && (
           <form onSubmit={handleSubmitReference} className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
               <AlertCircle className="w-3.5 h-3.5 text-amber-500" />

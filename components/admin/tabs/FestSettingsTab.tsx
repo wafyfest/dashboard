@@ -35,6 +35,7 @@ export function FestSettingsTab() {
   const [togglingLock, setTogglingLock] = useState<
     | 'hall_ticket'
     | 'volunteer'
+    | 'fine_payment'
     | 'rep_global'
     | 'rep_onstage'
     | 'rep_offstage'
@@ -49,6 +50,7 @@ export function FestSettingsTab() {
   const settings = festService.getFestSettings();
   const isHallTicketUnlocked = Boolean(settings.hall_ticket_download_enabled);
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
+  const isFinePaymentBlocked = Boolean(settings.fine_payment_blocked);
   const isReplacementLockedGlobal = Boolean(settings.replacement_locked);
   const isReplacementLockedOnstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_onstage);
   const isReplacementLockedOffstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_offstage);
@@ -138,6 +140,34 @@ export function FestSettingsTab() {
       });
     } catch (err) {
       console.error('Failed to toggle volunteer lock:', err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+  const handleToggleFinePaymentBlock = async () => {
+    const nextState = !isFinePaymentBlocked;
+    const msg = nextState
+      ? 'Block online fine payments for all colleges? (Institutions will not be able to pay fines online via Razorpay)'
+      : 'Unblock online fine payments for all colleges? (Institutions will be permitted to pay fines online via Razorpay)';
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextState ? 'Block Fine Payments' : 'Unblock Fine Payments',
+      message: msg,
+      type: nextState ? 'warning' : 'info',
+      confirmText: nextState ? 'Block Payments' : 'Unblock Payments',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    try {
+      setTogglingLock('fine_payment');
+      await festService.setFinePaymentBlocked(nextState);
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error('Failed to toggle fine payment block:', err);
     } finally {
       setTogglingLock(null);
     }
@@ -317,7 +347,7 @@ export function FestSettingsTab() {
       </div>
 
       {/* Operational Switches Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Hall Ticket Switch */}
         <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 rounded-2xl flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-2">
@@ -399,6 +429,48 @@ export function FestSettingsTab() {
               <Unlock className="w-3.5 h-3.5 mr-1.5" />
             )}
             <span>{!isVolunteerLocked ? 'Lock Volunteers' : 'Unlock Volunteers'}</span>
+          </Button>
+        </Card>
+
+        {/* Fine Payment Lock Switch */}
+        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 rounded-2xl flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-heading font-bold text-[var(--text-primary)]">
+                  Fine Payments Gateway
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
+                    !isFinePaymentBlocked
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+                  }`}
+                >
+                  {!isFinePaymentBlocked ? 'Open' : 'Blocked'}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                Controls online fine payment collection across institutions.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            variant={!isFinePaymentBlocked ? 'destructive' : 'saffron'}
+            size="sm"
+            disabled={togglingLock === 'fine_payment'}
+            onClick={handleToggleFinePaymentBlock}
+            className="w-full font-heading font-bold text-xs"
+          >
+            {togglingLock === 'fine_payment' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+            ) : !isFinePaymentBlocked ? (
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+            ) : (
+              <Unlock className="w-3.5 h-3.5 mr-1.5" />
+            )}
+            <span>{!isFinePaymentBlocked ? 'Block Fine Payments' : 'Unblock Fine Payments'}</span>
           </Button>
         </Card>
       </div>

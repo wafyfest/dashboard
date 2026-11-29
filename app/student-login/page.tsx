@@ -125,16 +125,6 @@ export default function StudentLoginPage() {
         aria-hidden="true"
       />
 
-      {/* ── Atmospheric Ambient Lighting Glows ── */}
-      <div
-        className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[520px] h-[360px] rounded-full bg-[var(--f-saffron)] opacity-15 dark:opacity-20 blur-[130px]"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute bottom-0 right-1/4 w-[420px] h-[320px] rounded-full bg-[var(--f-lapis)] opacity-10 dark:opacity-15 blur-[140px]"
-        aria-hidden="true"
-      />
-
       {/* ── Top Header Navigation ── */}
       <header className="absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 z-20 flex items-center justify-between">
         <Link
@@ -188,7 +178,7 @@ export default function StudentLoginPage() {
             alt="Wafy Arts Fest Emblem"
             width={72}
             height={77}
-            className="h-16 w-auto object-contain drop-shadow-[0_0_24px_rgba(245,158,11,0.55)] transition-transform duration-200 hover:scale-105"
+            className="h-16 w-auto object-contain transition-transform duration-200 hover:scale-105"
             priority
           />
         </div>

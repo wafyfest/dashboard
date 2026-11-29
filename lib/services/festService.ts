@@ -958,7 +958,16 @@ class FestService {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'points_matrix' }, triggerDebouncedSync)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteers' }, triggerDebouncedSync)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'system_audit_logs' }, triggerDebouncedSync)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'system_audit_logs' }, (payload: any) => {
+        if (payload?.new) {
+          const current = this.getStorage<SystemAuditLog[]>('system_audit_logs', []);
+          this.setStorage('system_audit_logs', [payload.new as SystemAuditLog, ...current.slice(0, 999)]);
+          this.broadcastGlobalSync('system_audit_logs', payload.new);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('wsf_system_log_inserted', { detail: payload.new }));
+          }
+        }
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'code_letters' }, triggerDebouncedSync)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chest_no' }, triggerDebouncedSync)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_deadline_settings' }, triggerDebouncedSync)
@@ -1007,7 +1016,8 @@ class FestService {
       replacement_locked_submission: false,
       replacement_locked_screening: false,
       replacement_locked_general: false,
-      replacement_locked_special: false
+      replacement_locked_special: false,
+      fine_payment_blocked: true
     };
     // Merge stored value with defaults so newly added columns (e.g. replacement_locked_onstage)
     // are always present even if the cached object was stored before those columns were added.
@@ -1111,6 +1121,14 @@ class FestService {
 
   public async setHallTicketDownloadEnabled(enabled: boolean): Promise<FestSettings> {
     return this.updateFestSettings({ hall_ticket_download_enabled: enabled });
+  }
+
+  public isFinePaymentBlocked(): boolean {
+    return Boolean(this.getFestSettings().fine_payment_blocked);
+  }
+
+  public async setFinePaymentBlocked(blocked: boolean): Promise<FestSettings> {
+    return this.updateFestSettings({ fine_payment_blocked: blocked });
   }
 
   private async postServerApi<T = { success: boolean; error?: string }>(
@@ -2749,6 +2767,11 @@ class FestService {
     let count = 0;
 
     const updated = regs.map(r => {
+      // Institutional registrations (e.g. COL-12, COLLEGE) belong to the college, not an individual student
+      if (r.chest_no && (r.chest_no.startsWith('COL-') || r.chest_no === 'COLLEGE')) {
+        return r;
+      }
+
       let changed = false;
       let nextChest = r.chest_no;
       let nextCic = r.cic_no;

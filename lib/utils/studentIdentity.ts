@@ -184,6 +184,11 @@ export function findStudentByIdentifier(
   if (!rawStr) return undefined;
 
   const upperStr = rawStr.toUpperCase();
+  // Institutional entries (e.g., COL-12, COLLEGE) represent colleges, not individual students
+  if (upperStr.startsWith('COL-') || upperStr === 'COLLEGE') {
+    return undefined;
+  }
+
   const digitsOnly = rawStr.replace(/\D/g, '');
 
   const numColAffl = collegeAfflNo != null ? Number(collegeAfflNo) : undefined;

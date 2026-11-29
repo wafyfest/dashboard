@@ -91,7 +91,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, reconciliation: data });
     }
 
-    // If College is submitting reference: insert record with pending verification
+    // If College is submitting reference: verify fine payment is not blocked by administration
+    if (auth.role === 'college' && paymentReason !== 'replacement') {
+      const { data: festSet } = await auth.db
+        .from('fest_settings')
+        .select('fine_payment_blocked')
+        .eq('id', 1)
+        .maybeSingle();
+
+      if (festSet?.fine_payment_blocked) {
+        return NextResponse.json(
+          { error: 'Online fine payments are currently suspended by the fest administration.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const { data, error } = await auth.db
       .from('college_payments')
       .insert({

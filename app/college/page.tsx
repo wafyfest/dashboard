@@ -1933,22 +1933,37 @@ export default function CollegePortalPage() {
                   >
                     View Details
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      handleDismissFineHazard();
-                      setFinePaymentModalOpen(true);
-                    }}
-                    className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-heading font-black text-xs shadow-md shadow-rose-600/25 cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    Pay Now — ₹{collegeFineSummary.netFine.toLocaleString('en-IN')}
-                  </Button>
+                  {festSettings.fine_payment_blocked ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled
+                      className="flex-1 bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-heading font-bold text-xs cursor-not-allowed flex items-center justify-center gap-1.5"
+                      title="Online fine payments are currently suspended by the central fest committee"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Payment Suspended
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        handleDismissFineHazard();
+                        setFinePaymentModalOpen(true);
+                      }}
+                      className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-heading font-black text-xs shadow-md shadow-rose-600/25 cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Pay Now — ₹{collegeFineSummary.netFine.toLocaleString('en-IN')}
+                    </Button>
+                  )}
                 </div>
 
                 <p className="text-center text-[10px] text-[var(--text-muted)] font-sans">
-                  You can dismiss this and pay later from the <strong>Payments</strong> tab.
+                  {festSettings.fine_payment_blocked
+                    ? 'Online fine payments are currently suspended by the central fest committee.'
+                    : 'You can dismiss this and pay later from the Payments tab.'}
                 </p>
               </div>
 

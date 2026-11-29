@@ -6,6 +6,24 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_ROLES = ['admin', 'convenor'];
 
+const ALLOWED_COLUMNS = new Set([
+  'fest_name',
+  'reg_deadline',
+  'fine_deadline',
+  'rulebook_url',
+  'volunteer_reg_locked',
+  'hall_ticket_download_enabled',
+  'replacement_fee',
+  'replacement_locked',
+  'replacement_locked_onstage',
+  'replacement_locked_offstage',
+  'replacement_locked_submission',
+  'replacement_locked_screening',
+  'replacement_locked_general',
+  'replacement_locked_special',
+  'fine_payment_blocked',
+]);
+
 export async function POST(req: NextRequest) {
   const auth = await requireServerRole(ALLOWED_ROLES);
   if (!auth.ok) return auth.response;
@@ -18,16 +36,44 @@ export async function POST(req: NextRequest) {
     }
 
     const payload = { ...settings } as Record<string, unknown>;
-    payload.id = 1; // Always target the singleton fest_settings row
     if (typeof payload.reg_deadline === 'string' && payload.reg_deadline) {
       if (!payload.fine_deadline) {
         payload.fine_deadline = payload.reg_deadline;
       }
     }
 
-    const { error } = await auth.db.from('fest_settings').upsert(payload);
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    // Sanitize payload to only valid columns on fest_settings
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(payload)) {
+      if (ALLOWED_COLUMNS.has(key)) {
+        cleanPayload[key] = val;
+      }
+    }
+
+    if (Object.keys(cleanPayload).length === 0) {
+      return NextResponse.json({ success: true, message: 'No recognized settings to update.' });
+    }
+
+    // Try updating singleton row 1 first to avoid NOT-NULL insert violations on partial payloads
+    const { data: updateData, error: updateError } = await auth.db
+      .from('fest_settings')
+      .update(cleanPayload)
+      .eq('id', 1)
+      .select();
+
+    if (updateError) {
+      return NextResponse.json({ error: updateError.message }, { status: 500 });
+    }
+
+    // If row 1 did not exist yet, fallback to upsert
+    if (!updateData || updateData.length === 0) {
+      const { error: upsertError } = await auth.db
+        .from('fest_settings')
+        .upsert({ id: 1, ...cleanPayload });
+
+      if (upsertError) {
+        return NextResponse.json({ error: upsertError.message }, { status: 500 });
+      }
     }
 
     return NextResponse.json({ success: true });

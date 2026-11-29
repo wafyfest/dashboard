@@ -26,7 +26,8 @@ import {
   Send,
   HelpCircle,
   Download,
-  Printer
+  Printer,
+  Lock
 } from 'lucide-react';
 import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
 
@@ -45,9 +46,10 @@ export function CollegePaymentsTab({
   onRefresh,
   onNavigateTab
 }: CollegePaymentsTabProps) {
-  const { refreshKey, timeTick, triggerRefresh } = useFest();
+  const { refreshKey, timeTick, triggerRefresh, festSettings } = useFest();
   const afflNo = college?.affl_no || college?.affiliation_no;
   const numAffl = Number(afflNo);
+  const isFinePaymentBlocked = Boolean(festSettings?.fine_payment_blocked);
 
   const [activeSubTab, setActiveSubTab] = useState<'pending' | 'history' | 'submit'>('pending');
   const [historySearch, setHistorySearch] = useState('');
@@ -209,7 +211,12 @@ export function CollegePaymentsTab({
             {fineSummary.netFine > 0 ? (
               <Button
                 size="xs"
-                className="w-full mt-2 font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+                disabled={isFinePaymentBlocked}
+                className={`w-full mt-2 font-bold flex items-center justify-center gap-1.5 ${
+                  isFinePaymentBlocked
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                    : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs'
+                }`}
                 onClick={() => setPaymentModalData({
                   isOpen: true,
                   amount: fineSummary.netFine,
@@ -217,7 +224,15 @@ export function CollegePaymentsTab({
                   reasonLabel: 'All Outstanding Fines',
                 })}
               >
-                <CreditCard className="w-3.5 h-3.5" /> Pay All Fines
+                {isFinePaymentBlocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" /> Payments Suspended
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-3.5 h-3.5" /> Pay All Fines
+                  </>
+                )}
               </Button>
             ) : (
               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 pt-1">
@@ -331,6 +346,23 @@ export function CollegePaymentsTab({
       {/* SUBTAB 1: PENDING FINES */}
       {activeSubTab === 'pending' && (
         <div className="space-y-4">
+          {/* Central Admin Suspension Banner */}
+          {isFinePaymentBlocked && (fineSummary.manualFine > 0 || pendingLateEntries.length > 0) && (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div>
+                <strong className="text-xs font-bold text-[var(--text-primary)] block">
+                  Online Fine Payments Suspended
+                </strong>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  The Central Fest Committee has temporarily closed online payment collections for fines. Institutional dues cannot be settled online at this time.
+                </p>
+              </div>
+            </div>
+          )}
+
           {pendingLateEntries.length === 0 && fineSummary.manualFine === 0 ? (
             <Card>
               <CardContent className="p-8 text-center space-y-3">
@@ -373,7 +405,12 @@ export function CollegePaymentsTab({
                   </div>
                   <Button
                     size="xs"
-                    className="bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                    disabled={isFinePaymentBlocked}
+                    className={`font-bold ${
+                      isFinePaymentBlocked
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                        : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                    }`}
                     onClick={() => setPaymentModalData({
                       isOpen: true,
                       amount: fineSummary.manualFine,
@@ -381,7 +418,15 @@ export function CollegePaymentsTab({
                       reasonLabel: 'Manual Administrative Penalty',
                     })}
                   >
-                    <CreditCard className="w-3 h-3 mr-1" /> Pay Penalty (₹{fineSummary.manualFine})
+                    {isFinePaymentBlocked ? (
+                      <>
+                        <Lock className="w-3 h-3 mr-1" /> Payment Suspended
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard className="w-3 h-3 mr-1" /> Pay Penalty (₹{fineSummary.manualFine})
+                      </>
+                    )}
                   </Button>
                 </div>
               )}
@@ -394,7 +439,12 @@ export function CollegePaymentsTab({
                       <span>Itemized Event Fines Pending Clearance ({pendingLateEntries.length})</span>
                       <Button
                         size="xs"
-                        className="font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs cursor-pointer"
+                        disabled={isFinePaymentBlocked}
+                        className={`font-bold shadow-xs ${
+                          isFinePaymentBlocked
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                        }`}
                         onClick={() => setPaymentModalData({
                           isOpen: true,
                           amount: fineSummary.netFine,
@@ -402,7 +452,15 @@ export function CollegePaymentsTab({
                           reasonLabel: 'All Outstanding Fines',
                         })}
                       >
-                        <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay All (₹{fineSummary.netFine})
+                        {isFinePaymentBlocked ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5 mr-1" /> Payments Suspended
+                          </>
+                        ) : (
+                          <>
+                            <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay All (₹{fineSummary.netFine})
+                          </>
+                        )}
                       </Button>
                     </CardTitle>
                     <CardDescription className="text-xs">
@@ -488,6 +546,7 @@ export function CollegePaymentsTab({
                                   type="button"
                                   size="xs"
                                   variant="outline"
+                                  disabled={isFinePaymentBlocked}
                                   onClick={() => setPaymentModalData({
                                     isOpen: true,
                                     amount: fineAmt,
@@ -497,9 +556,21 @@ export function CollegePaymentsTab({
                                     itemCode,
                                     itemName,
                                   })}
-                                  className="h-7 px-2.5 text-xs font-bold border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer"
+                                  className={`h-7 px-2.5 text-xs font-bold ${
+                                    isFinePaymentBlocked
+                                      ? 'border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
+                                      : 'border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer'
+                                  }`}
                                 >
-                                  <CreditCard className="w-3 h-3 mr-1" /> Pay Fine
+                                  {isFinePaymentBlocked ? (
+                                    <>
+                                      <Lock className="w-3 h-3 mr-1" /> Suspended
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CreditCard className="w-3 h-3 mr-1" /> Pay Fine
+                                    </>
+                                  )}
                                 </Button>
                               </TableCell>
                             </TableRow>

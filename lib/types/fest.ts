@@ -960,6 +960,7 @@ export interface FestSettings {
   replacement_locked_screening?: boolean;
   replacement_locked_general?: boolean;
   replacement_locked_special?: boolean;
+  fine_payment_blocked?: boolean;
 }
 
 export type NoticePriority = 'urgent' | 'warning' | 'info' | 'success';
