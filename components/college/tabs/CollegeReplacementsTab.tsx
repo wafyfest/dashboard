@@ -304,9 +304,9 @@ export function CollegeReplacementsTab({
                               target="_blank"
                               rel="noopener noreferrer"
                               className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
-                              title="Open Google Drive Receipt"
+                              title="Open original uploaded bank receipt"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              <Eye className="w-2.5 h-2.5" /> View Proof
                             </a>
                           )}
                         </div>
@@ -321,9 +321,9 @@ export function CollegeReplacementsTab({
                               target="_blank"
                               rel="noopener noreferrer"
                               className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
-                              title="Open Google Drive Receipt"
+                              title="Open original uploaded bank receipt"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              <Eye className="w-2.5 h-2.5" /> View Proof
                             </a>
                           )}
                           {rep.status === 'Pending' && (

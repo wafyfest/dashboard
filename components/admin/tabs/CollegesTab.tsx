@@ -1542,7 +1542,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                     {collegePayments.map(payment => {
                       const isAllocated = Boolean(payment.allocated_to_item_id);
                       const pendingEvents = eventFineGroups.filter(g => g.pendingAmount > 0);
-                      const targetItemId = selectedItemForAllocation[payment.id] || (pendingEvents[0]?.itemId ?? 0);
+                      const targetItemId = selectedItemForAllocation[payment.id] || (pendingEvents.find(g => g.itemId === payment.item_id)?.itemId ?? pendingEvents[0]?.itemId ?? 0);
 
                       return (
                         <div

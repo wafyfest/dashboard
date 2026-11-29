@@ -83,9 +83,13 @@ export function CollegePaymentsTab({
   } | null>(null);
 
   // Prefetch payments on mount or when college changes
+  const [paymentsList, setPaymentsList] = useState<CollegePayment[]>([]);
+
   useEffect(() => {
     if (numAffl && !isNaN(numAffl)) {
-      festService.fetchCollegePayments(numAffl);
+      festService.fetchCollegePayments(numAffl).then(res => {
+        if (res && res.length > 0) setPaymentsList(res);
+      });
       festService.fetchLateRegistrationsForCollege(numAffl);
     }
   }, [numAffl, refreshKey]);
@@ -125,8 +129,78 @@ export function CollegePaymentsTab({
   // Reactive Payments Ledger
   const payments = useMemo(() => {
     if (!numAffl || isNaN(numAffl)) return [];
-    return festService.getCollegePayments(numAffl);
-  }, [numAffl, refreshKey]);
+    const fromStorage = festService.getCollegePayments(numAffl);
+    return fromStorage.length > 0 ? fromStorage : paymentsList;
+  }, [numAffl, refreshKey, paymentsList]);
+
+  // Pending payments awaiting verification
+  const pendingPayments = useMemo(() => {
+    return payments.filter(p => p.status === 'pending');
+  }, [payments]);
+
+  const totalPendingAmount = useMemo(() => {
+    return pendingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  }, [pendingPayments]);
+
+  // Pending payment for manual fine
+  const pendingManualPayment = useMemo(() => {
+    return pendingPayments.find(p =>
+      p.payment_reason === 'manual_fine' ||
+      (p.payment_reason as string) === 'manual' ||
+      (p.payment_reason as string) === 'admin'
+    );
+  }, [pendingPayments]);
+
+  // Lookup map for pending payments matching item_id or allocated_to_item_id
+  const itemPendingPaymentMap = useMemo(() => {
+    const map = new Map<number, CollegePayment>();
+    for (const p of pendingPayments) {
+      const targetId = Number(p.allocated_to_item_id || p.item_id);
+      if (targetId && !map.has(targetId)) {
+        map.set(targetId, p);
+      }
+    }
+    return map;
+  }, [pendingPayments]);
+
+  // Pending payments not tied to a specific item (bulk / general / late fines)
+  const generalPendingPayments = useMemo(() => {
+    return pendingPayments.filter(p =>
+      !p.allocated_to_item_id &&
+      !p.item_id &&
+      ['late_fine', 'super_fine', 'late', 'super', 'all', 'general'].includes(p.payment_reason?.toLowerCase() || '')
+    );
+  }, [pendingPayments]);
+
+  const totalGeneralPendingFineAmount = useMemo(() => {
+    return generalPendingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  }, [generalPendingPayments]);
+
+  // Computed status for each pending late entry
+  const lateEntriesWithPaymentStatus = useMemo(() => {
+    let pool = totalGeneralPendingFineAmount;
+    return pendingLateEntries.map(reg => {
+      const itmId = Number(reg.item_id);
+      const fineAmt = Number(reg.fine_amount) || (reg.fine_tier === 'super_fine' ? 1000 : 500);
+      const explicitPayment = itemPendingPaymentMap.get(itmId);
+      if (explicitPayment) {
+        return { reg, fineAmt, pendingPayment: explicitPayment, isCovered: true };
+      }
+      if (pool >= fineAmt && generalPendingPayments.length > 0) {
+        pool -= fineAmt;
+        return { reg, fineAmt, pendingPayment: generalPendingPayments[0], isCovered: true };
+      }
+      return { reg, fineAmt, pendingPayment: null, isCovered: false };
+    });
+  }, [pendingLateEntries, itemPendingPaymentMap, totalGeneralPendingFineAmount, generalPendingPayments]);
+
+  const unsubmittedLateEntries = useMemo(() => {
+    return lateEntriesWithPaymentStatus.filter(e => !e.isCovered);
+  }, [lateEntriesWithPaymentStatus]);
+
+  const unsubmittedFineAmount = useMemo(() => {
+    return unsubmittedLateEntries.reduce((sum, e) => sum + e.fineAmt, 0);
+  }, [unsubmittedLateEntries]);
 
   // Quick lookup maps
   const itemMap = useMemo(() => {
@@ -202,6 +276,10 @@ export function CollegePaymentsTab({
         setManualPayAmount('');
         setManualReceiptUrl('');
         setManualPayNotes('');
+        festService.fetchCollegePayments(numAffl).then(list => {
+          if (list && list.length > 0) setPaymentsList(list);
+        });
+        festService.fetchLateRegistrationsForCollege(numAffl);
         triggerRefresh?.();
         onRefresh?.();
       } else {
@@ -239,31 +317,38 @@ export function CollegePaymentsTab({
               ₹{fineSummary.netFine.toLocaleString('en-IN')}
             </div>
             {fineSummary.netFine > 0 ? (
-              <Button
-                size="xs"
-                disabled={isFinePaymentBlocked}
-                className={`w-full mt-2 font-bold flex items-center justify-center gap-1.5 ${
-                  isFinePaymentBlocked
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
-                    : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs'
-                }`}
-                onClick={() => setPaymentModalData({
-                  isOpen: true,
-                  amount: fineSummary.netFine,
-                  reasonCode: 'ALL',
-                  reasonLabel: 'All Outstanding Fines',
-                })}
-              >
-                {isFinePaymentBlocked ? (
-                  <>
-                    <Lock className="w-3.5 h-3.5" /> Payments Suspended
-                  </>
-                ) : (
-                  <>
-                    <CreditCard className="w-3.5 h-3.5" /> Pay All Fines
-                  </>
-                )}
-              </Button>
+              unsubmittedFineAmount === 0 && (!fineSummary.manualFine || pendingManualPayment) ? (
+                <div className="mt-2 py-1.5 px-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-bold">
+                  <Clock className="w-3.5 h-3.5 animate-pulse text-amber-500" />
+                  <span>₹{totalPendingAmount.toLocaleString('en-IN')} Verification Pending</span>
+                </div>
+              ) : (
+                <Button
+                  size="xs"
+                  disabled={isFinePaymentBlocked}
+                  className={`w-full mt-2 font-bold flex items-center justify-center gap-1.5 ${
+                    isFinePaymentBlocked
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                      : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs'
+                  }`}
+                  onClick={() => setPaymentModalData({
+                    isOpen: true,
+                    amount: unsubmittedFineAmount + (pendingManualPayment ? 0 : fineSummary.manualFine),
+                    reasonCode: 'ALL',
+                    reasonLabel: totalPendingAmount > 0 ? 'Remaining Outstanding Fines' : 'All Outstanding Fines',
+                  })}
+                >
+                  {isFinePaymentBlocked ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" /> Payments Suspended
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-3.5 h-3.5" /> {totalPendingAmount > 0 ? `Pay Remaining (₹${(unsubmittedFineAmount + (pendingManualPayment ? 0 : fineSummary.manualFine)).toLocaleString('en-IN')})` : 'Pay All Fines'}
+                    </>
+                  )}
+                </Button>
+              )
             ) : (
               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 pt-1">
                 <CheckCircle2 className="w-3.5 h-3.5" /> All dues cleared
@@ -282,7 +367,9 @@ export function CollegePaymentsTab({
               ₹{fineSummary.pendingAutoFine.toLocaleString('en-IN')}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              {pendingLateEntries.length} event{pendingLateEntries.length !== 1 ? 's' : ''} pending
+              {pendingLateEntries.length} event{pendingLateEntries.length !== 1 ? 's' : ''} total
+              {unsubmittedLateEntries.length > 0 && ` · ${unsubmittedLateEntries.length} unpaid`}
+              {lateEntriesWithPaymentStatus.some(e => e.isCovered) && ` · ${lateEntriesWithPaymentStatus.filter(e => e.isCovered).length} under verification`}
               {fineSummary.paidAutoFine > 0 && ` · ₹${fineSummary.paidAutoFine.toLocaleString('en-IN')} paid`}
               {fineSummary.waivedAutoFine > 0 && ` · ₹${fineSummary.waivedAutoFine.toLocaleString('en-IN')} waived`}
             </p>
@@ -377,6 +464,51 @@ export function CollegePaymentsTab({
       {/* SUBTAB 1: PENDING FINES */}
       {activeSubTab === 'pending' && (
         <div className="space-y-4">
+          {/* Submitted Payment Awaiting Verification Alert Banner */}
+          {pendingPayments.length > 0 && (
+            <div className="p-4 rounded-xl bg-blue-500/[0.08] dark:bg-blue-950/20 border border-blue-500/30 flex items-start justify-between gap-4 flex-wrap">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5 border border-blue-500/30">
+                  <Clock className="w-5 h-5 animate-pulse" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <strong className="text-sm font-bold text-[var(--text-primary)]">
+                      Payment Reference Submitted · Awaiting Verification
+                    </strong>
+                    <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-[11px] font-mono font-bold">
+                      ₹{totalPendingAmount.toLocaleString('en-IN')} Under Review
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    You have submitted payment proof for {pendingPayments.length} transaction{pendingPayments.length > 1 ? 's' : ''} ({pendingPayments.map(p => p.razorpay_payment_id || 'Reference').join(', ')}). The festival finance committee is currently verifying the bank records and uploaded receipt. Once verified, dues will be cleared automatically.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 self-center sm:self-start">
+                {pendingPayments.find(p => p.receipt_url)?.receipt_url && (
+                  <a
+                    href={pendingPayments.find(p => p.receipt_url)!.receipt_url!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-8 px-3 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View Submitted Proof</span>
+                  </a>
+                )}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setActiveSubTab('history')}
+                  className="h-8 px-3 text-xs font-semibold cursor-pointer"
+                >
+                  View in History
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Central Admin Suspension Banner */}
           {isFinePaymentBlocked && (fineSummary.manualFine > 0 || pendingLateEntries.length > 0) && (
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3">
@@ -434,31 +566,50 @@ export function CollegePaymentsTab({
                       </p>
                     </div>
                   </div>
-                  <Button
-                    size="xs"
-                    disabled={isFinePaymentBlocked}
-                    className={`font-bold ${
-                      isFinePaymentBlocked
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
-                        : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
-                    }`}
-                    onClick={() => setPaymentModalData({
-                      isOpen: true,
-                      amount: fineSummary.manualFine,
-                      reasonCode: 'MANUAL',
-                      reasonLabel: 'Manual Administrative Penalty',
-                    })}
-                  >
-                    {isFinePaymentBlocked ? (
-                      <>
-                        <Lock className="w-3 h-3 mr-1" /> Payment Suspended
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="w-3 h-3 mr-1" /> Pay Penalty (₹{fineSummary.manualFine})
-                      </>
-                    )}
-                  </Button>
+                  {pendingManualPayment ? (
+                    <div className="flex flex-col sm:flex-row items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                        <Clock className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
+                        <span>Verification Pending (₹{pendingManualPayment.amount})</span>
+                      </span>
+                      {pendingManualPayment.receipt_url && (
+                        <a
+                          href={pendingManualPayment.receipt_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
+                        >
+                          <Eye className="w-3 h-3" /> View Proof
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <Button
+                      size="xs"
+                      disabled={isFinePaymentBlocked}
+                      className={`font-bold ${
+                        isFinePaymentBlocked
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                          : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                      }`}
+                      onClick={() => setPaymentModalData({
+                        isOpen: true,
+                        amount: fineSummary.manualFine,
+                        reasonCode: 'MANUAL',
+                        reasonLabel: 'Manual Administrative Penalty',
+                      })}
+                    >
+                      {isFinePaymentBlocked ? (
+                        <>
+                          <Lock className="w-3 h-3 mr-1" /> Payment Suspended
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-3 h-3 mr-1" /> Pay Penalty (₹{fineSummary.manualFine})
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
               )}
 
@@ -466,33 +617,40 @@ export function CollegePaymentsTab({
               {pendingLateEntries.length > 0 && (
                 <Card>
                   <CardHeader className="p-4 pb-2">
-                    <CardTitle className="text-sm font-heading flex items-center justify-between">
+                    <CardTitle className="text-sm font-heading flex items-center justify-between gap-3 flex-wrap">
                       <span>Itemized Event Fines Pending Clearance ({pendingLateEntries.length})</span>
-                      <Button
-                        size="xs"
-                        disabled={isFinePaymentBlocked}
-                        className={`font-bold shadow-xs ${
-                          isFinePaymentBlocked
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
-                            : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
-                        }`}
-                        onClick={() => setPaymentModalData({
-                          isOpen: true,
-                          amount: fineSummary.netFine,
-                          reasonCode: 'ALL',
-                          reasonLabel: 'All Outstanding Fines',
-                        })}
-                      >
-                        {isFinePaymentBlocked ? (
-                          <>
-                            <Lock className="w-3.5 h-3.5 mr-1" /> Payments Suspended
-                          </>
-                        ) : (
-                          <>
-                            <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay All (₹{fineSummary.netFine})
-                          </>
-                        )}
-                      </Button>
+                      {unsubmittedLateEntries.length === 0 ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                          <Clock className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
+                          <span>₹{fineSummary.pendingAutoFine.toLocaleString('en-IN')} Awaiting Verification</span>
+                        </span>
+                      ) : (
+                        <Button
+                          size="xs"
+                          disabled={isFinePaymentBlocked}
+                          className={`font-bold shadow-xs ${
+                            isFinePaymentBlocked
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                              : 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                          }`}
+                          onClick={() => setPaymentModalData({
+                            isOpen: true,
+                            amount: unsubmittedFineAmount,
+                            reasonCode: 'ALL',
+                            reasonLabel: 'Remaining Late Registration Fines',
+                          })}
+                        >
+                          {isFinePaymentBlocked ? (
+                            <>
+                              <Lock className="w-3.5 h-3.5 mr-1" /> Payments Suspended
+                            </>
+                          ) : (
+                            <>
+                              <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay Remaining (₹{unsubmittedFineAmount.toLocaleString('en-IN')})
+                            </>
+                          )}
+                        </Button>
+                      )}
                     </CardTitle>
                     <CardDescription className="text-xs">
                       Late registration fines incurred for entries submitted during the fine or super fine windows. Pay each fine or clear all in one go.
@@ -511,11 +669,10 @@ export function CollegePaymentsTab({
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {pendingLateEntries.map((reg, idx) => {
+                        {lateEntriesWithPaymentStatus.map(({ reg, fineAmt, pendingPayment, isCovered }, idx) => {
                           const itm = itemMap.get(Number(reg.item_id));
                           const itemCode = itm?.item_code || itm?.code || `ITM-${reg.item_id}`;
                           const itemName = itm?.name_eng || itm?.name || `Event #${reg.item_id}`;
-                          const fineAmt = Number(reg.fine_amount) || (reg.fine_tier === 'super_fine' ? 1000 : 500);
                           const student = findStudentByIdentifier(students, reg.chest_no || (reg as any).cic_no, numAffl);
 
                           return (
@@ -573,36 +730,64 @@ export function CollegePaymentsTab({
                                 </span>
                               </TableCell>
                               <TableCell className="text-center">
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={isFinePaymentBlocked}
-                                  onClick={() => setPaymentModalData({
-                                    isOpen: true,
-                                    amount: fineAmt,
-                                    reasonCode: reg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
-                                    reasonLabel: reg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
-                                    itemId: Number(reg.item_id),
-                                    itemCode,
-                                    itemName,
-                                  })}
-                                  className={`h-7 px-2.5 text-xs font-bold ${
-                                    isFinePaymentBlocked
-                                      ? 'border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
-                                      : 'border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer'
-                                  }`}
-                                >
-                                  {isFinePaymentBlocked ? (
-                                    <>
-                                      <Lock className="w-3 h-3 mr-1" /> Suspended
-                                    </>
-                                  ) : (
-                                    <>
-                                      <CreditCard className="w-3 h-3 mr-1" /> Pay Fine
-                                    </>
-                                  )}
-                                </Button>
+                                {isCovered && pendingPayment ? (
+                                  <div className="flex flex-col items-center gap-1">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                      <Clock className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
+                                      <span>Verification Pending</span>
+                                    </span>
+                                    {pendingPayment.razorpay_payment_id && (
+                                      <span
+                                        className="text-[10px] text-[var(--text-muted)] font-mono max-w-[120px] truncate"
+                                        title={pendingPayment.razorpay_payment_id}
+                                      >
+                                        {pendingPayment.razorpay_payment_id}
+                                      </span>
+                                    )}
+                                    {pendingPayment.receipt_url && (
+                                      <a
+                                        href={pendingPayment.receipt_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition-colors"
+                                        title="View uploaded payment receipt"
+                                      >
+                                        <Eye className="w-3 h-3" /> View Proof
+                                      </a>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={isFinePaymentBlocked}
+                                    onClick={() => setPaymentModalData({
+                                      isOpen: true,
+                                      amount: fineAmt,
+                                      reasonCode: reg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
+                                      reasonLabel: reg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
+                                      itemId: Number(reg.item_id),
+                                      itemCode,
+                                      itemName,
+                                    })}
+                                    className={`h-7 px-2.5 text-xs font-bold ${
+                                      isFinePaymentBlocked
+                                        ? 'border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
+                                        : 'border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer'
+                                    }`}
+                                  >
+                                    {isFinePaymentBlocked ? (
+                                      <>
+                                        <Lock className="w-3 h-3 mr-1" /> Suspended
+                                      </>
+                                    ) : (
+                                      <>
+                                        <CreditCard className="w-3 h-3 mr-1" /> Pay Fine
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
                               </TableCell>
                             </TableRow>
                           );
@@ -1039,7 +1224,9 @@ export function CollegePaymentsTab({
           itemName={paymentModalData.itemName}
           onPaymentSuccess={() => {
             festService.fetchLateRegistrationsForCollege(numAffl);
-            festService.fetchCollegePayments(numAffl);
+            festService.fetchCollegePayments(numAffl).then(res => {
+              if (res && res.length > 0) setPaymentsList(res);
+            });
             triggerRefresh?.();
             onRefresh?.();
           }}

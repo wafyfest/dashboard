@@ -22,7 +22,7 @@ import { festService, RegistrationStatus } from '@/lib/services/festService';
 import { getCanonicalChestNo, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { useFest } from '@/lib/context/FestContext';
 import { evaluateEventDeadlineSetting, formatIstDisplay } from '@/lib/utils/istDate';
-import { ChevronDown, Plus, Lock, Unlock, Clock, SquarePen, Trash2, CalendarCheck, AlertTriangle, Search, X, CheckCircle2, Link2, CreditCard, Check } from 'lucide-react';
+import { ChevronDown, Plus, Lock, Unlock, Clock, SquarePen, Trash2, CalendarCheck, AlertTriangle, Search, X, CheckCircle2, Link2, CreditCard, Check, Eye } from 'lucide-react';
 import { SubmissionLinkModal, SubmissionLinkTarget } from '@/components/college/SubmissionLinkModal';
 import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 import { PaymentReasonCode } from '@/lib/utils/razorpayUrl';
@@ -87,6 +87,18 @@ export function CollegeRegistrationTab({
     if (!currentCollege) return [];
     return festService.getLateRegistrations(currentCollege.affl_no);
   }, [currentCollege, timeTick]);
+
+  const collegePayments = React.useMemo(() => {
+    if (!currentCollege) return [];
+    return festService.getCollegePayments(currentCollege.affl_no);
+  }, [currentCollege, timeTick]);
+
+  React.useEffect(() => {
+    if (currentCollege?.affl_no) {
+      festService.fetchCollegePayments(currentCollege.affl_no);
+      festService.fetchLateRegistrationsForCollege(currentCollege.affl_no);
+    }
+  }, [currentCollege?.affl_no]);
 
   const collegeFineSummary = React.useMemo(() => {
     if (!currentCollege) {
@@ -638,12 +650,50 @@ export function CollegeRegistrationTab({
                     </div>
                     {/* Fine Indicators and Online Payment Actions */}
                     {(() => {
-                      const pendingLateReg = collegeLateRegistrations.find(lr => Number(lr.item_id) === itmId && !lr.is_waived);
-                      if (pendingLateReg) {
+                      const matchedLateReg = collegeLateRegistrations.find(lr => Number(lr.item_id) === itmId);
+                      if (matchedLateReg && !matchedLateReg.is_waived) {
+                        if (matchedLateReg.is_paid) {
+                          return (
+                            <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30">
+                                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" /> Fine Paid
+                              </span>
+                            </div>
+                          );
+                        }
+
+                        // Check if payment was submitted and is awaiting verification
+                        const pendingPayment = collegePayments.find(p =>
+                          (Number(p.item_id) === itmId || Number(p.allocated_to_item_id) === itmId) &&
+                          p.status === 'pending'
+                        );
+
+                        if (pendingPayment) {
+                          return (
+                            <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
+                                <Clock className="w-2.5 h-2.5 text-amber-500 animate-pulse" /> Pending Verification
+                              </span>
+                              {pendingPayment.receipt_url && (
+                                <a
+                                  href={pendingPayment.receipt_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-0.5 text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title="View submitted receipt proof"
+                                >
+                                  <Eye className="w-2.5 h-2.5" /> Proof
+                                </a>
+                              )}
+                            </div>
+                          );
+                        }
+
                         return (
                           <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
                             <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold font-mono border bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
-                              Fine: ₹{pendingLateReg.fine_amount}
+                              Fine: ₹{matchedLateReg.fine_amount}
                             </span>
                             <Button
                               type="button"
@@ -653,9 +703,9 @@ export function CollegeRegistrationTab({
                                 e.stopPropagation();
                                 setPaymentModalData({
                                   isOpen: true,
-                                  amount: Number(pendingLateReg.fine_amount) || 500,
-                                  reasonCode: pendingLateReg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
-                                  reasonLabel: pendingLateReg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
+                                  amount: Number(matchedLateReg.fine_amount) || 500,
+                                  reasonCode: matchedLateReg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
+                                  reasonLabel: matchedLateReg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
                                   itemId: itmId,
                                   itemCode: item.item_code || item.code,
                                   itemName: item.name_eng || item.name,
