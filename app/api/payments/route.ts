@@ -209,6 +209,51 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: true, payment: data });
     }
 
+    if (action === 'verify_payment') {
+      const paymentId = String(body?.paymentId || '');
+      if (!paymentId) {
+        return NextResponse.json({ error: 'paymentId is required.' }, { status: 400 });
+      }
+
+      const { data, error } = await auth.db
+        .from('college_payments')
+        .update({
+          status: 'verified',
+          settled_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          notes: body?.notes || 'Payment verified by administrator',
+        })
+        .eq('id', paymentId)
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      // If this was a replacement payment, also verify any linked replacements
+      if (data && data.payment_reason === 'replacement') {
+        if (data.razorpay_payment_id) {
+          await auth.db
+            .from('replacements')
+            .update({
+              payment_status: 'verified',
+              payment_id: data.id,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('razorpay_payment_id', data.razorpay_payment_id);
+        }
+        await auth.db
+          .from('replacements')
+          .update({
+            payment_status: 'verified',
+            payment_id: data.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('payment_id', data.id);
+      }
+
+      return NextResponse.json({ success: true, payment: data });
+    }
+
     if (action === 'reject_payment') {
       const paymentId = String(body?.paymentId || '');
       const reason = String(body?.reason || 'Rejected by administration').trim();

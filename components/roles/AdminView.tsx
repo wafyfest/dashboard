@@ -130,6 +130,7 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
     <CollegesTab
       hideMetrics={hideMetrics}
       onOpenMatrix={() => setActiveTab('locks_matrix')}
+      onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
     />
   );
 

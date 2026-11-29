@@ -249,7 +249,7 @@ export function CollegeReplacementsTab({
                       <p className="line-clamp-2 text-[var(--text-secondary)] font-sans text-[11px]">{rep.reason}</p>
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">
-                      {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
+                      {rep.status === 'Approved' || rep.payment_status === 'verified' || rep.payment_status === 'paid' || rep.payment_id || rep.razorpay_payment_id ? (
                         <div className="inline-flex flex-col items-center">
                           <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
                             <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${Math.min(100, Number(rep.fee_amount || 100))} Paid`}

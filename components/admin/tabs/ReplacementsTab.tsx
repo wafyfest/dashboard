@@ -123,7 +123,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                       </TableCell>
                       <TableCell className="text-xs text-[var(--text-secondary)] font-sans">{rep.reason}</TableCell>
                       <TableCell className="text-center whitespace-nowrap">
-                        {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
+                        {rep.status === 'Approved' || rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
                           <div className="flex flex-col items-center">
                             <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
                               <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 100} Verified`}

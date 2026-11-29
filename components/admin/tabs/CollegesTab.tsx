@@ -50,12 +50,13 @@ import {
 interface CollegesTabProps {
   onOpenMatrix?: () => void;
   hideMetrics?: boolean;
+  onNavigateTab?: (tab: string) => void;
 }
 
 type FilterType = 'all' | 'override' | 'fine' | 'clear';
 type SortType = 'affl_asc' | 'affl_desc' | 'name_asc';
 
-export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabProps) {
+export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }: CollegesTabProps) {
   const { refreshKey, triggerRefresh } = useFest();
   const { showAlert, showConfirm } = useThemedAlert();
   const [searchQuery, setSearchQuery] = useState('');
@@ -94,7 +95,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
   }, [refreshKey]);
 
   const pendingPaymentsWithReceipts = useMemo(() => {
-    return allCollegePayments.filter(p => p.status === 'pending' || Boolean(p.receipt_url));
+    return allCollegePayments.filter(p => p.status === 'pending');
   }, [allCollegePayments]);
 
   // Reactive colleges from festService keyed to refreshKey
@@ -633,16 +634,46 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                         <span>View Actual Receipt</span>
                       </a>
                     )}
-                    {matchedCol && (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => handleOpenWaiveModal(matchedCol)}
-                        className="h-7 text-xs font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                        title="Open fine management modal to verify and allocate credit"
-                      >
-                        Manage & Settle
-                      </Button>
+                    {pay.payment_reason === 'replacement' ? (
+                      <div className="flex items-center gap-1.5">
+                        {onNavigateTab && (
+                          <Button
+                            size="xs"
+                            variant="saffron"
+                            onClick={() => onNavigateTab('replacements')}
+                            className="h-7 text-xs font-semibold cursor-pointer"
+                            title="Open Replacements tab to review substitution"
+                          >
+                            Review Substitution
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="success"
+                          onClick={async () => {
+                            if (confirm(`Mark replacement payment #${pay.razorpay_payment_id || pay.id} as verified?`)) {
+                              await festService.verifyCollegePayment(pay.id, 'Verified by Admin', Number(pay.college_affl_no));
+                              triggerRefresh();
+                            }
+                          }}
+                          className="h-7 text-xs font-semibold cursor-pointer"
+                          title="Verify this replacement payment"
+                        >
+                          Verify Payment
+                        </Button>
+                      </div>
+                    ) : (
+                      matchedCol && (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => handleOpenWaiveModal(matchedCol)}
+                          className="h-7 text-xs font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                          title="Open fine management modal to verify and allocate credit"
+                        >
+                          Manage & Settle
+                        </Button>
+                      )
                     )}
                   </div>
                 </div>

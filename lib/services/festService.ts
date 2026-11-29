@@ -2806,6 +2806,36 @@ class FestService {
     return false;
   }
 
+  public async verifyCollegePayment(
+    paymentId: string,
+    notes?: string,
+    collegeAfflNo?: number
+  ): Promise<boolean> {
+    try {
+      const res = await fetch('/api/payments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify_payment',
+          paymentId,
+          notes: notes || 'Verified by Admin',
+        }),
+      });
+      if (res.ok) {
+        if (collegeAfflNo) {
+          await this.fetchCollegePayments(collegeAfflNo);
+        } else {
+          await this.fetchCollegePayments();
+        }
+        await this.syncWithSupabase(undefined, true);
+        return true;
+      }
+    } catch (err) {
+      console.warn('verifyCollegePayment error:', err);
+    }
+    return false;
+  }
+
   public getStudent(idOrChest: string): Student | undefined {
     return findStudentByIdentifier(this.getStudents(), idOrChest);
   }
@@ -4804,11 +4834,12 @@ class FestService {
         return { success: false, error: err.message };
       }
 
-      // Re-fetch chest numbers, registrations & replacements to sync live state
+      // Re-fetch chest numbers, registrations, replacements & payments to sync live state
       await Promise.all([
         this.syncWithSupabase(undefined, true),
         this.fetchRegistrationsForCollege(),
-        this.fetchChestNos()
+        this.fetchChestNos(),
+        this.fetchCollegePayments()
       ]);
       this.broadcastGlobalSync('replacements', { repId, status });
       return { success: true };
@@ -4819,6 +4850,9 @@ class FestService {
     const idx = list.findIndex(r => r.id === repId);
     if (idx >= 0) {
       list[idx].status = status;
+      if (status === 'Approved') {
+        list[idx].payment_status = 'verified';
+      }
       this.setStorage('replacements', list);
       this.broadcastGlobalSync('replacements', { repId, status });
       return { success: true };

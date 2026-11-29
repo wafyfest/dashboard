@@ -50,6 +50,120 @@ export async function POST(req: NextRequest) {
         break;
       }
       if (reviewErr) return NextResponse.json({ error: reviewErr.message }, { status: 500 });
+
+      // If replacement was approved, ensure payment_status is marked 'verified'
+      // and any matching college_payments record is verified and settled.
+      if (body?.status === 'Approved') {
+        try {
+          const { data: rep } = await dbClient
+            .from('replacements')
+            .select('*, registration:registrations(college_affl_no, item_id)')
+            .eq('id', repId)
+            .maybeSingle();
+
+          if (rep) {
+            const collegeAffl = Number((rep.registration as any)?.college_affl_no || rep.college_affl_no);
+            let paymentRecordId = rep.payment_id;
+
+            // 1. If payment_id is known, mark verified
+            if (paymentRecordId) {
+              await dbClient
+                .from('college_payments')
+                .update({
+                  status: 'verified',
+                  settled_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString(),
+                  notes: 'Replacement approved & fee verified by admin'
+                })
+                .eq('id', paymentRecordId);
+            } else if (rep.razorpay_payment_id) {
+              // 2. Or match via razorpay_payment_id
+              const { data: pay } = await dbClient
+                .from('college_payments')
+                .select('id')
+                .eq('razorpay_payment_id', rep.razorpay_payment_id)
+                .maybeSingle();
+
+              if (pay) {
+                paymentRecordId = pay.id;
+                await dbClient
+                  .from('college_payments')
+                  .update({
+                    status: 'verified',
+                    settled_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                    notes: 'Replacement approved & fee verified by admin'
+                  })
+                  .eq('id', pay.id);
+              }
+            }
+
+            // 3. Or match unlinked pending replacement payment for this college
+            if (!paymentRecordId && collegeAffl) {
+              const { data: pendingRepPay } = await dbClient
+                .from('college_payments')
+                .select('id')
+                .eq('college_affl_no', collegeAffl)
+                .eq('payment_reason', 'replacement')
+                .eq('status', 'pending')
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+              if (pendingRepPay) {
+                paymentRecordId = pendingRepPay.id;
+                await dbClient
+                  .from('college_payments')
+                  .update({
+                    status: 'verified',
+                    settled_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                    notes: 'Replacement approved & fee verified by admin'
+                  })
+                  .eq('id', pendingRepPay.id);
+              }
+            }
+
+            // 4. If no payment record existed, create one so financial audit ledger balances
+            if (!paymentRecordId && collegeAffl) {
+              const { data: newPay } = await dbClient
+                .from('college_payments')
+                .insert({
+                  college_affl_no: collegeAffl,
+                  amount: Math.min(100, Number(rep.fee_amount || 100)),
+                  payment_reason: 'replacement',
+                  payment_method: rep.razorpay_payment_id ? 'razorpay' : 'manual',
+                  razorpay_payment_id: rep.razorpay_payment_id || null,
+                  receipt_url: rep.receipt_url || null,
+                  status: 'verified',
+                  item_id: (rep.registration as any)?.item_id || null,
+                  settled_at: new Date().toISOString(),
+                  notes: `Replacement approved & fee verified by admin (request #${repId})`
+                })
+                .select('id')
+                .maybeSingle();
+
+              if (newPay?.id) {
+                paymentRecordId = newPay.id;
+              }
+            }
+
+            // Ensure public.replacements is updated
+            await dbClient
+              .from('replacements')
+              .update({
+                payment_status: 'verified',
+                payment_id: paymentRecordId || rep.payment_id,
+                fee_amount: Math.min(100, Number(rep.fee_amount || 100)),
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', repId);
+          }
+        } catch (postErr) {
+          console.warn('Notice: Error verifying replacement payment post-tx:', postErr);
+        }
+      }
+
       return NextResponse.json({ success: true });
     }
 
@@ -388,7 +502,9 @@ export async function POST(req: NextRequest) {
       if (paymentRecord) {
         await auth.db.from('college_payments').update({
           payment_reason: 'replacement',
-          notes: 'Replacement fee verified (₹200)',
+          status: 'verified',
+          settled_at: new Date().toISOString(),
+          notes: 'Replacement fee verified (₹100)',
         }).eq('id', paymentRecord.id);
       }
 
@@ -429,17 +545,26 @@ export async function POST(req: NextRequest) {
 
       if (pay) {
         paymentRecord = pay;
+        await auth.db.from('college_payments').update({
+          status: 'verified',
+          settled_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          payment_reason: 'replacement',
+          receipt_url: receiptUrl || pay.receipt_url || null,
+          notes: `Replacement fee payment verified for replacement request #${repId}`,
+        }).eq('id', pay.id);
       } else {
         const { data: newPay, error: newPayErr } = await auth.db
           .from('college_payments')
           .insert({
             college_affl_no: collegeAffl,
-            amount: Number(rep.fee_amount || 200),
+            amount: Math.min(100, Number(rep.fee_amount || 100)),
             payment_reason: 'replacement',
             payment_method: 'razorpay',
             razorpay_payment_id: rzpPaymentId,
             receipt_url: receiptUrl,
             status: 'verified',
+            settled_at: new Date().toISOString(),
             item_id: (rep.registration as any)?.item_id || null,
             notes: `Replacement fee payment verified for replacement request #${repId}`,
           })
@@ -459,7 +584,7 @@ export async function POST(req: NextRequest) {
           payment_id: paymentRecord?.id || null,
           razorpay_payment_id: rzpPaymentId,
           receipt_url: receiptUrl || rep.receipt_url || null,
-          fee_amount: Number(paymentRecord?.amount || rep.fee_amount || 200),
+          fee_amount: Math.min(100, Number(paymentRecord?.amount || rep.fee_amount || 100)),
           updated_at: new Date().toISOString(),
         })
         .eq('id', repId)
