@@ -220,55 +220,6 @@ BEGIN
   END IF;
 END;
 $function$;
-      payment_status = 'verified',
-      admin_remarks = p_remarks,
-      reviewed_by = auth.uid(),
-      updated_at = now()
-    WHERE id = p_replacement_id;
-
-    -- Also verify any linked payment in college_payments
-    IF v_rep.payment_id IS NOT NULL THEN
-      UPDATE public.college_payments
-      SET status = 'verified', settled_at = now(), updated_at = now()
-      WHERE id = v_rep.payment_id;
-    END IF;
-
-    IF v_rep.razorpay_payment_id IS NOT NULL THEN
-      UPDATE public.college_payments
-      SET status = 'verified', settled_at = now(), updated_at = now()
-      WHERE razorpay_payment_id = v_rep.razorpay_payment_id;
-    END IF;
-
-    -- Automatically verify any pending replacement payment submitted by this college
-    UPDATE public.college_payments
-    SET status = 'verified', settled_at = now(), updated_at = now()
-    WHERE college_affl_no = v_reg.college_affl_no
-      AND payment_reason = 'replacement'
-      AND status = 'pending';
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'status', 'Approved',
-      'payment_status', 'verified',
-      'old_chest_no', v_old_chest_no,
-      'new_chest_no', v_new_chest_no
-    );
-  ELSE
-    UPDATE public.replacements
-    SET
-      status = 'Rejected',
-      admin_remarks = p_remarks,
-      reviewed_by = auth.uid(),
-      updated_at = now()
-    WHERE id = p_replacement_id;
-
-    RETURN jsonb_build_object(
-      'success', true,
-      'status', 'Rejected'
-    );
-  END IF;
-END;
-$function$;
 
 REVOKE EXECUTE ON FUNCTION public.review_replacement_tx(UUID, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.review_replacement_tx(UUID, TEXT, TEXT) TO authenticated, service_role;
