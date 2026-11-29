@@ -7,7 +7,7 @@ import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
-import { CheckCircle2, FileText, ExternalLink, Eye } from 'lucide-react';
+import { CheckCircle2, FileText, ExternalLink, Eye, RotateCcw } from 'lucide-react';
 import { CollegePayment } from '@/lib/types/fest';
 
 interface ReplacementsTabProps {
@@ -16,6 +16,29 @@ interface ReplacementsTabProps {
 
 export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
   const { refreshKey, triggerRefresh } = useFest();
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    festService.fetchReplacements().then(() => {
+      if (isMounted) triggerRefresh();
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await festService.fetchReplacements();
+      triggerRefresh();
+      if (onRefresh) onRefresh();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   const replacements = React.useMemo(() => festService.getReplacements(), [refreshKey]);
   const colleges = React.useMemo(() => festService.getColleges(), [refreshKey]);
   const items = React.useMemo(() => festService.getItems(), [refreshKey]);
@@ -35,7 +58,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
   return (
     <div className="space-y-6">
       <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-2xl overflow-hidden">
-        <CardHeader className="pb-3 border-b border-[var(--border-subtle)]/60">
+        <CardHeader className="pb-3 border-b border-[var(--border-subtle)]/60 flex flex-row items-center justify-between gap-4">
           <div>
             <CardTitle className="font-heading font-bold text-base text-[var(--text-primary)]">
               Participant Replacement Requests
@@ -44,6 +67,16 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
               Emergency student substitutions (medical reasons, schedule clashes) requiring administrative approval
             </CardDescription>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="h-8 gap-1.5 text-xs font-heading font-medium border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <Table className="min-w-[700px]">
@@ -126,7 +159,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                         {rep.status === 'Approved' || rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
                           <div className="flex flex-col items-center">
                             <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
-                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 100} Verified`}
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${Math.min(100, Number(rep.fee_amount || 100))} Verified`}
                             </Badge>
                             {rep.razorpay_payment_id && (
                               <span className="text-[9px] text-[var(--text-muted)] font-mono mt-0.5 max-w-[110px] truncate" title={rep.razorpay_payment_id}>

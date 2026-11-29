@@ -956,35 +956,7 @@ class FestService {
       // 9. Replacements (runs after students & registrations to properly enrich relations)
       const syncReplacements = async () => {
         try {
-          const { data: replacementData, error: replacementErr } = await client.from('replacements').select('*');
-          if (!replacementErr && replacementData) {
-            const students = this.getStudents();
-            const registrations = this.getRegistrations();
-            const enrichedReplacements: Replacement[] = replacementData.map((r: any) => {
-              const orig = findStudentByIdentifier(students, r.original_student_id);
-              const rep = findStudentByIdentifier(students, r.replacement_student_id);
-              const reg = registrations.find(reg => reg.id === r.registration_id);
-              return {
-                ...r,
-                id: r.id,
-                registration_id: r.registration_id,
-                original_student_id: r.original_student_id,
-                replacement_student_id: r.replacement_student_id,
-                reason: r.reason,
-                status: r.status as AppealStatus,
-                created_at: r.created_at,
-                fee_amount: r.fee_amount ? Number(r.fee_amount) : undefined,
-                payment_id: r.payment_id || undefined,
-                razorpay_payment_id: r.razorpay_payment_id || undefined,
-                payment_status: r.payment_status || undefined,
-                admin_remarks: r.admin_remarks || undefined,
-                registration: reg,
-                original_student: orig,
-                replacement_student: rep
-              };
-            });
-            this.setStorage('replacements', enrichedReplacements);
-          }
+          await this.fetchReplacements(collegeAfflNo ? Number(collegeAfflNo) : undefined);
         } catch (err) {
           console.warn('Supabase sync notice (replacements):', err);
         }
@@ -4801,6 +4773,60 @@ class FestService {
       : list;
   }
 
+  public async fetchReplacements(afflNo?: number): Promise<Replacement[]> {
+    try {
+      let url = '/api/replacements';
+      if (afflNo) url += `?afflNo=${afflNo}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        const rawReplacements: any[] = json.replacements || [];
+        const students = this.getStudents();
+        const registrations = this.getRegistrations();
+        const enrichedReplacements: Replacement[] = rawReplacements.map((r: any) => {
+          const orig = findStudentByIdentifier(students, r.original_student_id);
+          const rep = findStudentByIdentifier(students, r.replacement_student_id);
+          const reg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
+          return {
+            ...r,
+            id: r.id,
+            registration_id: r.registration_id,
+            original_student_id: r.original_student_id,
+            replacement_student_id: r.replacement_student_id,
+            reason: r.reason,
+            status: r.status as AppealStatus,
+            created_at: r.created_at,
+            fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100,
+            payment_id: r.payment_id || undefined,
+            razorpay_payment_id: r.razorpay_payment_id || undefined,
+            payment_status: r.payment_status || (r.status === 'Approved' ? 'verified' : 'unpaid'),
+            admin_remarks: r.admin_remarks || undefined,
+            registration: reg,
+            original_student: orig,
+            replacement_student: rep
+          };
+        });
+
+        const stored = this.getStorage<Replacement[]>('replacements', []);
+        const merged = [...stored];
+        enrichedReplacements.forEach(newR => {
+          const idx = merged.findIndex(m => m.id === newR.id);
+          if (idx >= 0) {
+            merged[idx] = newR;
+          } else {
+            merged.push(newR);
+          }
+        });
+        this.setStorage('replacements', merged);
+        this.broadcastGlobalSync('replacements', { count: enrichedReplacements.length });
+        return this.getReplacements(afflNo);
+      }
+    } catch (err) {
+      console.warn('Notice: fetchReplacements error:', err);
+    }
+    return this.getReplacements(afflNo);
+  }
+
   public async submitReplacement(
     registrationId: string,
     origStudentId: string,
@@ -4904,7 +4930,8 @@ class FestService {
         this.syncWithSupabase(undefined, true),
         this.fetchRegistrationsForCollege(),
         this.fetchChestNos(),
-        this.fetchCollegePayments()
+        this.fetchCollegePayments(),
+        this.fetchReplacements()
       ]);
       this.broadcastGlobalSync('replacements', { repId, status });
       return { success: true };

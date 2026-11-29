@@ -93,6 +93,12 @@ export function CollegeView() {
   const schedules = festService.getSchedules();
   const appeals = festService.getAppeals(currentCollegeId);
   const replacements = festService.getReplacements(currentCollegeId);
+
+  React.useEffect(() => {
+    if (currentCollegeId) {
+      festService.fetchReplacements(Number(currentCollegeId));
+    }
+  }, [currentCollegeId]);
   const quotaLimits = festService.getMaxParticipation();
 
   // Dynamic filtering for Replacement Modal
