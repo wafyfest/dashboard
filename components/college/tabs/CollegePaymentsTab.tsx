@@ -30,7 +30,8 @@ import {
   Lock,
   Upload,
   FileCheck,
-  Loader2
+  Loader2,
+  Eye
 } from 'lucide-react';
 import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
 
@@ -796,7 +797,19 @@ export function CollegePaymentsTab({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {pay.receipt_url && (
+                            <a
+                              href={pay.receipt_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="h-6.5 px-2.5 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs cursor-pointer transition-colors"
+                              title="View the original receipt file you uploaded"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View Proof</span>
+                            </a>
+                          )}
                           <Button
                             type="button"
                             size="xs"

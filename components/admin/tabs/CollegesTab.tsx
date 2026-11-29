@@ -86,6 +86,18 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
     }
   }, [collegeForWaiveModal, refreshKey]);
 
+  const [allCollegePayments, setAllCollegePayments] = useState<CollegePayment[]>([]);
+
+  React.useEffect(() => {
+    festService.fetchCollegePayments()
+      .then(res => setAllCollegePayments(res))
+      .catch(err => console.warn('Could not fetch all college payments:', err));
+  }, [refreshKey]);
+
+  const pendingPaymentsWithReceipts = useMemo(() => {
+    return allCollegePayments.filter(p => p.status === 'pending' || Boolean(p.receipt_url));
+  }, [allCollegePayments]);
+
   // Reactive colleges from festService keyed to refreshKey
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
 
@@ -560,6 +572,85 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
             </div>
           </Card>
         </div>
+      )}
+
+      {/* Submitted Payment Proofs from Colleges */}
+      {pendingPaymentsWithReceipts.length > 0 && (
+        <Card className="p-4 bg-gradient-to-r from-blue-500/10 via-blue-500/5 to-transparent border border-blue-500/30 rounded-2xl space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <Receipt className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider font-heading">
+                  Payment Proofs Submitted by Colleges ({pendingPaymentsWithReceipts.length})
+                </h4>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Coordinators submitted payment receipts awaiting committee verification & ledger credit.
+                </p>
+              </div>
+            </div>
+            <Badge className="bg-blue-500/20 text-blue-700 dark:text-blue-300 font-mono font-bold text-xs">
+              {pendingPaymentsWithReceipts.filter(p => p.status === 'pending').length} Pending Review
+            </Badge>
+          </div>
+
+          <div className="divide-y divide-blue-500/15 max-h-60 overflow-y-auto">
+            {pendingPaymentsWithReceipts.map(pay => {
+              const matchedCol = colleges.find(c => Number(c.affl_no) === Number(pay.college_affl_no));
+              return (
+                <div key={pay.id} className="py-2.5 flex items-center justify-between flex-wrap gap-2 text-xs">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      #{pay.college_affl_no} {matchedCol?.name || 'College'}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] uppercase font-mono">
+                      {(pay.payment_reason || 'payment').replace(/_/g, ' ')}
+                    </Badge>
+                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                      ₹{Number(pay.amount).toLocaleString('en-IN')}
+                    </span>
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] truncate max-w-[140px]" title={pay.razorpay_payment_id || ''}>
+                      {pay.razorpay_payment_id || 'Direct'}
+                    </span>
+                    {pay.created_at && (
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        {formatIstDisplay(pay.created_at)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {pay.receipt_url && (
+                      <a
+                        href={pay.receipt_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-7 px-3 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                        title="Open the actual bank receipt or screenshot uploaded by the college"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View Uploaded Proof</span>
+                      </a>
+                    )}
+                    {matchedCol && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => handleOpenWaiveModal(matchedCol)}
+                        className="h-7 text-xs font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        title="Open fine management modal to verify and allocate credit"
+                      >
+                        Manage & Settle
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
       )}
 
       {/* 2. TOOLBAR: SEARCH, FILTERS & ACTION CONTROLS */}
@@ -1510,6 +1601,19 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
 
                           {/* Action Controls: Download Receipt & Allocation */}
                           <div className="flex items-center gap-2 shrink-0">
+                            {payment.receipt_url && (
+                              <a
+                                href={payment.receipt_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-7 px-2.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs cursor-pointer transition-colors"
+                                title="View the original receipt file uploaded by the college"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View Proof</span>
+                              </a>
+                            )}
+
                             {/* Download / Print Official Receipt Buttons */}
                             <div className="flex items-center gap-1">
                               <Button

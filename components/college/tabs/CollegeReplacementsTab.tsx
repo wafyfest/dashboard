@@ -14,7 +14,8 @@ import {
   FileText,
   Lock,
   CreditCard,
-  ExternalLink
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -259,10 +260,10 @@ export function CollegeReplacementsTab({
                               href={rep.receipt_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[9px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors mt-0.5"
                               title="Open original uploaded bank receipt"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Original Proof
+                              <Eye className="w-2.5 h-2.5" /> View Proof
                             </a>
                           )}
                           {rep.razorpay_payment_id && (

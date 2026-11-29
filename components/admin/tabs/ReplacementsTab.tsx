@@ -7,7 +7,7 @@ import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
-import { CheckCircle2, FileText, ExternalLink } from 'lucide-react';
+import { CheckCircle2, FileText, ExternalLink, Eye } from 'lucide-react';
 import { CollegePayment } from '@/lib/types/fest';
 import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
 
@@ -139,10 +139,10 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                                 href={rep.receipt_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[9px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors mt-0.5"
                                 title="Open Original Uploaded Bank Receipt / Screenshot"
                               >
-                                <ExternalLink className="w-2.5 h-2.5" /> Original Proof
+                                <Eye className="w-2.5 h-2.5" /> View Proof
                               </a>
                             )}
                             {rep.razorpay_payment_id && (
@@ -177,10 +177,10 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                                 href={rep.receipt_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[9px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors mt-0.5"
                                 title="Open Original Uploaded Bank Receipt / Screenshot"
                               >
-                                <ExternalLink className="w-2.5 h-2.5" /> Original Proof
+                                <Eye className="w-2.5 h-2.5" /> View Proof
                               </a>
                             )}
                           </div>
