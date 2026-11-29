@@ -135,7 +135,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
           .then(r => (r.ok ? r.json() : { replacements: [] }))
           .catch(() => ({ replacements: [] })),
         supabase
-          ? supabase.from('colleges').select('affl_no, name, place, manual_fine_amount, fine_reason, fine_status').order('affl_no')
+          ? supabase.from('colleges').select('affl_no, name, address, manual_fine_amount, fine_reason, fine_status').order('affl_no')
           : Promise.resolve({ data: [] }),
         supabase
           ? supabase.from('events').select('item_id, item_code, name_eng').order('item_code')
