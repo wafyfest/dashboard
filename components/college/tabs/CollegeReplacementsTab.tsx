@@ -252,7 +252,7 @@ export function CollegeReplacementsTab({
                       {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
                         <div className="inline-flex flex-col items-center">
                           <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
-                            <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 100} Paid`}
+                            <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${Math.min(100, Number(rep.fee_amount || 100))} Paid`}
                           </Badge>
                           {rep.receipt_url && (
                             <a
@@ -289,7 +289,7 @@ export function CollegeReplacementsTab({
                       ) : (
                         <div className="inline-flex flex-col items-center gap-1">
                           <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
-                            Unpaid (₹{rep.fee_amount || 100})
+                            Unpaid (₹{Math.min(100, Number(rep.fee_amount || 100))})
                           </Badge>
                           {rep.receipt_url && (
                             <a
@@ -355,7 +355,7 @@ export function CollegeReplacementsTab({
               affl_no: Number(college.affl_no),
               address: college.address,
             }}
-            amount={Number(payingReplacement.fee_amount || 100)}
+            amount={Math.min(100, Number(payingReplacement.fee_amount || 100))}
             reasonCode="REPLACE"
             reasonLabel="Participant Replacement Fee"
             replacementId={payingReplacement.id}

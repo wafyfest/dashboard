@@ -62,7 +62,7 @@ export function FestSettingsTab() {
   useEffect(() => {
     setFestName(settings.fest_name || '');
     setRulebookUrl(settings.rulebook_url || '');
-    setReplacementFee(settings.replacement_fee !== undefined ? settings.replacement_fee : 200);
+    setReplacementFee(settings.replacement_fee !== undefined ? settings.replacement_fee : 100);
   }, [settings.fest_name, settings.rulebook_url, settings.replacement_fee, refreshKey]);
 
   const handleSaveIdentity = async (e: React.FormEvent) => {

@@ -1009,7 +1009,7 @@ class FestService {
       fine_deadline: defaultRegIso,
       volunteer_reg_locked: false,
       hall_ticket_download_enabled: false,
-      replacement_fee: 200,
+      replacement_fee: 100,
       replacement_locked: false,
       replacement_locked_onstage: false,
       replacement_locked_offstage: false,
@@ -1031,7 +1031,7 @@ class FestService {
       const num = Number(fee);
       if (!isNaN(num)) return num;
     }
-    return 200;
+    return 100;
   }
 
   public isReplacementLockedGlobal(): boolean {
@@ -2684,6 +2684,35 @@ class FestService {
       }
     } catch (err) {
       console.warn('allocatePaymentCredit error:', err);
+    }
+    return false;
+  }
+
+  public async rejectCollegePayment(
+    paymentId: string,
+    reason?: string,
+    collegeAfflNo?: number
+  ): Promise<boolean> {
+    try {
+      const res = await fetch('/api/payments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reject_payment',
+          paymentId,
+          reason: reason || 'Rejected by administration',
+        }),
+      });
+      if (res.ok) {
+        if (collegeAfflNo) {
+          await this.fetchCollegePayments(collegeAfflNo);
+        } else {
+          await this.fetchCollegePayments();
+        }
+        return true;
+      }
+    } catch (err) {
+      console.warn('rejectCollegePayment error:', err);
     }
     return false;
   }
@@ -4573,7 +4602,10 @@ class FestService {
 
   // --- Replacements ---
   public getReplacements(collegeAfflNoOrId?: number | string): Replacement[] {
-    const list = this.getStorage<Replacement[]>('replacements', []);
+    const list = this.getStorage<Replacement[]>('replacements', []).map(r => ({
+      ...r,
+      fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100
+    }));
     if (!collegeAfflNoOrId) return list;
     const col = this.getCollege(collegeAfflNoOrId);
     return col
