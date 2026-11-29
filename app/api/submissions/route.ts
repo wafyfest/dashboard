@@ -622,6 +622,170 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, data });
     }
 
+    if (action === 'edit_replacement') {
+      if (auth.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden: only executive admin can edit replacements.' }, { status: 403 });
+      }
+      const payload = body?.payload;
+      if (!payload || typeof payload !== 'object') {
+        return NextResponse.json({ error: 'Invalid edit payload.' }, { status: 400 });
+      }
+
+      const {
+        replacementId,
+        paymentId,
+        itemId,
+        eventCode,
+        collegeAfflNo,
+        originalStudentId,
+        replacementStudentId,
+        reason,
+        status,
+        paymentStatus,
+        feeAmount,
+      } = payload;
+
+      const cleanReason = String(reason || '').trim();
+      const numAffl = Number(collegeAfflNo);
+      const numItem = itemId ? Number(itemId) : undefined;
+
+      const isDirectPayment = String(replacementId || '').startsWith('pay-') || Boolean(paymentId && (!replacementId || String(replacementId).startsWith('pay-')));
+      const cleanPayId = isDirectPayment
+        ? (paymentId || String(replacementId).replace(/^pay-/, ''))
+        : paymentId;
+
+      if (isDirectPayment && cleanPayId) {
+        const payUpdates: any = {
+          notes: cleanReason || 'Replacement fee updated by admin',
+          status: paymentStatus === 'verified' ? 'verified' : (paymentStatus === 'waived' ? 'verified' : 'pending'),
+          updated_at: new Date().toISOString(),
+        };
+        if (numItem) {
+          payUpdates.item_id = numItem;
+          payUpdates.allocated_to_item_id = numItem;
+        }
+        if (eventCode) {
+          payUpdates.event_code = eventCode;
+        }
+
+        await auth.db.from('college_payments').update(payUpdates).eq('id', cleanPayId);
+
+        // If candidates are assigned, create/approve formal replacement
+        if (originalStudentId && replacementStudentId) {
+          const { data: regRow } = await auth.db
+            .from('registrations')
+            .select('id')
+            .eq('college_affl_no', numAffl)
+            .eq('item_id', numItem)
+            .maybeSingle();
+
+          const regId = regRow?.id || null;
+
+          const { data: newRep, error: insErr } = await auth.db
+            .from('replacements')
+            .insert({
+              registration_id: regId,
+              original_student_id: originalStudentId,
+              replacement_student_id: replacementStudentId,
+              reason: cleanReason || 'Participant substitution approved by Admin',
+              status: status || 'Approved',
+              fee_amount: feeAmount !== undefined ? Number(feeAmount) : 100,
+              payment_id: cleanPayId,
+              payment_status: paymentStatus || 'verified',
+            })
+            .select()
+            .single();
+
+          if (insErr) {
+            return NextResponse.json({ error: insErr.message }, { status: 500 });
+          }
+
+          if (status === 'Approved' && regId) {
+            await auth.db.rpc('review_replacement_tx', {
+              p_replacement_id: newRep.id,
+              p_status: 'Approved',
+              p_remarks: cleanReason || 'Approved via Admin Edit'
+            });
+          }
+
+          return NextResponse.json({ success: true, replacement: newRep });
+        }
+
+        return NextResponse.json({ success: true });
+      }
+
+      if (replacementId) {
+        const { data: currentRep } = await auth.db
+          .from('replacements')
+          .select('*, registration:registrations(college_affl_no, item_id)')
+          .eq('id', replacementId)
+          .maybeSingle();
+
+        if (!currentRep) {
+          return NextResponse.json({ error: 'Replacement request not found.' }, { status: 404 });
+        }
+
+        let targetRegId = currentRep.registration_id;
+        if (numItem && numItem !== Number(currentRep.registration?.item_id)) {
+          const affl = numAffl || Number(currentRep.registration?.college_affl_no);
+          const { data: newReg } = await auth.db
+            .from('registrations')
+            .select('id')
+            .eq('college_affl_no', affl)
+            .eq('item_id', numItem)
+            .maybeSingle();
+          if (newReg) {
+            targetRegId = newReg.id;
+          }
+        }
+
+        const repUpdates: any = {
+          reason: cleanReason || currentRep.reason,
+          fee_amount: feeAmount !== undefined ? Number(feeAmount) : (currentRep.fee_amount || 100),
+          payment_status: paymentStatus || currentRep.payment_status || 'verified',
+          updated_at: new Date().toISOString(),
+        };
+        if (targetRegId) repUpdates.registration_id = targetRegId;
+        if (originalStudentId) repUpdates.original_student_id = originalStudentId;
+        if (replacementStudentId) repUpdates.replacement_student_id = replacementStudentId;
+
+        if (status === 'Approved' && currentRep.status !== 'Approved') {
+          await auth.db.from('replacements').update(repUpdates).eq('id', replacementId);
+
+          const { error: rpcErr } = await auth.db.rpc('review_replacement_tx', {
+            p_replacement_id: replacementId,
+            p_status: 'Approved',
+            p_remarks: cleanReason || 'Approved via Admin Edit'
+          });
+          if (rpcErr) {
+            return NextResponse.json({ error: rpcErr.message }, { status: 500 });
+          }
+        } else if (status === 'Rejected') {
+          repUpdates.status = 'Rejected';
+          await auth.db.from('replacements').update(repUpdates).eq('id', replacementId);
+        } else {
+          if (status) repUpdates.status = status;
+          await auth.db.from('replacements').update(repUpdates).eq('id', replacementId);
+        }
+
+        const linkedPayId = currentRep.payment_id || cleanPayId;
+        if (linkedPayId) {
+          const payPatch: any = {
+            notes: cleanReason || 'Replacement updated by admin',
+            status: (paymentStatus === 'verified' || status === 'Approved') ? 'verified' : (paymentStatus === 'waived' ? 'verified' : 'pending'),
+            updated_at: new Date().toISOString(),
+          };
+          if (numItem) payPatch.item_id = numItem;
+          if (eventCode) payPatch.event_code = eventCode;
+          await auth.db.from('college_payments').update(payPatch).eq('id', linkedPayId);
+        }
+
+        return NextResponse.json({ success: true });
+      }
+
+      return NextResponse.json({ error: 'Missing replacement identifier.' }, { status: 400 });
+    }
+
     if (action === 'upsert_entry_link') {
       const collegeAfflNo = Number(body?.collegeAfflNo);
       const itemId = Number(body?.itemId);

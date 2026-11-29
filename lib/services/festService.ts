@@ -5054,6 +5054,42 @@ class FestService {
     return { success: true };
   }
 
+  public async editReplacement(payload: {
+    replacementId: string;
+    paymentId?: string;
+    itemId?: number;
+    eventCode?: string;
+    collegeAfflNo?: number;
+    originalStudentId?: string;
+    replacementStudentId?: string;
+    reason?: string;
+    status?: 'Pending' | 'Approved' | 'Rejected';
+    paymentStatus?: 'verified' | 'unpaid' | 'waived';
+    feeAmount?: number;
+  }): Promise<{ success: boolean; error?: string }> {
+    if (supabase) {
+      try {
+        const res = await this.postServerApi<{ success: boolean; error?: string }>('/api/submissions', {
+          action: 'edit_replacement',
+          payload
+        });
+        if (res.success) {
+          await Promise.all([
+            this.fetchReplacements(),
+            this.fetchCollegePayments(),
+            this.fetchRegistrationsForCollege(undefined),
+          ]);
+          this.broadcastGlobalSync('replacements', { repId: payload.replacementId });
+        }
+        return res;
+      } catch (err: any) {
+        console.error('editReplacement error:', err);
+        return { success: false, error: err.message || 'Failed to update replacement' };
+      }
+    }
+    return { success: true };
+  }
+
   public async waiveReplacementFee(replacementId: string): Promise<{ success: boolean; error?: string }> {
     if (supabase) {
       try {

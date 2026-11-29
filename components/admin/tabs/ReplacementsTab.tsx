@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
-import { CheckCircle2, FileText, ExternalLink, Eye, RotateCcw, UserPlus, Users, AlertCircle } from 'lucide-react';
+import { CheckCircle2, FileText, ExternalLink, Eye, RotateCcw, UserPlus, Users, AlertCircle, Edit2 } from 'lucide-react';
 import { CollegePayment, Replacement, Student, isCategoryMatching } from '@/lib/types/fest';
 
 interface ReplacementsTabProps {
@@ -24,6 +24,18 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
   const [selectedSubStudentId, setSelectedSubStudentId] = React.useState<string>('');
   const [assignRemarks, setAssignRemarks] = React.useState<string>('');
   const [isSubmittingAssign, setIsSubmittingAssign] = React.useState<boolean>(false);
+
+  // Edit replacement modal state
+  const [editModalRep, setEditModalRep] = React.useState<Replacement | null>(null);
+  const [editCollegeAfflNo, setEditCollegeAfflNo] = React.useState<number | undefined>(undefined);
+  const [editItemId, setEditItemId] = React.useState<number | undefined>(undefined);
+  const [editOriginalStudentId, setEditOriginalStudentId] = React.useState<string>('');
+  const [editReplacementStudentId, setEditReplacementStudentId] = React.useState<string>('');
+  const [editReason, setEditReason] = React.useState<string>('');
+  const [editFeeAmount, setEditFeeAmount] = React.useState<number>(100);
+  const [editPaymentStatus, setEditPaymentStatus] = React.useState<'verified' | 'unpaid' | 'waived'>('verified');
+  const [editStatus, setEditStatus] = React.useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
+  const [isSubmittingEdit, setIsSubmittingEdit] = React.useState<boolean>(false);
 
   React.useEffect(() => {
     let isMounted = true;
@@ -166,6 +178,100 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
       return true;
     });
   }, [assignModalRep, students, registrations, itemMap]);
+
+  const handleOpenEditModal = (rep: Replacement) => {
+    setEditModalRep(rep);
+    const afflNo = rep.registration?.college_affl_no ||
+      rep.original_student?.college_affl_no ||
+      rep.replacement_student?.college_affl_no ||
+      (rep as any).college_affl_no;
+    setEditCollegeAfflNo(afflNo ? Number(afflNo) : undefined);
+
+    const itm = rep.registration?.item ||
+      (rep.registration?.item_id ? itemMap.get(Number(rep.registration.item_id)) : null) ||
+      ((rep as any).item_id ? itemMap.get(Number((rep as any).item_id)) : null);
+    setEditItemId(itm ? Number(itm.item_id || itm.id) : undefined);
+
+    setEditOriginalStudentId(rep.original_student_id || rep.original_student?.id || '');
+    setEditReplacementStudentId(rep.replacement_student_id || rep.replacement_student?.id || '');
+    setEditReason(rep.reason || '');
+    setEditFeeAmount(rep.fee_amount !== undefined ? Number(rep.fee_amount) : 100);
+    const rawPayStatus = rep.payment_status || (rep.status === 'Approved' ? 'verified' : 'unpaid');
+    setEditPaymentStatus(rawPayStatus === 'paid' ? 'verified' : rawPayStatus);
+    setEditStatus((rep.status as any) || 'Pending');
+  };
+
+  const handleConfirmEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalRep) return;
+
+    setIsSubmittingEdit(true);
+    try {
+      const itm = editItemId ? itemMap.get(editItemId) : null;
+      const cleanPaymentId = editModalRep.payment_id?.startsWith('pay-')
+        ? editModalRep.payment_id.replace(/^pay-/, '')
+        : editModalRep.payment_id;
+
+      const res = await festService.editReplacement({
+        replacementId: editModalRep.id,
+        paymentId: cleanPaymentId || undefined,
+        itemId: editItemId,
+        eventCode: itm?.item_code || itm?.code || (editModalRep.registration?.item as any)?.item_code || undefined,
+        collegeAfflNo: editCollegeAfflNo,
+        originalStudentId: editOriginalStudentId || undefined,
+        replacementStudentId: editReplacementStudentId || undefined,
+        reason: editReason,
+        status: editStatus,
+        paymentStatus: editPaymentStatus,
+        feeAmount: editFeeAmount,
+      });
+
+      if (!res.success) {
+        alert(res.error || 'Failed to update replacement.');
+      } else {
+        alert('Replacement request updated successfully!');
+        setEditModalRep(null);
+        triggerRefresh();
+        if (onRefresh) onRefresh();
+      }
+    } catch (err: any) {
+      alert(`Error updating replacement: ${err.message || err}`);
+    } finally {
+      setIsSubmittingEdit(false);
+    }
+  };
+
+  // Students from this college for the edit modal
+  const editCollegeStudents = React.useMemo(() => {
+    if (!editCollegeAfflNo) return [];
+    return students.filter(s => Number(s.college_affl_no) === Number(editCollegeAfflNo));
+  }, [students, editCollegeAfflNo]);
+
+  // Original registered students for the selected event & college
+  const editEventRegisteredStudents = React.useMemo(() => {
+    if (!editCollegeAfflNo || !editItemId) return editCollegeStudents;
+    const regStudents = registrations
+      .filter(r => Number(r.college_affl_no) === Number(editCollegeAfflNo) && Number(r.item_id) === Number(editItemId))
+      .map(r => {
+        return students.find(s =>
+          (r.cic_no && Number(s.cic_no) === Number(r.cic_no)) ||
+          (r.chest_no && s.chest_no && String(s.chest_no).trim() === String(r.chest_no).trim()) ||
+          (s.id === (r as any).student_id)
+        );
+      })
+      .filter((s): s is Student => Boolean(s));
+
+    return regStudents.length > 0 ? regStudents : editCollegeStudents;
+  }, [registrations, students, editCollegeAfflNo, editItemId, editCollegeStudents]);
+
+  // Eligible substitute students (not original student, not blocked)
+  const editEligibleSubstitutes = React.useMemo(() => {
+    return editCollegeStudents.filter(s => {
+      if (s.is_blocked) return false;
+      if (editOriginalStudentId && s.id === editOriginalStudentId) return false;
+      return true;
+    });
+  }, [editCollegeStudents, editOriginalStudentId]);
 
   return (
     <div className="space-y-6">
@@ -361,9 +467,20 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                       <TableCell>
                         <AppealStatusBadge status={rep.status} />
                       </TableCell>
-                      <TableCell className="text-right">
-                        {rep.is_direct_fee_submission && !rep.replacement_student ? (
-                          <div className="flex items-center justify-end gap-1.5">
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => handleOpenEditModal(rep)}
+                            className="h-7 text-xs font-semibold gap-1 border-[var(--border-medium)] hover:bg-[var(--bg-subtle)]"
+                            title="Edit event, candidates, reason, or payment"
+                          >
+                            <Edit2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Edit</span>
+                          </Button>
+
+                          {rep.is_direct_fee_submission && !rep.replacement_student ? (
                             <Button
                               size="xs"
                               variant="saffron"
@@ -374,27 +491,27 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                               <UserPlus className="w-3.5 h-3.5" />
                               <span>Assign Substitute</span>
                             </Button>
-                          </div>
-                        ) : rep.status === 'Pending' ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="xs"
-                              variant="success"
-                              onClick={() => handleReview(rep.id, 'Approved')}
-                            >
-                              Approve Substitution
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="destructive"
-                              onClick={() => handleReview(rep.id, 'Rejected')}
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-[var(--text-muted)] font-sans">Resolved</span>
-                        )}
+                          ) : rep.status === 'Pending' ? (
+                            <>
+                              <Button
+                                size="xs"
+                                variant="success"
+                                onClick={() => handleReview(rep.id, 'Approved')}
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="destructive"
+                                onClick={() => handleReview(rep.id, 'Rejected')}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          ) : (
+                            <span className="text-xs text-[var(--text-muted)] font-sans">Resolved</span>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -499,6 +616,183 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                 className="gap-1.5 font-heading font-bold"
               >
                 {isSubmittingAssign ? 'Assigning...' : 'Confirm & Approve Substitution'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal for Editing Replacement Request */}
+      {editModalRep && (
+        <Modal
+          isOpen={Boolean(editModalRep)}
+          onClose={() => setEditModalRep(null)}
+          title="Edit Replacement Request"
+          description={`Update details, event, candidates, fee or status for Affiliation #${editCollegeAfflNo || '—'}`}
+        >
+          <form onSubmit={handleConfirmEdit} className="space-y-4">
+            {/* College info banner */}
+            <div className="p-2.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between text-xs">
+              <div>
+                <span className="font-heading font-bold text-[var(--text-primary)]">
+                  {collegeMap.get(Number(editCollegeAfflNo))?.name || `College #${editCollegeAfflNo}`}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)] font-mono block">
+                  Affiliation #{editCollegeAfflNo}
+                </span>
+              </div>
+              {editModalRep.razorpay_payment_id && (
+                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                  Ref: {editModalRep.razorpay_payment_id}
+                </span>
+              )}
+            </div>
+
+            {/* Event selector */}
+            <div className="space-y-1">
+              <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                Registered Event <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <select
+                value={editItemId || ''}
+                onChange={e => {
+                  const newItmId = Number(e.target.value);
+                  setEditItemId(newItmId || undefined);
+                  setEditOriginalStudentId('');
+                }}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--f-saffron)]"
+                required
+              >
+                <option value="">-- Select Event --</option>
+                {items.map(itm => (
+                  <option key={itm.id} value={Number(itm.item_id || itm.id)}>
+                    {itm.item_code || itm.code}: {itm.name_eng || itm.name} ({itm.phase || itm.category})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Students Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Original Student */}
+              <div className="space-y-1">
+                <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Student to Replace (Original)
+                </label>
+                <select
+                  value={editOriginalStudentId}
+                  onChange={e => setEditOriginalStudentId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--f-saffron)]"
+                >
+                  <option value="">-- Choose Registered Student --</option>
+                  {editEventRegisteredStudents.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name || s.name} (CIC: {s.cic_no || s.chest_no || 'N/A'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Substitute Student */}
+              <div className="space-y-1">
+                <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Replacement Student (Substitute)
+                </label>
+                <select
+                  value={editReplacementStudentId}
+                  onChange={e => setEditReplacementStudentId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--f-saffron)]"
+                >
+                  <option value="">-- Choose Substitute Student --</option>
+                  {editEligibleSubstitutes.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name || s.name} ({s.category || s.phase}) - CIC: {s.cic_no || s.chest_no || 'N/A'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Reason input */}
+            <div className="space-y-1">
+              <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                Reason for Substitution / Admin Remarks
+              </label>
+              <textarea
+                value={editReason}
+                onChange={e => setEditReason(e.target.value)}
+                rows={2}
+                placeholder="e.g. Medical emergency, severe clash, or fee receipt reallocation..."
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--f-saffron)]"
+              />
+            </div>
+
+            {/* Fee & Payment Status */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Fee Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={editFeeAmount}
+                  onChange={e => setEditFeeAmount(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Fee Status
+                </label>
+                <select
+                  value={editPaymentStatus}
+                  onChange={e => setEditPaymentStatus(e.target.value as any)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none"
+                >
+                  <option value="verified">Verified / Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="waived">Waived / Exempt</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Request Status
+                </label>
+                <select
+                  value={editStatus}
+                  onChange={e => setEditStatus(e.target.value as any)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none"
+                >
+                  <option value="Pending">Pending</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Modal actions */}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditModalRep(null)}
+                disabled={isSubmittingEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="saffron"
+                size="sm"
+                disabled={isSubmittingEdit}
+                className="gap-1.5 font-heading font-bold"
+              >
+                {isSubmittingEdit ? 'Saving...' : 'Save Changes'}
               </Button>
             </div>
           </form>
