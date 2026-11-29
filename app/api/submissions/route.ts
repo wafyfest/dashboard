@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
 
       const configuredFee = typeof festSettings?.replacement_fee === 'number'
         ? Number(festSettings.replacement_fee)
-        : 200;
+        : 100;
 
       // Verify fee payment if configuredFee > 0 and user is college
       let paymentRecord: any = null;

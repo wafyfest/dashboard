@@ -127,7 +127,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                         {rep.payment_status === 'verified' || rep.payment_id || rep.razorpay_payment_id ? (
                           <div className="flex flex-col items-center">
                             <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
-                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 200} Verified`}
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline" /> {rep.fee_amount !== undefined && rep.fee_amount === 0 ? 'Free (₹0)' : `₹${rep.fee_amount || 100} Verified`}
                             </Badge>
                             {rep.razorpay_payment_id && (
                               <span className="text-[9px] text-[var(--text-muted)] font-mono mt-0.5 max-w-[110px] truncate" title={rep.razorpay_payment_id}>
@@ -151,7 +151,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                                   const payObj: CollegePayment = {
                                     id: rep.payment_id || `rep-${rep.id}`,
                                     college_affl_no: Number(afflNo || 0),
-                                    amount: Number(rep.fee_amount || 200),
+                                    amount: Number(rep.fee_amount || 100),
                                     payment_reason: 'replacement',
                                     payment_method: 'razorpay',
                                     razorpay_payment_id: rep.razorpay_payment_id,
@@ -187,7 +187,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                         ) : (
                           <div className="flex flex-col items-center gap-1">
                             <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
-                              Unpaid (₹{rep.fee_amount || 200})
+                              Unpaid (₹{rep.fee_amount || 100})
                             </Badge>
                             {rep.receipt_url && (
                               <a
@@ -204,7 +204,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  if (confirm(`Waive the ₹${rep.fee_amount || 200} replacement fee for this request?`)) {
+                                  if (confirm(`Waive the ₹${rep.fee_amount || 100} replacement fee for this request?`)) {
                                     await festService.waiveReplacementFee(rep.id);
                                     if (onRefresh) onRefresh();
                                     else triggerRefresh();
