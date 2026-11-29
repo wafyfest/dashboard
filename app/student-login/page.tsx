@@ -347,33 +347,33 @@ export default function StudentLoginPage() {
             </span>
           </div>
 
-          {/* Primary Action Button (Variation C - Logo Themed) */}
+          {/* Primary Action Button (Variation C - Logo Themed - Impeccable Craft) */}
           <button
             type="submit"
             id="student-submit-btn"
             disabled={loading}
-            className="w-full relative overflow-hidden bg-[#0a0f1d] hover:bg-[#12182b] border border-[#4536D3]/60 hover:border-[#4536D3] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-bold flex items-center justify-center gap-2.5 shadow-[0_4px_20px_rgba(69,54,211,0.25)] hover:shadow-[0_4px_25px_rgba(69,54,211,0.4)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4536D3] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed group"
+            className="w-full relative overflow-hidden bg-gradient-to-b from-[#131b34] to-[#090e1c] hover:from-[#172242] hover:to-[#0d1326] border border-[#4536D3]/50 hover:border-[#5547D4] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-semibold tracking-[-0.01em] flex items-center justify-center gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(69,54,211,0.22),0_1px_2px_rgba(0,0,0,0.4)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_6px_24px_rgba(69,54,211,0.35),0_0_12px_rgba(255,87,85,0.2)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] active:shadow-[inset_0_1px_0_rgba(0,0,0,0.3),0_2px_8px_rgba(69,54,211,0.2)] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5547D4] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none group"
           >
             {loading ? (
               <>
                 <Image
                   src="/images/fest-emblem.png"
                   alt="14th Fest Emblem"
-                  width={20}
-                  height={20}
-                  className="w-5 h-5 object-contain animate-pulse drop-shadow-[0_0_8px_rgba(255,120,74,0.7)]"
+                  width={22}
+                  height={22}
+                  className="w-5 h-5 object-contain animate-pulse drop-shadow-[0_0_10px_rgba(255,120,74,0.8)]"
                 />
-                <span className="font-heading tracking-wide">Checking Student Credentials...</span>
+                <span className="font-heading font-semibold tracking-[-0.01em] text-white/95">Checking Student Credentials...</span>
                 {/* Logo Fluid Wave Hairline (Royal -> Coral -> Gold) */}
-                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-white/10 overflow-hidden">
-                  <div className="h-full w-2/5 bg-gradient-to-r from-[#4536D3] via-[#FF5755] to-[#FFA03C] animate-indeterminate shadow-[0_0_8px_#FF5755]" />
+                <div className="absolute bottom-0 inset-x-2 h-[2.5px] bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-full w-2/5 bg-gradient-to-r from-[#4536D3] via-[#FF5755] to-[#FFA03C] animate-indeterminate rounded-full shadow-[0_0_10px_rgba(255,87,85,0.9)]" />
                 </div>
               </>
             ) : (
               <>
-                <ShieldCheck className="w-4 h-4 text-[#FF5755] transition-transform group-hover:scale-110" />
-                <span className="font-heading tracking-wide">Authenticate &amp; View Dashboard</span>
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-white/80" />
+                <ShieldCheck className="w-4 h-4 text-[#FF784A] transition-all duration-200 group-hover:scale-110 drop-shadow-[0_0_6px_rgba(255,120,74,0.4)]" />
+                <span className="font-heading font-semibold tracking-[-0.01em] text-white/95">Authenticate &amp; View Dashboard</span>
+                <ArrowRight className="w-4 h-4 text-white/70 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-white" />
               </>
             )}
           </button>

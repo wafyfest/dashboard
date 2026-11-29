@@ -201,16 +201,6 @@ export default function LoginPage() {
           ഇസ്‌ലാം: ലളിതം, സുന്ദരം
         </div>
 
-        {/* Fest Name with Outfit Typography */}
-        <div className="flex items-center justify-center gap-2 mb-1">
-          <span className="font-heading font-extrabold text-lg sm:text-xl text-[var(--text-primary)] tracking-tight">WAFY</span>
-          <span className="inline-block w-2 h-2 rounded-full bg-[var(--f-saffron)] shadow-[0_0_8px_var(--f-saffron)] animate-pulse" aria-hidden="true" />
-          <span className="font-heading font-extrabold text-lg sm:text-xl text-[var(--f-saffron-text)]">FEST</span>
-          <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-[var(--f-saffron-text)] border border-amber-500/30 font-semibold tracking-wider ml-1">
-            14th Ed.
-          </span>
-        </div>
-
         <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[var(--text-primary)] tracking-[-0.02em] leading-tight flex items-center justify-center gap-2">
           <span suppressHydrationWarning>{festSettings.fest_name}</span>
         </h1>
@@ -348,35 +338,35 @@ export default function LoginPage() {
             type="submit"
             id="login-submit"
             disabled={loading || !!rateLimitRetryAt}
-            className="w-full mt-2 relative overflow-hidden bg-[#0a0f1d] hover:bg-[#12182b] border border-[#4536D3]/60 hover:border-[#4536D3] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-bold flex items-center justify-center gap-2.5 shadow-[0_4px_20px_rgba(69,54,211,0.25)] hover:shadow-[0_4px_25px_rgba(69,54,211,0.4)] active:scale-[0.98] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4536D3] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-page)] disabled:opacity-50 disabled:cursor-not-allowed group"
+            className="w-full mt-2 relative overflow-hidden bg-gradient-to-b from-[#131b34] to-[#090e1c] hover:from-[#172242] hover:to-[#0d1326] border border-[#4536D3]/50 hover:border-[#5547D4] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-semibold tracking-[-0.01em] flex items-center justify-center gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(69,54,211,0.22),0_1px_2px_rgba(0,0,0,0.4)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_6px_24px_rgba(69,54,211,0.35),0_0_12px_rgba(255,87,85,0.2)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] active:shadow-[inset_0_1px_0_rgba(0,0,0,0.3),0_2px_8px_rgba(69,54,211,0.2)] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5547D4] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none group"
           >
             {loading ? (
               <>
                 <Image
                   src="/images/fest-emblem.png"
                   alt="14th Fest Emblem"
-                  width={20}
-                  height={20}
-                  className="w-5 h-5 object-contain animate-pulse drop-shadow-[0_0_8px_rgba(255,120,74,0.7)]"
+                  width={22}
+                  height={22}
+                  className="w-5 h-5 object-contain animate-pulse drop-shadow-[0_0_10px_rgba(255,120,74,0.8)]"
                 />
-                <span className="font-heading tracking-wide">Verifying Credentials...</span>
+                <span className="font-heading font-semibold tracking-[-0.01em] text-white/95">Verifying Credentials...</span>
                 {/* Logo Fluid Wave Hairline (Royal -> Coral -> Gold) */}
-                <div className="absolute bottom-0 left-0 w-full h-[3px] bg-white/10 overflow-hidden">
-                  <div className="h-full w-2/5 bg-gradient-to-r from-[#4536D3] via-[#FF5755] to-[#FFA03C] animate-indeterminate shadow-[0_0_8px_#FF5755]" />
+                <div className="absolute bottom-0 inset-x-2 h-[2.5px] bg-white/10 rounded-full overflow-hidden">
+                  <div className="h-full w-2/5 bg-gradient-to-r from-[#4536D3] via-[#FF5755] to-[#FFA03C] animate-indeterminate rounded-full shadow-[0_0_10px_rgba(255,87,85,0.9)]" />
                 </div>
               </>
             ) : rateLimitRetryAt ? (
               <>
                 <Lock className="w-4 h-4 text-amber-400" />
-                <span className="font-heading tracking-wide font-mono text-amber-400">
+                <span className="font-heading font-semibold tracking-wide font-mono text-amber-400">
                   Locked · {rateLimitSecsLeft}s
                 </span>
               </>
             ) : (
               <>
-                <ShieldCheck className="w-4 h-4 text-[#FF5755] transition-transform group-hover:scale-110" />
-                <span className="font-heading tracking-wide">Sign In to Dashboard</span>
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 text-white/80" />
+                <ShieldCheck className="w-4 h-4 text-[#FF784A] transition-transform duration-200 group-hover:scale-110 drop-shadow-[0_0_6px_rgba(255,120,74,0.4)]" />
+                <span className="font-heading font-semibold tracking-[-0.01em] text-white">Sign In to Dashboard</span>
+                <ArrowRight className="w-4 h-4 text-white/70 transition-all duration-200 group-hover:translate-x-1 group-hover:text-white" />
               </>
             )}
           </button>
