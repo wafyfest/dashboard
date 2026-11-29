@@ -33,7 +33,6 @@ import {
   Loader2,
   Eye
 } from 'lucide-react';
-import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
 
 interface CollegePaymentsTabProps {
   college?: College;
@@ -494,7 +493,7 @@ export function CollegePaymentsTab({
                     className="h-8 px-3 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    <span>View Submitted Proof</span>
+                    <span>View Submitted Receipt</span>
                   </a>
                 )}
                 <Button
@@ -579,7 +578,7 @@ export function CollegePaymentsTab({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
                         >
-                          <Eye className="w-3 h-3" /> View Proof
+                          <Eye className="w-3 h-3" /> View Receipt
                         </a>
                       )}
                     </div>
@@ -752,7 +751,7 @@ export function CollegePaymentsTab({
                                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition-colors"
                                         title="View uploaded payment receipt"
                                       >
-                                        <Eye className="w-3 h-3" /> View Proof
+                                        <Eye className="w-3 h-3" /> View Receipt
                                       </a>
                                     )}
                                   </div>
@@ -930,7 +929,7 @@ export function CollegePaymentsTab({
                               className="inline-flex items-center gap-1 text-[10px] font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline mt-0.5"
                               title="Open Original Uploaded Bank Receipt / Screenshot"
                             >
-                              <ExternalLink className="w-2.5 h-2.5" /> Original Proof
+                              <ExternalLink className="w-2.5 h-2.5" /> Original Receipt
                             </a>
                           )}
                           {pay.tracking_token && (
@@ -982,54 +981,20 @@ export function CollegePaymentsTab({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {pay.receipt_url && (
-                            <a
-                              href={pay.receipt_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="h-6.5 px-2.5 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs cursor-pointer transition-colors"
-                              title="View the original receipt file you uploaded"
-                            >
-                              <Eye className="w-3 h-3" />
-                              <span>View Proof</span>
-                            </a>
-                          )}
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            onClick={() => {
-                              const itm = itemMap.get(Number(pay.allocated_to_item_id || pay.item_id));
-                              downloadPaymentReceipt({
-                                payment: pay,
-                                college,
-                                item: itm,
-                              });
-                            }}
-                            className="h-6.5 px-2 text-[11px] font-semibold border-[var(--border-medium)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                            title="Download official festival voucher"
+                        {pay.receipt_url ? (
+                          <a
+                            href={pay.receipt_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors"
+                            title="Open the actual receipt file uploaded for this payment"
                           >
-                            <Download className="w-3 h-3 mr-1" /> Voucher
-                          </Button>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => {
-                              const itm = itemMap.get(Number(pay.allocated_to_item_id || pay.item_id));
-                              openPaymentReceiptInNewTab({
-                                payment: pay,
-                                college,
-                                item: itm,
-                              });
-                            }}
-                            className="h-6.5 w-6.5 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                            title="Print / View Receipt"
-                          >
-                            <Printer className="w-3 h-3" />
-                          </Button>
-                        </div>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Receipt</span>
+                          </a>
+                        ) : (
+                          <span className="text-xs text-[var(--text-muted)] italic font-mono">No receipt</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

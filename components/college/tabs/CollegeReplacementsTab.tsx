@@ -22,7 +22,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Replacement, Student, Registration, Item, College, CollegePayment } from '@/lib/types/fest';
-import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
 import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 
 interface CollegeReplacementsTabProps {
@@ -263,36 +262,13 @@ export function CollegeReplacementsTab({
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer transition-colors mt-0.5"
                               title="Open original uploaded bank receipt"
                             >
-                              <Eye className="w-2.5 h-2.5" /> View Proof
+                              <Eye className="w-2.5 h-2.5" /> View Receipt
                             </a>
                           )}
                           {rep.razorpay_payment_id && (
                             <span className="text-[9px] text-[var(--text-muted)] font-mono mt-0.5 max-w-[100px] truncate" title={rep.razorpay_payment_id}>
                               {rep.razorpay_payment_id}
                             </span>
-                          )}
-                          {rep.razorpay_payment_id && (
-                            <button
-                              onClick={() => {
-                                const payObj: CollegePayment = {
-                                  id: rep.payment_id || `rep-${rep.id}`,
-                                  college_affl_no: Number(college?.affl_no || rep.registration?.college_affl_no || 0),
-                                  amount: Number(rep.fee_amount || 100),
-                                  payment_reason: 'replacement',
-                                  payment_method: 'razorpay',
-                                  razorpay_payment_id: rep.razorpay_payment_id,
-                                  receipt_url: rep.receipt_url,
-                                  status: 'verified',
-                                  settled_at: rep.created_at || new Date().toISOString(),
-                                  created_at: rep.created_at || new Date().toISOString()
-                                };
-                                downloadPaymentReceipt({ payment: payObj, college: college || null });
-                              }}
-                              className="text-[9px] font-sans font-medium text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 mt-0.5"
-                              title="Download official festival voucher"
-                            >
-                              <FileText className="w-2.5 h-2.5" /> Official Voucher
-                            </button>
                           )}
                         </div>
                       ) : rep.payment_status === 'waived' ? (
@@ -306,7 +282,7 @@ export function CollegeReplacementsTab({
                               className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
                               title="Open original uploaded bank receipt"
                             >
-                              <Eye className="w-2.5 h-2.5" /> View Proof
+                              <Eye className="w-2.5 h-2.5" /> View Receipt
                             </a>
                           )}
                         </div>
@@ -323,7 +299,7 @@ export function CollegeReplacementsTab({
                               className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
                               title="Open original uploaded bank receipt"
                             >
-                              <Eye className="w-2.5 h-2.5" /> View Proof
+                              <Eye className="w-2.5 h-2.5" /> View Receipt
                             </a>
                           )}
                           {rep.status === 'Pending' && (

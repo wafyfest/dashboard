@@ -46,7 +46,6 @@ import {
   Download,
   Printer,
 } from 'lucide-react';
-import { downloadPaymentReceipt, openPaymentReceiptInNewTab } from '@/lib/utils/paymentReceiptPdf';
 
 interface CollegesTabProps {
   onOpenMatrix?: () => void;
@@ -574,7 +573,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
         </div>
       )}
 
-      {/* Submitted Payment Proofs from Colleges */}
+      {/* Submitted Payment Receipts from Colleges */}
       {pendingPaymentsWithReceipts.length > 0 && (
         <Card className="p-4 bg-gradient-to-r from-blue-500/10 via-blue-500/5 to-transparent border border-blue-500/30 rounded-2xl space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
@@ -584,7 +583,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
               </div>
               <div>
                 <h4 className="text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider font-heading">
-                  Payment Proofs Submitted by Colleges ({pendingPaymentsWithReceipts.length})
+                  Payment Receipts Submitted by Colleges ({pendingPaymentsWithReceipts.length})
                 </h4>
                 <p className="text-[11px] text-[var(--text-secondary)]">
                   Coordinators submitted payment receipts awaiting committee verification & ledger credit.
@@ -631,7 +630,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                         title="Open the actual bank receipt or screenshot uploaded by the college"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>View Uploaded Proof</span>
+                        <span>View Actual Receipt</span>
                       </a>
                     )}
                     {matchedCol && (
@@ -1588,7 +1587,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                                   className="inline-flex items-center gap-1 font-sans font-bold text-blue-600 dark:text-blue-400 hover:underline"
                                   title="Open Original Uploaded Bank Receipt / Screenshot"
                                 >
-                                  <ExternalLink className="w-3 h-3" /> Original Proof
+                                  <ExternalLink className="w-3 h-3" /> Original Receipt
                                 </a>
                               )}
                               {isAllocated && (
@@ -1599,56 +1598,20 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                             </div>
                           </div>
 
-                          {/* Action Controls: Download Receipt & Allocation */}
+                          {/* Action Controls: View Receipt & Allocation */}
                           <div className="flex items-center gap-2 shrink-0">
                             {payment.receipt_url && (
                               <a
                                 href={payment.receipt_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="h-7 px-2.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 shadow-xs cursor-pointer transition-colors"
-                                title="View the original receipt file uploaded by the college"
+                                className="h-7 px-3 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                                title="View the actual receipt file uploaded by the college"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                <span>View Proof</span>
+                                <span>View Receipt</span>
                               </a>
                             )}
-
-                            {/* Download / Print Official Receipt Buttons */}
-                            <div className="flex items-center gap-1">
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                onClick={() => {
-                                  const itm = itemMap.get(Number(payment.allocated_to_item_id || payment.item_id));
-                                  downloadPaymentReceipt({
-                                    payment,
-                                    college: collegeForWaiveModal,
-                                    item: itm,
-                                  });
-                                }}
-                                className="h-7 text-xs font-semibold border-[var(--border-medium)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                                title="Download official PDF fee receipt"
-                              >
-                                <Download className="w-3.5 h-3.5 mr-1" /> Voucher
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => {
-                                  const itm = itemMap.get(Number(payment.allocated_to_item_id || payment.item_id));
-                                  openPaymentReceiptInNewTab({
-                                    payment,
-                                    college: collegeForWaiveModal,
-                                    item: itm,
-                                  });
-                                }}
-                                className="h-7 w-7 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                                title="View / Print Receipt in new tab"
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </Button>
-                            </div>
 
                             {/* 1-Click Allocation Controls for unallocated credits */}
                             {!isAllocated && pendingEvents.length > 0 && payment.status !== 'rejected' && (
