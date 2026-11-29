@@ -66,7 +66,15 @@ export async function POST(req: NextRequest) {
     }
 
     const razorpayPaymentId = body?.razorpayPaymentId ? String(body.razorpayPaymentId).trim() : null;
-    const paymentReason = (body?.paymentReason || 'late_fine').toLowerCase();
+    const rawReason = String(body?.paymentReason || 'late_fine').toLowerCase().trim();
+    const paymentReason =
+      rawReason === 'replace' || rawReason === 'replacement' ? 'replacement' :
+      rawReason === 'late' || rawReason === 'late_fine' ? 'late_fine' :
+      rawReason === 'super' || rawReason === 'super_fine' ? 'super_fine' :
+      rawReason === 'manual' || rawReason === 'admin' || rawReason === 'manual_fine' ? 'manual_fine' :
+      rawReason === 'appeal' ? 'appeal' :
+      rawReason === 'wsf_fund' ? 'wsf_fund' : 'general';
+
     const itemId = body?.itemId != null ? Number(body.itemId) : null;
     const eventCode = body?.eventCode ? String(body.eventCode).trim() : null;
     const notes = body?.notes ? String(body.notes).trim() : null;

@@ -133,11 +133,17 @@ export function CollegePaymentModal({
     setErrorMessage('');
     try {
       const cleanReceiptUrl = receiptDriveUrl.trim() || undefined;
+      const normalizedReason =
+        reasonCode === 'REPLACE' ? 'replacement' :
+        reasonCode === 'LATE' ? 'late_fine' :
+        reasonCode === 'SUPER' ? 'super_fine' :
+        reasonCode === 'APPEAL' ? 'appeal' : 'general';
+
       const res = await festService.submitCollegePayment({
         collegeAfflNo: college.affl_no,
         amount,
         razorpayPaymentId: cleanId,
-        paymentReason: reasonCode.toLowerCase(),
+        paymentReason: normalizedReason,
         itemId,
         eventCode: itemCode,
         trackingToken: token,
