@@ -591,9 +591,21 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }
                 </p>
               </div>
             </div>
-            <Badge className="bg-blue-500/20 text-blue-700 dark:text-blue-300 font-mono font-bold text-xs">
-              {pendingPaymentsWithReceipts.filter(p => p.status === 'pending').length} Pending Review
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Badge className="bg-blue-500/20 text-blue-700 dark:text-blue-300 font-mono font-bold text-xs">
+                {pendingPaymentsWithReceipts.filter(p => p.status === 'pending').length} Pending Review
+              </Badge>
+              {onNavigateTab && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onNavigateTab('payments')}
+                  className="h-6 text-[10px] font-heading font-semibold border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 cursor-pointer"
+                >
+                  Manage in Payments Hub &rarr;
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-blue-500/15 max-h-60 overflow-y-auto">

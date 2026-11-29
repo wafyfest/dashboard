@@ -50,6 +50,7 @@ import { SystemLogsTab } from '../admin/tabs/SystemLogsTab';
 import { PreFestEventsTab } from '../admin/tabs/PreFestEventsTab';
 import { AppealsTab } from '../admin/tabs/AppealsTab';
 import { ReplacementsTab } from '../admin/tabs/ReplacementsTab';
+import { PaymentsTab } from '../admin/tabs/PaymentsTab';
 import { ResultsTab } from '../admin/tabs/ResultsTab';
 import { TopicsTab } from '../admin/tabs/TopicsTab';
 import { FestSettingsTab } from '../admin/tabs/FestSettingsTab';
@@ -74,6 +75,7 @@ export type AdminTab =
   | 'announcements'
   | 'appeals'
   | 'replacements'
+  | 'payments'
   | 'results'
   | 'logs'
   | 'topics';
@@ -383,7 +385,20 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
       {activeTab === 'appeals' && <AppealsTab onRefresh={triggerRefresh} />}
 
       {/* 5.1. REPLACEMENTS & SUBSTITUTIONS TAB */}
-      {activeTab === 'replacements' && <ReplacementsTab onRefresh={triggerRefresh} />}
+      {activeTab === 'replacements' && (
+        <ReplacementsTab
+          onRefresh={triggerRefresh}
+          onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
+        />
+      )}
+
+      {/* 5.15. UNIFIED PAYMENTS & FINES HUB */}
+      {activeTab === 'payments' && (
+        <PaymentsTab
+          onRefresh={triggerRefresh}
+          onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
+        />
+      )}
 
       {/* 5.2. SUBJECT TOPICS & OUTING SCHEDULE TAB */}
       {activeTab === 'topics' && <TopicsTab onRefresh={triggerRefresh} />}

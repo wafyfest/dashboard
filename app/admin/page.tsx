@@ -19,7 +19,8 @@ import {
   UserX,
   Users,
   FileText,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Receipt
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { AdminView, AdminTab } from '@/components/roles/AdminView';
@@ -45,6 +46,7 @@ const VALID_ADMIN_TABS = new Set<string>([
   'announcements',
   'appeals',
   'replacements',
+  'payments',
   'results',
   'logs',
   'topics'
@@ -76,8 +78,9 @@ const navItems: NavItem[] = [
   { id: 'announcements', label: 'Broadcast Alerts', icon: BellRing, group: 'Live Stage' },
 
   // Governance & Records
-  { id: 'appeals', label: 'Appeals', icon: AlertTriangle, group: 'Records' },
+  { id: 'payments', label: 'Payments & Fines', icon: Receipt, group: 'Records' },
   { id: 'replacements', label: 'Replacements', icon: UserPlus, group: 'Records' },
+  { id: 'appeals', label: 'Appeals', icon: AlertTriangle, group: 'Records' },
   { id: 'logs', label: 'System Audit Logs', icon: ScrollText, group: 'Records' }
 ];
 

@@ -174,7 +174,7 @@ export function EventDeadlinesTab() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [refreshKey]);
 
   // Load latest data from API & sync server
   const loadData = async () => {
@@ -286,7 +286,7 @@ export function EventDeadlinesTab() {
 
       const verifiedPayment = collegePayments.find(p =>
         p.college_affl_no === Number(l.college_affl_no) &&
-        (p.allocated_to_item_id === Number(l.item_id) || p.item_id === Number(l.item_id)) &&
+        (p.allocated_to_item_id === Number(l.item_id) || p.item_id === Number(l.item_id) || (l.payment_id && p.id === l.payment_id)) &&
         p.status === 'verified'
       );
       const isPaid = Boolean(l.is_paid) || Boolean(verifiedPayment);

@@ -82,6 +82,8 @@ export interface LateRegistrationEntry {
   fineStatus: boolean;
   isWaived: boolean;
   waivedAt?: string | null;
+  isPaid?: boolean;
+  paidAt?: string | null;
 }
 
 interface CollegeRegistrationsTabProps {
@@ -257,7 +259,7 @@ export function CollegeRegistrationsTab({
   // Search & Filters for Late Registrations View
   const [lateScope, setLateScope] = useState<'current' | 'all'>('current');
   const [lateSearchQuery, setLateSearchQuery] = useState('');
-  const [lateFineFilter, setLateFineFilter] = useState<'all' | 'fine' | 'waived'>('all');
+  const [lateFineFilter, setLateFineFilter] = useState<'all' | 'fine' | 'paid' | 'waived'>('all');
   const [lateTierFilter, setLateTierFilter] = useState<'all' | 'fine' | 'super_fine'>('all');
   const [lateCategoryFilter, setLateCategoryFilter] = useState('All');
 
@@ -382,6 +384,8 @@ export function CollegeRegistrationsTab({
       fineStatus: Boolean(college.fine_status),
       isWaived: Boolean(tableRow?.is_waived),
       waivedAt: tableRow?.waived_at,
+      isPaid: Boolean(tableRow?.is_paid),
+      paidAt: tableRow?.paid_at,
     };
   };
 
@@ -1552,7 +1556,8 @@ export function CollegeRegistrationsTab({
 
           const matchesFine =
             lateFineFilter === 'all' ||
-            (lateFineFilter === 'fine' && !entry.isWaived) ||
+            (lateFineFilter === 'fine' && !entry.isWaived && !entry.isPaid) ||
+            (lateFineFilter === 'paid' && entry.isPaid) ||
             (lateFineFilter === 'waived' && entry.isWaived);
 
           const matchesTier =
@@ -1566,8 +1571,9 @@ export function CollegeRegistrationsTab({
         const fineTierCount = sourceEntries.filter(e => e.fineTier === 'fine').length;
         const superFineTierCount = sourceEntries.filter(e => e.fineTier === 'super_fine').length;
         const totalFineAmountRs = filteredLateEntries.reduce((sum, e) => sum + e.fineAmount, 0);
-        const activeFineAmountRs = filteredLateEntries.filter(e => !e.isWaived).reduce((sum, e) => sum + e.fineAmount, 0);
-        const fineFlaggedEntriesCount = sourceEntries.filter(e => !e.isWaived).length;
+        const activeFineAmountRs = filteredLateEntries.filter(e => !e.isWaived && !e.isPaid).reduce((sum, e) => sum + e.fineAmount, 0);
+        const fineFlaggedEntriesCount = sourceEntries.filter(e => !e.isWaived && !e.isPaid).length;
+        const finePaidEntriesCount = sourceEntries.filter(e => e.isPaid).length;
         const fineWaivedEntriesCount = sourceEntries.filter(e => e.isWaived).length;
 
         // CSV Export Handler
@@ -1615,7 +1621,7 @@ export function CollegeRegistrationsTab({
               entry.fineAmount,
               `"${entry.reason.replace(/"/g, '""')}"`,
               `"${entry.delayText.replace(/"/g, '""')}"`,
-              entry.isWaived ? 'Fine Waived' : 'Active Pending'
+              entry.isWaived ? 'Fine Waived' : entry.isPaid ? 'Fine Paid' : 'Active Pending'
             ].join(',');
           });
 
@@ -1822,7 +1828,7 @@ export function CollegeRegistrationsTab({
                   </div>
 
                   <div className="flex items-center gap-1 bg-[var(--bg-subtle)] p-0.5 rounded-xl border border-[var(--border-subtle)] text-xs">
-                    {(['all', 'fine', 'waived'] as const).map(fStatus => (
+                    {(['all', 'fine', 'paid', 'waived'] as const).map(fStatus => (
                       <button
                         key={fStatus}
                         type="button"
@@ -1835,8 +1841,10 @@ export function CollegeRegistrationsTab({
                         {fStatus === 'all'
                           ? `All (${sourceEntries.length})`
                           : fStatus === 'fine'
-                            ? `Fine Flagged (${fineFlaggedEntriesCount})`
-                            : `Waived (${fineWaivedEntriesCount})`}
+                            ? `Pending (${fineFlaggedEntriesCount})`
+                            : fStatus === 'paid'
+                              ? `Paid (${finePaidEntriesCount})`
+                              : `Waived (${fineWaivedEntriesCount})`}
                       </button>
                     ))}
                   </div>
@@ -2028,6 +2036,10 @@ export function CollegeRegistrationsTab({
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                                       <del className="opacity-60 mr-1">₹{entry.fineAmount.toLocaleString('en-IN')}</del> Waived
                                     </span>
+                                  ) : entry.isPaid ? (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                      Paid • ₹{entry.fineAmount.toLocaleString('en-IN')}
+                                    </span>
                                   ) : entry.fineTier === 'super_fine' ? (
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
                                       Super Fine • ₹{entry.fineAmount.toLocaleString('en-IN')}
@@ -2044,6 +2056,10 @@ export function CollegeRegistrationsTab({
                                   {entry.isWaived ? (
                                     <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                       Waived / Free
+                                    </span>
+                                  ) : entry.isPaid ? (
+                                    <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                      Paid / Settled
                                     </span>
                                   ) : (
                                     <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">

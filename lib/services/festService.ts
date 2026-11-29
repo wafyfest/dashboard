@@ -2826,15 +2826,21 @@ class FestService {
         body: JSON.stringify({
           action: 'reject_payment',
           paymentId,
+          collegeAfflNo,
           reason: reason || 'Rejected by administration',
         }),
       });
       if (res.ok) {
         if (collegeAfflNo) {
           await this.fetchCollegePayments(collegeAfflNo);
+          await this.fetchLateRegistrationsForCollege(collegeAfflNo);
         } else {
           await this.fetchCollegePayments();
+          await this.fetchLateRegistrationsForCollege();
         }
+        await this.syncWithSupabase(undefined, true);
+        this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
     } catch (err) {
@@ -2846,7 +2852,8 @@ class FestService {
   public async verifyCollegePayment(
     paymentId: string,
     notes?: string,
-    collegeAfflNo?: number
+    collegeAfflNo?: number,
+    itemId?: number
   ): Promise<boolean> {
     try {
       const res = await fetch('/api/payments', {
@@ -2856,15 +2863,21 @@ class FestService {
           action: 'verify_payment',
           paymentId,
           notes: notes || 'Verified by Admin',
+          collegeAfflNo,
+          itemId,
         }),
       });
       if (res.ok) {
         if (collegeAfflNo) {
           await this.fetchCollegePayments(collegeAfflNo);
+          await this.fetchLateRegistrationsForCollege(collegeAfflNo);
         } else {
           await this.fetchCollegePayments();
+          await this.fetchLateRegistrationsForCollege();
         }
         await this.syncWithSupabase(undefined, true);
+        this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
     } catch (err) {

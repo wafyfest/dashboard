@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
 
     let query = auth.db
       .from('college_payments')
-      .select('*, event:events!college_payments_item_id_fkey(item_id, item_code, name_eng)')
+      .select('*, college:colleges(affl_no, name, place), event:events!college_payments_item_id_fkey(item_id, item_code, name_eng)')
       .order('created_at', { ascending: false })
       .limit(500);
 
@@ -235,10 +235,134 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: 'paymentId is required.' }, { status: 400 });
       }
 
+      // Fetch existing payment record first to get college and details
+      const { data: existingPay, error: fetchErr } = await auth.db
+        .from('college_payments')
+        .select('*')
+        .eq('id', paymentId)
+        .maybeSingle();
+
+      if (fetchErr || !existingPay) {
+        return NextResponse.json({ error: fetchErr?.message || 'Payment not found.' }, { status: 404 });
+      }
+
+      const afflNo = Number(body?.collegeAfflNo || existingPay.college_affl_no);
+      let targetItemId = body?.itemId != null && Number(body.itemId) > 0 ? Number(body.itemId) : (existingPay.allocated_to_item_id || existingPay.item_id || null);
+
+      // Settle late fine registrations if applicable
+      const isLateFineReason = ['late_fine', 'super_fine', 'fine', 'appeal'].includes(existingPay.payment_reason);
+
+      if (isLateFineReason && afflNo) {
+        // If targetItemId is not yet determined, find the earliest unpaid late registration for this college
+        if (!targetItemId) {
+          const { data: pendingLate } = await auth.db
+            .from('late_registrations')
+            .select('id, item_id')
+            .eq('college_affl_no', afflNo)
+            .eq('is_waived', false)
+            .eq('is_paid', false)
+            .order('created_at', { ascending: true })
+            .limit(1);
+
+          if (pendingLate && pendingLate.length > 0) {
+            targetItemId = Number(pendingLate[0].item_id);
+          }
+        }
+
+        // Mark the late registration(s) as paid
+        if (targetItemId) {
+          await auth.db
+            .from('late_registrations')
+            .update({
+              is_paid: true,
+              paid_at: new Date().toISOString(),
+              payment_id: paymentId,
+            })
+            .eq('college_affl_no', afflNo)
+            .eq('item_id', targetItemId);
+        } else {
+          // If still no specific item, mark the earliest unpaid registration for this college
+          const { data: earliestLate } = await auth.db
+            .from('late_registrations')
+            .select('id')
+            .eq('college_affl_no', afflNo)
+            .eq('is_waived', false)
+            .eq('is_paid', false)
+            .order('created_at', { ascending: true })
+            .limit(1);
+
+          if (earliestLate && earliestLate.length > 0) {
+            await auth.db
+              .from('late_registrations')
+              .update({
+                is_paid: true,
+                paid_at: new Date().toISOString(),
+                payment_id: paymentId,
+              })
+              .eq('id', earliestLate[0].id);
+          }
+        }
+
+        // Re-evaluate college fine status (unsettled = neither waived nor paid)
+        const { data: remainingLate } = await auth.db
+          .from('late_registrations')
+          .select('id')
+          .eq('college_affl_no', afflNo)
+          .eq('is_waived', false)
+          .eq('is_paid', false)
+          .limit(1);
+
+        const { data: col } = await auth.db
+          .from('colleges')
+          .select('manual_fine_amount')
+          .eq('affl_no', afflNo)
+          .maybeSingle();
+
+        const shouldBeFineStatus = Boolean(
+          (remainingLate && remainingLate.length > 0) ||
+          (col && (col.manual_fine_amount || 0) > 0)
+        );
+
+        await auth.db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+      }
+
+      // Handle manual fine deduction if reason is manual_fine
+      if (existingPay.payment_reason === 'manual_fine' && afflNo) {
+        const { data: col } = await auth.db
+          .from('colleges')
+          .select('manual_fine_amount')
+          .eq('affl_no', afflNo)
+          .maybeSingle();
+
+        const currentManual = Number(col?.manual_fine_amount) || 0;
+        const newManual = Math.max(0, currentManual - (Number(existingPay.amount) || 0));
+
+        const { data: remainingLate } = await auth.db
+          .from('late_registrations')
+          .select('id')
+          .eq('college_affl_no', afflNo)
+          .eq('is_waived', false)
+          .eq('is_paid', false)
+          .limit(1);
+
+        const shouldBeFine = Boolean(newManual > 0 || (remainingLate && remainingLate.length > 0));
+
+        await auth.db
+          .from('colleges')
+          .update({
+            manual_fine_amount: newManual,
+            fine_status: shouldBeFine,
+          })
+          .eq('affl_no', afflNo);
+      }
+
+      // Update the college payment record to verified
       const { data, error } = await auth.db
         .from('college_payments')
         .update({
           status: 'verified',
+          allocated_to_item_id: targetItemId || existingPay.allocated_to_item_id,
+          item_id: targetItemId || existingPay.item_id,
           settled_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           notes: body?.notes || 'Payment verified by administrator',
@@ -282,11 +406,54 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: 'paymentId is required.' }, { status: 400 });
       }
 
+      // Fetch payment before rejecting to check linked college and items
+      const { data: existingPay } = await auth.db
+        .from('college_payments')
+        .select('*')
+        .eq('id', paymentId)
+        .maybeSingle();
+
+      // If any late registrations were linked to this payment, unlink them and mark unpaid
+      await auth.db
+        .from('late_registrations')
+        .update({
+          is_paid: false,
+          paid_at: null,
+          payment_id: null,
+        })
+        .eq('payment_id', paymentId);
+
+      // Re-evaluate fine status for this college
+      if (existingPay?.college_affl_no) {
+        const affl = existingPay.college_affl_no;
+        const { data: remainingLate } = await auth.db
+          .from('late_registrations')
+          .select('id')
+          .eq('college_affl_no', affl)
+          .eq('is_waived', false)
+          .eq('is_paid', false)
+          .limit(1);
+
+        const { data: col } = await auth.db
+          .from('colleges')
+          .select('manual_fine_amount')
+          .eq('affl_no', affl)
+          .maybeSingle();
+
+        const shouldBeFine = Boolean(
+          (remainingLate && remainingLate.length > 0) ||
+          (col && (col.manual_fine_amount || 0) > 0)
+        );
+
+        await auth.db.from('colleges').update({ fine_status: shouldBeFine }).eq('affl_no', affl);
+      }
+
       const { data, error } = await auth.db
         .from('college_payments')
         .update({
           status: 'rejected',
           notes: reason,
+          updated_at: new Date().toISOString(),
         })
         .eq('id', paymentId)
         .select()

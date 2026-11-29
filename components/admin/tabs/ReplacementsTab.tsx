@@ -13,9 +13,10 @@ import { CollegePayment, Replacement, Student, isCategoryMatching } from '@/lib/
 
 interface ReplacementsTabProps {
   onRefresh?: () => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
+export function ReplacementsTab({ onRefresh, onNavigateTab }: ReplacementsTabProps) {
   const { refreshKey, triggerRefresh } = useFest();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
@@ -285,16 +286,28 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
               Emergency student substitutions (medical reasons, schedule clashes) requiring administrative approval
             </CardDescription>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            disabled={isRefreshing}
-            className="h-8 gap-1.5 text-xs font-heading font-medium border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
-          >
-            <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            {onNavigateTab && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onNavigateTab('payments')}
+                className="h-8 gap-1.5 text-xs font-heading font-medium border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 shrink-0 cursor-pointer"
+              >
+                <span>Payments &amp; Fines Hub</span>
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleManualRefresh}
+              disabled={isRefreshing}
+              className="h-8 gap-1.5 text-xs font-heading font-medium border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <Table className="min-w-[700px]">
