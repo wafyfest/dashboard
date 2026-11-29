@@ -4,7 +4,7 @@
 -- ====================================================================
 
 ALTER TABLE public.fest_settings
-ADD COLUMN IF NOT EXISTS replacement_fee NUMERIC NOT NULL DEFAULT 200,
+ADD COLUMN IF NOT EXISTS replacement_fee NUMERIC NOT NULL DEFAULT 100,
 ADD COLUMN IF NOT EXISTS replacement_locked BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN IF NOT EXISTS replacement_locked_onstage BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN IF NOT EXISTS replacement_locked_offstage BOOLEAN NOT NULL DEFAULT false,

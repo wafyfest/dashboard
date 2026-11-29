@@ -3,7 +3,7 @@
 
 -- 1. Add replacement fee and payment tracking columns to public.replacements
 ALTER TABLE public.replacements 
-  ADD COLUMN IF NOT EXISTS fee_amount NUMERIC NOT NULL DEFAULT 200,
+  ADD COLUMN IF NOT EXISTS fee_amount NUMERIC NOT NULL DEFAULT 100,
   ADD COLUMN IF NOT EXISTS payment_id UUID REFERENCES public.college_payments(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT NULL,
   ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid';
