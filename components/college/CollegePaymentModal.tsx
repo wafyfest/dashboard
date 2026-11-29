@@ -59,7 +59,7 @@ export function CollegePaymentModal({
   const [copiedToken, setCopiedToken] = useState(false);
   const [showManualRef, setShowManualRef] = useState(false);
   const [razorpayPaymentId, setRazorpayPaymentId] = useState('');
-  const [receiptDriveUrl, setReceiptDriveUrl] = useState('');
+  const [receiptUrl, setReceiptUrl] = useState('');
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -114,7 +114,7 @@ export function CollegePaymentModal({
     try {
       const res = await festService.uploadReceiptFile(file, Number(college.affl_no), razorpayPaymentId.trim());
       if (res.success && res.url) {
-        setReceiptDriveUrl(res.url);
+        setReceiptUrl(res.url);
         setUploadedFileName(file.name);
       } else {
         setErrorMessage(res.error || 'Failed to upload receipt file.');
@@ -129,15 +129,15 @@ export function CollegePaymentModal({
     const cleanId = razorpayPaymentId.trim();
     if (!cleanId) return;
 
-    if (!receiptDriveUrl.trim() && !uploadedFileName) {
-      setErrorMessage('A bank receipt (PDF or screenshot) is required. Please upload the receipt or paste a Drive link.');
+    if (!receiptUrl.trim() && !uploadedFileName) {
+      setErrorMessage('A bank receipt (PDF or screenshot) is required. Please upload the receipt or paste a link.');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMessage('');
     try {
-      const cleanReceiptUrl = receiptDriveUrl.trim() || undefined;
+      const cleanReceiptUrl = receiptUrl.trim() || undefined;
       const normalizedReason =
         reasonCode === 'REPLACE' ? 'replacement' :
         reasonCode === 'LATE' ? 'late_fine' :
@@ -168,7 +168,7 @@ export function CollegePaymentModal({
           setSubmitSuccess(false);
           setShowManualRef(false);
           setRazorpayPaymentId('');
-          setReceiptDriveUrl('');
+          setReceiptUrl('');
         }, 2500);
       } else {
         setErrorMessage(res.error || 'Failed to record payment reference.');
@@ -337,7 +337,7 @@ export function CollegePaymentModal({
                   <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">Required</span>
                 </label>
                 <label className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-sans rounded-xl border border-dashed bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
-                  !receiptDriveUrl.trim() && !uploadedFileName
+                  !receiptUrl.trim() && !uploadedFileName
                     ? 'border-rose-400/60 dark:border-rose-500/40'
                     : 'border-emerald-500/50'
                 }`}>
@@ -367,17 +367,17 @@ export function CollegePaymentModal({
                   />
                 </label>
 
-                  <div className="mt-1.5">
+                <div className="mt-1.5">
                   <input
                     type="url"
-                    value={receiptDriveUrl}
+                    value={receiptUrl}
                     onChange={e => {
-                      setReceiptDriveUrl(e.target.value);
+                      setReceiptUrl(e.target.value);
                       if (e.target.value) setUploadedFileName('');
                     }}
-                    placeholder="Or paste Drive link: https://drive.google.com/..."
+                    placeholder="Or paste external receipt URL (e.g. image/document link)..."
                     className={`w-full px-2.5 py-1 text-[11px] font-sans bg-[var(--bg-subtle)] border rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] ${
-                      !receiptDriveUrl.trim() && !uploadedFileName
+                      !receiptUrl.trim() && !uploadedFileName
                         ? 'border-rose-400/50 dark:border-rose-500/40'
                         : 'border-[var(--border-subtle)]'
                     }`}
@@ -392,15 +392,15 @@ export function CollegePaymentModal({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={isSubmitting || !razorpayPaymentId.trim() || (!receiptDriveUrl.trim() && !uploadedFileName)}
+                  disabled={isSubmitting || !razorpayPaymentId.trim() || (!receiptUrl.trim() && !uploadedFileName)}
                   className={`shrink-0 font-bold text-white transition-all ${
-                    !receiptDriveUrl.trim() && !uploadedFileName
+                    !receiptUrl.trim() && !uploadedFileName
                       ? 'bg-gray-400 cursor-not-allowed opacity-60'
                       : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
                   }`}
-                  title={!receiptDriveUrl.trim() && !uploadedFileName ? 'Upload a bank receipt before confirming' : ''}
+                  title={!receiptUrl.trim() && !uploadedFileName ? 'Upload a bank receipt before confirming' : ''}
                 >
-                  {isSubmitting ? 'Recording...' : (!receiptDriveUrl.trim() && !uploadedFileName) ? '⚠ Upload Receipt First' : 'Confirm Payment'}
+                  {isSubmitting ? 'Recording...' : (!receiptUrl.trim() && !uploadedFileName) ? '⚠ Upload Receipt First' : 'Confirm Payment'}
                 </Button>
               </div>
             </div>

@@ -1575,7 +1575,7 @@ export default function CollegePortalPage() {
               <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Fee Receipt Document URL</label>
               <input
                 type="url"
-                placeholder="https://drive.google.com/..."
+                placeholder="https://example.com/receipt.pdf or file link"
                 value={appealForm.feeReceiptUrl}
                 onChange={e => setAppealForm({ ...appealForm, feeReceiptUrl: e.target.value })}
                 className="w-full px-3 py-2 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 font-mono"

@@ -1211,7 +1211,7 @@ export function CollegePaymentsTab({
                   </label>
                   <input
                     type="url"
-                    placeholder="Or paste Google Drive link: https://drive.google.com/file/d/..."
+                    placeholder="Or paste external receipt URL (e.g. image/document link)..."
                     value={manualReceiptUrl}
                     onChange={e => {
                       setManualReceiptUrl(e.target.value);
