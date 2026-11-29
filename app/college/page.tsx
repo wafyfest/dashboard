@@ -234,6 +234,17 @@ export default function CollegePortalPage() {
     }
   }, [isAuthenticated, isLoadingAuth, currentCollegeAfflNo, college?.affl_no]);
 
+  // Synchronize replacements and payments when Replacements tab is active
+  useEffect(() => {
+    const affl = Number(currentCollegeAfflNo || college?.affl_no);
+    if (!affl) return;
+    if (activeTab === 'replacements') {
+      festService.fetchReplacements(affl).then(() => {
+        triggerRefresh();
+      });
+    }
+  }, [activeTab, currentCollegeAfflNo, college?.affl_no]);
+
   const collegeEligibleItems = useMemo(
     () =>
       allItems.filter(item =>
@@ -690,7 +701,7 @@ export default function CollegePortalPage() {
       );
 
       const matched = payments.find(p => {
-        if (p.status !== 'verified') return false;
+        if (p.status === 'rejected') return false;
         if (Number(p.amount) < configuredReplacementFee) return false;
         if (usedPaymentIds.has(p.id) || (p.razorpay_payment_id && usedPaymentIds.has(p.razorpay_payment_id))) {
           return false;

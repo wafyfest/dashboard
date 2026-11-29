@@ -451,9 +451,9 @@ export async function POST(req: NextRequest) {
           }, { status: 403 });
         }
 
-        if (matchedPayment.status !== 'verified') {
+        if (matchedPayment.status === 'rejected') {
           return NextResponse.json({
-            error: `Payment is currently ${matchedPayment.status}. It must be verified before submitting replacement.`
+            error: 'This payment record was rejected by the Fest Committee. Please submit a valid fee payment.'
           }, { status: 400 });
         }
 
@@ -488,7 +488,7 @@ export async function POST(req: NextRequest) {
         fee_amount: configuredFee,
         payment_id: paymentRecord?.id || payload.payment_id || null,
         razorpay_payment_id: paymentRecord?.razorpay_payment_id || payload.razorpay_payment_id || null,
-        payment_status: configuredFee === 0 ? 'verified' : (paymentRecord ? 'verified' : (auth.role === 'admin' ? 'waived' : 'unpaid')),
+        payment_status: configuredFee === 0 ? 'verified' : (paymentRecord ? (paymentRecord.status === 'verified' ? 'verified' : 'unpaid') : (auth.role === 'admin' ? 'waived' : 'unpaid')),
       };
 
       const { data, error } = await auth.db
@@ -502,9 +502,11 @@ export async function POST(req: NextRequest) {
       if (paymentRecord) {
         await auth.db.from('college_payments').update({
           payment_reason: 'replacement',
-          status: 'verified',
-          settled_at: new Date().toISOString(),
-          notes: 'Replacement fee verified (₹100)',
+          item_id: targetItem?.item_id || paymentRecord.item_id,
+          event_code: targetItem?.item_code || paymentRecord.event_code,
+          notes: paymentRecord.status === 'verified'
+            ? 'Replacement fee verified (₹100)'
+            : 'Replacement fee payment attached (awaiting verification)',
         }).eq('id', paymentRecord.id);
       }
 

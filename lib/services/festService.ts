@@ -4826,11 +4826,12 @@ class FestService {
         payment_status: p.status === 'verified' ? 'verified' : 'unpaid',
         receipt_url: p.receipt_url || undefined,
         admin_remarks: p.notes || undefined,
-        registration: reg ? { ...reg, item: itm } : (itm ? ({ item_id: itm.item_id, item: itm, college_affl_no: numAffl } as any) : undefined),
+        registration: reg ? { ...reg, item: itm, college_affl_no: numAffl } : ({ item_id: finalItemId, item: itm, college_affl_no: numAffl } as any),
         original_student: origStudent,
         replacement_student: undefined,
         is_direct_fee_submission: true,
-      });
+        college_affl_no: numAffl,
+      } as any);
     });
 
     if (!collegeAfflNoOrId) return list;
@@ -4846,6 +4847,11 @@ class FestService {
 
   public async fetchReplacements(afflNo?: number): Promise<Replacement[]> {
     try {
+      try {
+        await this.fetchCollegePayments(afflNo);
+      } catch {
+        // Non-blocking
+      }
       let url = '/api/replacements';
       if (afflNo) url += `?afflNo=${afflNo}`;
       const res = await fetch(url, { cache: 'no-store' });

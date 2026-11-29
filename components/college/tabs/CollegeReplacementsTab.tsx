@@ -15,7 +15,8 @@ import {
   Lock,
   CreditCard,
   ExternalLink,
-  Eye
+  Eye,
+  RefreshCw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -23,6 +24,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Badge } from '@/components/ui/badge';
 import { Replacement, Student, Registration, Item, College, CollegePayment } from '@/lib/types/fest';
 import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
+import { festService } from '@/lib/services/festService';
 
 interface CollegeReplacementsTabProps {
   replacements: Replacement[];
@@ -48,6 +50,16 @@ export function CollegeReplacementsTab({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [payingReplacement, setPayingReplacement] = useState<Replacement | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  React.useEffect(() => {
+    const affl = college?.affl_no;
+    if (affl) {
+      festService.fetchReplacements(Number(affl)).then(() => {
+        if (onRefresh) onRefresh();
+      }).catch(() => null);
+    }
+  }, [college?.affl_no]);
 
   const itemMap = React.useMemo(() => {
     const map = new Map<number, Item>();
@@ -217,6 +229,28 @@ export function CollegeReplacementsTab({
                 <option value="Approved">Approved</option>
                 <option value="Rejected">Rejected</option>
               </select>
+
+              {/* Refresh Button */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isRefreshing}
+                onClick={async () => {
+                  setIsRefreshing(true);
+                  try {
+                    const affl = college?.affl_no;
+                    if (affl) await festService.fetchReplacements(Number(affl));
+                    if (onRefresh) onRefresh();
+                  } finally {
+                    setIsRefreshing(false);
+                  }
+                }}
+                className="font-heading font-medium text-xs flex items-center gap-1.5 h-8 px-3 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-500' : ''}`} />
+                <span>Refresh</span>
+              </Button>
             </div>
           </div>
         </CardHeader>
