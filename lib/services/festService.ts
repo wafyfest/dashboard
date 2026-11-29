@@ -4762,13 +4762,60 @@ class FestService {
       ...r,
       fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100
     }));
+
+    // Merge unlinked direct replacement fee payments from college_payments
+    const payments = this.getStorage<CollegePayment[]>('college_payments', []);
+    const linkedPayIds = new Set(list.map(r => r.payment_id).filter(Boolean));
+    const linkedRzpIds = new Set(list.map(r => r.razorpay_payment_id?.trim().toLowerCase()).filter(Boolean));
+
+    const registrations = this.getRegistrations();
+    const students = this.getStudents();
+    const items = this.getItems();
+
+    payments.forEach(p => {
+      if (p.payment_reason !== 'replacement') return;
+      if (p.id && linkedPayIds.has(p.id)) return;
+      if (p.razorpay_payment_id && linkedRzpIds.has(p.razorpay_payment_id.trim().toLowerCase())) return;
+
+      const numAffl = Number(p.college_affl_no);
+      const itmId = p.item_id ? Number(p.item_id) : undefined;
+      const itm = items.find(i => Number(i.item_id || i.id) === itmId || (p.event_code && (i.item_code === p.event_code || i.code === p.event_code)));
+
+      const reg = registrations.find(r =>
+        Number(r.college_affl_no) === numAffl &&
+        (itmId ? Number(r.item_id) === itmId : (p.event_code ? (r as any).event_code === p.event_code : false))
+      );
+
+      const origStudent = reg ? findStudentByIdentifier(students, reg.cic_no || reg.chest_no, numAffl) : undefined;
+
+      list.push({
+        id: `pay-${p.id}`,
+        registration_id: reg?.id || '',
+        original_student_id: origStudent?.id || '',
+        replacement_student_id: '',
+        reason: p.notes || 'Direct replacement receipt submitted by college coordinator',
+        status: (p.status === 'verified' ? 'Approved' : 'Pending') as AppealStatus,
+        created_at: p.created_at || new Date().toISOString(),
+        fee_amount: p.amount ? Math.min(Number(p.amount), 100) : 100,
+        payment_id: p.id,
+        razorpay_payment_id: p.razorpay_payment_id || undefined,
+        payment_status: p.status === 'verified' ? 'verified' : 'unpaid',
+        receipt_url: p.receipt_url || undefined,
+        admin_remarks: p.notes || undefined,
+        registration: reg ? { ...reg, item: itm } : (itm ? ({ item_id: itm.item_id, item: itm, college_affl_no: numAffl } as any) : undefined),
+        original_student: origStudent,
+        replacement_student: undefined,
+        is_direct_fee_submission: true,
+      });
+    });
+
     if (!collegeAfflNoOrId) return list;
     const col = this.getCollege(collegeAfflNoOrId);
     return col
       ? list.filter(r => {
         const origAffl = r.original_student?.college_affl_no;
         const repAffl = r.replacement_student?.college_affl_no;
-        return origAffl === col.affl_no || repAffl === col.affl_no || (r as any).college_affl_no === col.affl_no;
+        return origAffl === col.affl_no || repAffl === col.affl_no || (r as any).college_affl_no === col.affl_no || (r.registration as any)?.college_affl_no === col.affl_no;
       })
       : list;
   }

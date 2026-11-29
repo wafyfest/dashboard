@@ -134,6 +134,124 @@ async function fetchAllRows(supabaseClient, table) {
   return { error: null, rows: allRows };
 }
 
+// ─── Storage Sync ────────────────────────────────────────────────────────────
+
+async function listAllStorageObjects(sbClient, bucketId, prefix = '') {
+  const pageSize = 1000;
+  let all = [];
+  let offset = 0;
+  while (true) {
+    const { data, error } = await sbClient.storage.from(bucketId).list(prefix, {
+      limit: pageSize,
+      offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw new Error(`Storage list error in bucket "${bucketId}" prefix "${prefix}": ${error.message}`);
+    if (!data || data.length === 0) break;
+
+    for (const item of data) {
+      if (item.id == null) {
+        // folder – recurse
+        const sub = prefix ? `${prefix}/${item.name}` : item.name;
+        const children = await listAllStorageObjects(sbClient, bucketId, sub);
+        all = all.concat(children);
+      } else {
+        all.push(prefix ? `${prefix}/${item.name}` : item.name);
+      }
+    }
+
+    offset += data.length;
+    if (data.length < pageSize) break;
+  }
+  return all;
+}
+
+async function syncStorage() {
+  // 1. Fetch all buckets from LIVE
+  const { data: liveBuckets, error: lbErr } = await liveSb.storage.listBuckets();
+  if (lbErr) throw new Error(`Failed to list LIVE buckets: ${lbErr.message}`);
+
+  if (!liveBuckets || liveBuckets.length === 0) {
+    console.log('   ℹ️  No storage buckets found on LIVE. Skipping.');
+    return;
+  }
+
+  console.log(`   Found ${liveBuckets.length} bucket(s) on LIVE: ${liveBuckets.map(b => b.name).join(', ')}`);
+
+  // 2. Fetch existing TEST buckets
+  const { data: testBuckets, error: tbErr } = await testSb.storage.listBuckets();
+  if (tbErr) throw new Error(`Failed to list TEST buckets: ${tbErr.message}`);
+  const testBucketIds = new Set((testBuckets || []).map(b => b.id));
+
+  for (const bucket of liveBuckets) {
+    console.log(`\n   📂 Bucket: ${bucket.name} (public=${bucket.public})`);
+
+    // 3. Create bucket on TEST if it doesn't exist
+    if (!testBucketIds.has(bucket.id)) {
+      const { error: createErr } = await testSb.storage.createBucket(bucket.id, {
+        public: bucket.public,
+        allowedMimeTypes: bucket.allowed_mime_types ?? undefined,
+        fileSizeLimit: bucket.file_size_limit ?? undefined,
+      });
+      if (createErr && !createErr.message.includes('already exists')) {
+        console.log(`   ⚠️  Could not create bucket "${bucket.name}": ${createErr.message}`);
+        continue;
+      }
+      console.log(`   ✅ Bucket "${bucket.name}" created on TEST.`);
+    } else {
+      // Update metadata to match LIVE
+      await testSb.storage.updateBucket(bucket.id, {
+        public: bucket.public,
+        allowedMimeTypes: bucket.allowed_mime_types ?? undefined,
+        fileSizeLimit: bucket.file_size_limit ?? undefined,
+      });
+      console.log(`   🔄 Bucket "${bucket.name}" already exists on TEST — metadata updated.`);
+    }
+
+    // 4. List all objects in the LIVE bucket
+    let liveObjects;
+    try {
+      liveObjects = await listAllStorageObjects(liveSb, bucket.id);
+    } catch (e) {
+      console.log(`   ⚠️  Could not list objects in "${bucket.name}": ${e.message}`);
+      continue;
+    }
+
+    if (liveObjects.length === 0) {
+      console.log(`   ℹ️  No files in "${bucket.name}". Bucket synced (empty).`);
+      continue;
+    }
+
+    console.log(`   ⏳ Copying ${liveObjects.length} file(s)...`);
+    let copied = 0, skipped = 0, failed = 0;
+
+    for (const objPath of liveObjects) {
+      try {
+        // Download from LIVE
+        const { data: fileData, error: dlErr } = await liveSb.storage
+          .from(bucket.id)
+          .download(objPath);
+        if (dlErr) throw new Error(dlErr.message);
+
+        // Upload to TEST (upsert)
+        const { error: ulErr } = await testSb.storage
+          .from(bucket.id)
+          .upload(objPath, fileData, { upsert: true });
+
+        if (ulErr) throw new Error(ulErr.message);
+        copied++;
+      } catch (err) {
+        console.log(`   ❌ Failed to copy "${objPath}": ${err.message}`);
+        failed++;
+      }
+    }
+
+    console.log(`   ✅ ${bucket.name}: ${copied} copied, ${failed} failed out of ${liveObjects.length} files.`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 async function cloneDatabase() {
   console.log('\n=============================================================');
   console.log('🔄 SUPABASE END-TO-END DATABASE CLONE (LIVE ➔ TEST)');
@@ -455,6 +573,11 @@ async function cloneDatabase() {
     runRemoteSql(TEST_REF, identityStatements, false);
   }
   console.log(`✅ Synced ${users.length} auth.users and ${identities.length} auth.identities into TEST DB.\n`);
+
+  // STEP 3.5: Mirror Storage Buckets & Objects (LIVE ➔ TEST)
+  console.log('📦 STEP 3.5/4: Syncing Storage Buckets & Files from LIVE ➔ TEST...');
+  await syncStorage();
+  console.log('✅ Storage sync complete.\n');
 
   // STEP 4: Verification Matrix
   console.log('📦 STEP 4/4: Performing Verification & Health Check...');

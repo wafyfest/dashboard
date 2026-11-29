@@ -872,6 +872,7 @@ export interface Replacement {
   registration?: Registration;
   original_student?: Student;
   replacement_student?: Student;
+  is_direct_fee_submission?: boolean;
 }
 
 export interface EntryLock {
