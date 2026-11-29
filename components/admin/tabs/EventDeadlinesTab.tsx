@@ -29,11 +29,16 @@ import {
   User,
   Check,
   Loader2,
-  Video
+  Video,
+  Receipt,
+  Eye,
+  XCircle,
+  ExternalLink,
+  CreditCard
 } from 'lucide-react';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
-import { EventKind, EventDeadlineSetting, LateRegistration, Registration, College, Item, Student, getEventKind } from '@/lib/types/fest';
+import { EventKind, EventDeadlineSetting, LateRegistration, Registration, College, Item, Student, CollegePayment, getEventKind } from '@/lib/types/fest';
 import {
   formatIstDisplay,
   formatToIstInput,
@@ -93,6 +98,10 @@ export function EventDeadlinesTab() {
   const [items, setItems] = useState<Item[]>(() => festService.getItems());
   const [students, setStudents] = useState<Student[]>(() => festService.getStudents());
   const [preFestSubmissions, setPreFestSubmissions] = useState<any[]>(() => festService.getPreFestSubmissions());
+  const [collegePayments, setCollegePayments] = useState<CollegePayment[]>(() => festService.getCollegePayments());
+  const [selectedAllocationItems, setSelectedAllocationItems] = useState<Record<string, number>>({});
+  const [isVerifyingPaymentId, setIsVerifyingPaymentId] = useState<string | null>(null);
+  const [paymentFilter, setPaymentFilter] = useState<'pending' | 'all' | 'verified' | 'rejected'>('pending');
 
   // Late Registrations Filters
   const [lateTierFilter, setLateTierFilter] = useState<'all' | 'fine' | 'super_fine'>('all');
@@ -178,11 +187,12 @@ export function EventDeadlinesTab() {
         body: JSON.stringify({ action: 'sync' })
       }).catch(() => null);
 
-      const [deadlinesRes, lateList, regsList, preFestData] = await Promise.all([
+      const [deadlinesRes, lateList, regsList, preFestData, paymentsData] = await Promise.all([
         fetch('/api/admin/event-deadlines').then(r => r.ok ? r.json() : null).catch(() => null),
         festService.fetchLateRegistrationsForCollege().catch(() => []),
         festService.fetchRegistrationsForCollege().catch(() => []),
-        festService.fetchPreFestEventsData().catch(() => null)
+        festService.fetchPreFestEventsData().catch(() => null),
+        festService.fetchCollegePayments().catch(() => [])
       ]);
 
       if (deadlinesRes?.settings && Array.isArray(deadlinesRes.settings)) {
@@ -202,6 +212,11 @@ export function EventDeadlinesTab() {
         setPreFestSubmissions(preFestData.submissions);
       } else {
         setPreFestSubmissions(festService.getPreFestSubmissions());
+      }
+      if (Array.isArray(paymentsData) && paymentsData.length > 0) {
+        setCollegePayments(paymentsData);
+      } else {
+        setCollegePayments(festService.getCollegePayments());
       }
       setColleges(festService.getColleges());
       setItems(festService.getItems());
@@ -253,6 +268,13 @@ export function EventDeadlinesTab() {
       const sub = submissionMap.get(`${Number(l.college_affl_no)}_${Number(l.item_id)}`);
       const youtubeUrl = sub?.youtube_url || (l as any).youtube_url || null;
 
+      const verifiedPayment = collegePayments.find(p =>
+        p.college_affl_no === Number(l.college_affl_no) &&
+        (p.allocated_to_item_id === Number(l.item_id) || p.item_id === Number(l.item_id)) &&
+        p.status === 'verified'
+      );
+      const isPaid = Boolean(l.is_paid) || Boolean(verifiedPayment);
+
       combined.push({
         ...l,
         college_name: col?.name || `College #${l.college_affl_no}`,
@@ -267,6 +289,9 @@ export function EventDeadlinesTab() {
         is_link_submission: isLinkSubmission,
         youtube_url: youtubeUrl,
         submitted_link_at: sub?.submitted_at || null,
+        is_paid: isPaid,
+        paid_at: l.paid_at || verifiedPayment?.verified_at || null,
+        payment_id: l.payment_id || verifiedPayment?.id || null,
       });
     });
 
@@ -308,6 +333,13 @@ export function EventDeadlinesTab() {
         lateReason = `Super Fine Period (₹${fineAmount.toLocaleString('en-IN')}) — super fine window`;
       }
 
+      const verifiedPayment = collegePayments.find(p =>
+        p.college_affl_no === Number(r.college_affl_no) &&
+        (p.allocated_to_item_id === Number(r.item_id) || p.item_id === Number(r.item_id)) &&
+        p.status === 'verified'
+      );
+      const isPaid = Boolean(verifiedPayment);
+
       combined.push({
         id: r.id || `${r.college_affl_no}-${r.item_id}-${r.chest_no}`,
         item_id: Number(r.item_id),
@@ -329,11 +361,14 @@ export function EventDeadlinesTab() {
         is_waived: false,
         waived_at: null,
         waived_by: null,
+        is_paid: isPaid,
+        paid_at: verifiedPayment?.verified_at || null,
+        payment_id: verifiedPayment?.id || null,
       });
     });
 
     return combined;
-  }, [lateRegistrations, registrations, settingsByKind, collegeMap, itemMap, students]);
+  }, [lateRegistrations, registrations, settingsByKind, collegeMap, itemMap, students, collegePayments]);
 
   // Group late entries by college (Down-to-down list)
   const collegeGroups = useMemo(() => {
@@ -366,7 +401,7 @@ export function EventDeadlinesTab() {
       }
       const rec = map.get(affl)!;
       rec.entriesCount += 1;
-      if (entry.is_waived) {
+      if (entry.is_waived || entry.is_paid) {
         rec.waivedCount += 1;
       } else {
         rec.totalFines += entry.fine_amount;
@@ -389,10 +424,10 @@ export function EventDeadlinesTab() {
         if (lateTierFilter !== 'all' && entry.fine_tier !== lateTierFilter) {
           return false;
         }
-        if (lateStatusFilter === 'active' && entry.is_waived) {
+        if (lateStatusFilter === 'active' && (entry.is_waived || entry.is_paid)) {
           return false;
         }
-        if (lateStatusFilter === 'waived' && !entry.is_waived) {
+        if (lateStatusFilter === 'waived' && (!entry.is_waived && !entry.is_paid)) {
           return false;
         }
         if (lateSearchQuery.trim()) {
@@ -410,8 +445,8 @@ export function EventDeadlinesTab() {
 
       if (filteredEntries.length === 0) return null;
 
-      const groupTotal = filteredEntries.filter(e => !e.is_waived).reduce((s, e) => s + e.fine_amount, 0);
-      const groupWaivedCount = filteredEntries.filter(e => e.is_waived).length;
+      const groupTotal = filteredEntries.filter(e => !e.is_waived && !e.is_paid).reduce((s, e) => s + e.fine_amount, 0);
+      const groupWaivedCount = filteredEntries.filter(e => e.is_waived || e.is_paid).length;
 
       return {
         ...col,
@@ -425,6 +460,65 @@ export function EventDeadlinesTab() {
   const totalFinesOverall = useMemo(() => {
     return collegeGroups.reduce((sum, c) => sum + c.totalFines, 0);
   }, [collegeGroups]);
+
+  // Submitted Payments & Verification Logic
+  const submittedFinePayments = useMemo(() => {
+    return collegePayments.filter(p =>
+      ['late_fine', 'super_fine', 'late', 'super', 'all', 'general', 'manual_fine', 'manual'].includes(p.payment_reason?.toLowerCase() || '')
+    );
+  }, [collegePayments]);
+
+  const pendingFinePayments = useMemo(() => {
+    return submittedFinePayments.filter(p => p.status === 'pending');
+  }, [submittedFinePayments]);
+
+  const filteredSubmittedPayments = useMemo(() => {
+    if (paymentFilter === 'all') return submittedFinePayments;
+    return submittedFinePayments.filter(p => p.status === paymentFilter);
+  }, [submittedFinePayments, paymentFilter]);
+
+  const handleVerifyAndAllocate = async (payment: CollegePayment, targetItemId?: number) => {
+    const afflNo = Number(payment.college_affl_no);
+    const colGroup = collegeGroups.find(g => g.affl_no === afflNo);
+    const pendingEvents = (colGroup?.entries || []).filter(e => !e.is_waived && !e.is_paid);
+    const itemId = targetItemId || selectedAllocationItems[payment.id] || payment.item_id || payment.allocated_to_item_id || pendingEvents[0]?.item_id;
+
+    if (!itemId) {
+      alert('Please select an event to allocate this fine payment credit to.');
+      return;
+    }
+    setIsVerifyingPaymentId(payment.id);
+    try {
+      const success = await festService.allocatePaymentCredit(payment.id, itemId, afflNo);
+      if (success) {
+        setToast({ type: 'success', message: `Payment verified and allocated to Event #${itemId} for College #${afflNo}.` });
+        await loadData();
+        triggerRefresh();
+      } else {
+        setToast({ type: 'error', message: 'Failed to verify and allocate credit. Please try again.' });
+      }
+    } finally {
+      setIsVerifyingPaymentId(null);
+    }
+  };
+
+  const handleRejectPayment = async (paymentId: string, afflNo: number) => {
+    const reason = prompt('Enter rejection reason (visible to college coordinator):', 'Payment reference or bank receipt mismatch');
+    if (!reason) return;
+    setIsVerifyingPaymentId(paymentId);
+    try {
+      const success = await festService.rejectCollegePayment(paymentId, reason, afflNo);
+      if (success) {
+        setToast({ type: 'success', message: 'Payment marked as rejected.' });
+        await loadData();
+        triggerRefresh();
+      } else {
+        setToast({ type: 'error', message: 'Failed to reject payment.' });
+      }
+    } finally {
+      setIsVerifyingPaymentId(null);
+    }
+  };
 
   const toggleCollegeCollapse = (affl_no: number) => {
     setCollapsedColleges(prev => ({
@@ -1070,6 +1164,246 @@ export function EventDeadlinesTab() {
       {/* ========================================================================= */}
       {mainSection === 'late_fines' && (
         <div className="space-y-4">
+          {/* Submitted Fine Payments & Verification Control Card */}
+          <Card className="border-amber-500/20 bg-[var(--bg-surface)] shadow-sm overflow-hidden">
+            <CardHeader className="p-4 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-b border-[var(--border-subtle)] flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-amber-500" />
+                  <CardTitle className="text-base font-bold text-[var(--text-primary)]">
+                    Submitted Fine Payments & Verification
+                  </CardTitle>
+                  {pendingFinePayments.length > 0 ? (
+                    <Badge className="bg-amber-500 text-black font-bold animate-pulse text-xs">
+                      {pendingFinePayments.length} Pending Review
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-emerald-600 border-emerald-500/30 text-xs">
+                      All Verified
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Review payment receipts submitted by colleges for late & super fines, verify bank transactions, and allocate clearance to events.
+                </p>
+              </div>
+
+              {/* Status Filter Tabs */}
+              <div className="flex items-center gap-1.5 p-1 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-subtle)] self-start md:self-auto overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter('pending')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                    paymentFilter === 'pending'
+                      ? 'bg-amber-500 text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Pending ({pendingFinePayments.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter('verified')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                    paymentFilter === 'verified'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Verified ({submittedFinePayments.filter(p => p.status === 'verified').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter('rejected')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                    paymentFilter === 'rejected'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  Rejected ({submittedFinePayments.filter(p => p.status === 'rejected').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentFilter('all')}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
+                    paymentFilter === 'all'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-bold shadow-xs border border-[var(--border-medium)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  All ({submittedFinePayments.length})
+                </button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="p-0">
+              {filteredSubmittedPayments.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[var(--text-muted)] flex flex-col items-center justify-center gap-2">
+                  <Receipt className="w-8 h-8 opacity-40 text-amber-500" />
+                  <span>No fine payments found under '{paymentFilter}' status.</span>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] font-medium">
+                        <th className="py-2.5 px-3">Date</th>
+                        <th className="py-2.5 px-3">College</th>
+                        <th className="py-2.5 px-3">Amount</th>
+                        <th className="py-2.5 px-3">Reference / UTR</th>
+                        <th className="py-2.5 px-3">Allocated Event</th>
+                        <th className="py-2.5 px-3">Receipt</th>
+                        <th className="py-2.5 px-3 text-right">Verification & Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {filteredSubmittedPayments.map(payment => {
+                        const col = collegeMap.get(Number(payment.college_affl_no));
+                        const colGroup = collegeGroups.find(g => g.affl_no === Number(payment.college_affl_no));
+                        const targetItemId = payment.allocated_to_item_id || payment.item_id;
+                        const itm = targetItemId ? itemMap.get(Number(targetItemId)) : null;
+                        const pendingEvents = (colGroup?.entries || []).filter(e => !e.is_waived && !e.is_paid);
+                        const isProcessing = isVerifyingPaymentId === payment.id;
+
+                        return (
+                          <tr key={payment.id} className="hover:bg-[var(--bg-hover)] transition-colors">
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
+                              {payment.created_at ? formatIstDisplay(payment.created_at) : '—'}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {col?.name || `College #${payment.college_affl_no}`}
+                              </div>
+                              <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                                #{payment.college_affl_no} {col?.place ? `• ${col.place}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-amber-500 text-sm whitespace-nowrap">
+                              ₹{Number(payment.amount).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3 text-[11px]">
+                              <div className="font-mono text-[var(--text-primary)]">
+                                {payment.bank_reference || payment.razorpay_payment_id || 'Manual Ref'}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)] uppercase">
+                                {payment.payment_method || 'receipt_upload'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-[11px]">
+                              {payment.status === 'verified' && itm ? (
+                                <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                                  <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                  <span>{itm.item_code || itm.code}: {itm.name_eng || itm.name}</span>
+                                </div>
+                              ) : payment.status === 'pending' ? (
+                                <div className="flex flex-col gap-1 min-w-[180px]">
+                                  <select
+                                    value={selectedAllocationItems[payment.id] || targetItemId || pendingEvents[0]?.item_id || ''}
+                                    onChange={e => setSelectedAllocationItems(prev => ({
+                                      ...prev,
+                                      [payment.id]: Number(e.target.value)
+                                    }))}
+                                    className="text-xs py-1 px-2 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                                  >
+                                    {pendingEvents.length === 0 && (
+                                      <option value="">No pending events</option>
+                                    )}
+                                    {pendingEvents.map(e => (
+                                      <option key={e.item_id} value={e.item_id}>
+                                        {e.event_code} - {e.event_name} (₹{e.fine_amount})
+                                      </option>
+                                    ))}
+                                    {targetItemId && !pendingEvents.some(e => e.item_id === targetItemId) && itm && (
+                                      <option value={targetItemId}>
+                                        {itm.item_code || itm.code} - {itm.name_eng || itm.name}
+                                      </option>
+                                    )}
+                                  </select>
+                                </div>
+                              ) : (
+                                <span className="text-[var(--text-muted)] italic">
+                                  {itm ? `${itm.item_code}: ${itm.name_eng}` : 'Not Allocated'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              {payment.receipt_url ? (
+                                <a
+                                  href={payment.receipt_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors font-semibold text-[11px]"
+                                  title="Open actual submitted receipt"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View Receipt</span>
+                                </a>
+                              ) : (
+                                <span className="text-[var(--text-muted)] text-[10px] italic">No Receipt</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              {payment.status === 'pending' ? (
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <Button
+                                    size="xs"
+                                    disabled={isProcessing}
+                                    onClick={() => handleVerifyAndAllocate(payment)}
+                                    className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1 shadow-xs cursor-pointer"
+                                  >
+                                    {isProcessing ? (
+                                      <>
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                        <span>Allocating...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>Verify & Clear</span>
+                                      </>
+                                    )}
+                                  </Button>
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={isProcessing}
+                                    onClick={() => handleRejectPayment(payment.id, payment.college_affl_no)}
+                                    className="h-7 px-2 text-rose-600 hover:bg-rose-500/10 text-xs gap-1 cursor-pointer"
+                                    title="Reject payment"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span className="hidden sm:inline">Reject</span>
+                                  </Button>
+                                </div>
+                              ) : payment.status === 'verified' ? (
+                                <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 gap-1 text-[11px]">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Verified & Cleared</span>
+                                </Badge>
+                              ) : (
+                                <div className="flex flex-col items-end gap-0.5">
+                                  <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 gap-1 text-[11px]">
+                                    <XCircle className="w-3 h-3" />
+                                    <span>Rejected</span>
+                                  </Badge>
+                                  {payment.rejection_reason && (
+                                    <span className="text-[10px] text-[var(--text-muted)] max-w-xs truncate" title={payment.rejection_reason}>
+                                      {payment.rejection_reason}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
           {/* Summary Strip & Action Bar */}
           <div className="p-3 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
@@ -1256,6 +1590,11 @@ export function EventDeadlinesTab() {
                               {college.entries.map((entry, idx) => {
                                 const entryKey = entry.id || `${entry.college_affl_no}_${entry.item_id}_${entry.chest_no}`;
                                 const isWaiving = Boolean(waivingKeys[entryKey]);
+                                const matchingPendingPayment = submittedFinePayments.find(p =>
+                                  p.college_affl_no === Number(entry.college_affl_no) &&
+                                  (p.item_id === Number(entry.item_id) || p.allocated_to_item_id === Number(entry.item_id)) &&
+                                  p.status === 'pending'
+                                );
 
                                 return (
                                   <tr key={entry.id || idx} className="hover:bg-[var(--bg-hover)] transition-colors">
@@ -1326,7 +1665,37 @@ export function EventDeadlinesTab() {
                                       {entry.effective_deadline ? formatIstDisplay(entry.effective_deadline) : '—'}
                                     </td>
                                     <td className="py-2.5 px-3">
-                                      {entry.is_waived ? (
+                                      {entry.is_paid ? (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold border inline-flex items-center gap-1 bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+                                            <CheckCircle2 className="w-3 h-3" />
+                                            Paid & Cleared
+                                          </span>
+                                          {entry.paid_at && (
+                                            <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                                              {formatIstDisplay(entry.paid_at)}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : matchingPendingPayment ? (
+                                        <div className="flex flex-col gap-1">
+                                          <span className="px-2 py-0.5 rounded text-[11px] font-medium border inline-flex items-center gap-1 bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 animate-pulse">
+                                            <Clock className="w-3 h-3" />
+                                            Pending Review (₹{matchingPendingPayment.amount || entry.fine_amount})
+                                          </span>
+                                          {matchingPendingPayment.receipt_url && (
+                                            <a
+                                              href={matchingPendingPayment.receipt_url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1 text-[10px] text-amber-600 hover:text-amber-700 underline font-medium"
+                                            >
+                                              <Eye className="w-2.5 h-2.5" />
+                                              View Uploaded Receipt
+                                            </a>
+                                          )}
+                                        </div>
+                                      ) : entry.is_waived ? (
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold border inline-block whitespace-nowrap bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 line-through opacity-70">
                                             ₹{entry.fine_amount}
@@ -1358,38 +1727,100 @@ export function EventDeadlinesTab() {
                                       )}
                                     </td>
                                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                      <Button
-                                        size="xs"
-                                        variant={entry.is_waived ? 'secondary' : 'outline'}
-                                        disabled={isWaiving}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleToggleWaiver(entry);
-                                        }}
-                                        className={`h-7 px-2.5 text-[11px] font-semibold cursor-pointer transition-all ${
-                                          entry.is_waived
-                                            ? 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-500/40'
-                                            : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500'
-                                        }`}
-                                        title={entry.is_waived ? 'Reinstate fine for this entry' : 'Waive fine for this specific entry'}
-                                      >
-                                        {isWaiving ? (
-                                          <span className="flex items-center gap-1">
-                                            <Loader2 className="w-3 h-3 animate-spin" />
-                                            <span>Saving...</span>
-                                          </span>
-                                        ) : entry.is_waived ? (
-                                          <span className="flex items-center gap-1">
-                                            <RefreshCw className="w-3 h-3" />
-                                            <span>Reinstate</span>
-                                          </span>
-                                        ) : (
-                                          <span className="flex items-center gap-1">
-                                            <Check className="w-3 h-3" />
-                                            <span>Waive (₹{entry.fine_amount})</span>
-                                          </span>
-                                        )}
-                                      </Button>
+                                      {entry.is_paid ? (
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          {entry.payment_id && (
+                                            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                              Ref #{String(entry.payment_id).slice(-6)}
+                                            </span>
+                                          )}
+                                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] py-0.5">
+                                            Cleared
+                                          </Badge>
+                                        </div>
+                                      ) : matchingPendingPayment ? (
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          {matchingPendingPayment.receipt_url && (
+                                            <a
+                                              href={matchingPendingPayment.receipt_url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                                              title="Open original uploaded bank receipt"
+                                            >
+                                              <Eye className="w-3 h-3" />
+                                              <span>Receipt</span>
+                                            </a>
+                                          )}
+                                          <Button
+                                            size="xs"
+                                            disabled={isVerifyingPaymentId === matchingPendingPayment.id}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleVerifyAndAllocate(matchingPendingPayment, entry.item_id);
+                                            }}
+                                            className="h-7 px-2.5 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1 shadow-xs cursor-pointer"
+                                          >
+                                            {isVerifyingPaymentId === matchingPendingPayment.id ? (
+                                              <>
+                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                <span>Verifying...</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Check className="w-3 h-3" />
+                                                <span>Verify & Clear</span>
+                                              </>
+                                            )}
+                                          </Button>
+                                          <Button
+                                            size="xs"
+                                            variant="ghost"
+                                            disabled={isVerifyingPaymentId === matchingPendingPayment.id}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleRejectPayment(matchingPendingPayment.id, entry.college_affl_no);
+                                            }}
+                                            className="h-7 px-2 text-[11px] text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                            title="Reject payment"
+                                          >
+                                            <XCircle className="w-3.5 h-3.5" />
+                                          </Button>
+                                        </div>
+                                      ) : (
+                                        <Button
+                                          size="xs"
+                                          variant={entry.is_waived ? 'secondary' : 'outline'}
+                                          disabled={isWaiving}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleToggleWaiver(entry);
+                                          }}
+                                          className={`h-7 px-2.5 text-[11px] font-semibold cursor-pointer transition-all ${
+                                            entry.is_waived
+                                              ? 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-500/40'
+                                              : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500'
+                                          }`}
+                                          title={entry.is_waived ? 'Reinstate fine for this entry' : 'Waive fine for this specific entry'}
+                                        >
+                                          {isWaiving ? (
+                                            <span className="flex items-center gap-1">
+                                              <Loader2 className="w-3 h-3 animate-spin" />
+                                              <span>Saving...</span>
+                                            </span>
+                                          ) : entry.is_waived ? (
+                                            <span className="flex items-center gap-1">
+                                              <RefreshCw className="w-3 h-3" />
+                                              <span>Reinstate</span>
+                                            </span>
+                                          ) : (
+                                            <span className="flex items-center gap-1">
+                                              <Check className="w-3 h-3" />
+                                              <span>Waive (₹{entry.fine_amount})</span>
+                                            </span>
+                                          )}
+                                        </Button>
+                                      )}
                                     </td>
                                   </tr>
                                 );

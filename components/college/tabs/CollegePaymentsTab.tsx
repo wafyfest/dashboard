@@ -206,20 +206,74 @@ export function CollegePaymentsTab({
     return new Map(allItems.map(i => [Number(i.item_id || i.id), i]));
   }, [allItems]);
 
+  // Reactive Replacements for this College
+  const collegeReplacements = useMemo(() => {
+    if (!numAffl || isNaN(numAffl)) return [];
+    return festService.getReplacements(numAffl);
+  }, [numAffl, refreshKey, timeTick]);
+
+  // Combined Payments (college_payments + paid/submitted replacements)
+  const allCollegePayments = useMemo(() => {
+    const combined: CollegePayment[] = [...payments];
+    const existingRzpIds = new Set(
+      payments
+        .map(p => p.razorpay_payment_id?.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const existingPaymentIds = new Set(
+      payments.map(p => p.id).filter(Boolean)
+    );
+
+    collegeReplacements.forEach(rep => {
+      // Include any replacement that has payment details, fee paid, or is verified
+      const isPaidOrVerified = rep.payment_status === 'verified' || rep.payment_status === 'paid' || Boolean(rep.razorpay_payment_id || rep.payment_id);
+      if (!isPaidOrVerified) return;
+
+      const rzpId = rep.razorpay_payment_id?.trim();
+      const payId = rep.payment_id;
+
+      // Avoid duplication if college_payments already tracks this payment
+      if (rzpId && existingRzpIds.has(rzpId.toLowerCase())) return;
+      if (payId && existingPaymentIds.has(payId)) return;
+
+      const repReg = rep.registration;
+      const repItem = repReg ? itemMap.get(Number(repReg.item_id)) : undefined;
+
+      combined.push({
+        id: rep.payment_id || `rep-${rep.id}`,
+        college_affl_no: numAffl,
+        amount: Math.min(100, Number(rep.fee_amount || 100)),
+        payment_reason: 'replacement',
+        payment_method: 'razorpay',
+        razorpay_payment_id: rzpId || 'Replacement Fee',
+        receipt_url: rep.receipt_url,
+        status: (rep.payment_status === 'verified' || rep.payment_status === 'paid' || rep.status === 'Approved') ? 'verified' : 'pending',
+        settled_at: rep.created_at || new Date().toISOString(),
+        created_at: rep.created_at || new Date().toISOString(),
+        item_id: repReg ? Number(repReg.item_id) : undefined,
+        event_code: repItem?.item_code || repItem?.code,
+        notes: `Participant Substitution: ${rep.original_student?.name || 'Student'} → ${rep.replacement_student?.name || 'Substitute'} (${rep.reason || 'Medical / Emergency'})`,
+      });
+    });
+
+    return combined.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  }, [payments, collegeReplacements, numAffl, itemMap]);
+
   // Filtered payments list
   const filteredPayments = useMemo(() => {
-    return payments.filter(p => {
+    return allCollegePayments.filter(p => {
       const matchSearch =
         !historySearch ||
         (p.razorpay_payment_id && p.razorpay_payment_id.toLowerCase().includes(historySearch.toLowerCase())) ||
         (p.tracking_token && p.tracking_token.toLowerCase().includes(historySearch.toLowerCase())) ||
         (p.event_code && p.event_code.toLowerCase().includes(historySearch.toLowerCase())) ||
+        (p.notes && p.notes.toLowerCase().includes(historySearch.toLowerCase())) ||
         (p.payment_reason && p.payment_reason.toLowerCase().includes(historySearch.toLowerCase()));
 
       const matchStatus = statusFilter === 'all' || p.status === statusFilter;
       return matchSearch && matchStatus;
     });
-  }, [payments, historySearch, statusFilter]);
+  }, [allCollegePayments, historySearch, statusFilter]);
 
   // File upload handler for receipts
   const handleManualFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -397,10 +451,10 @@ export function CollegePaymentsTab({
               Online Payments Made
             </span>
             <div className="text-2xl font-black font-mono text-[var(--text-primary)] tracking-tight">
-              {payments.length}
+              {allCollegePayments.length}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              Total Recorded: ₹{payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
+              Total Recorded: ₹{allCollegePayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0).toLocaleString('en-IN')}
             </p>
           </CardContent>
         </Card>
@@ -437,9 +491,9 @@ export function CollegePaymentsTab({
         >
           <Receipt className="w-3.5 h-3.5" />
           Payment History & Receipts
-          {payments.length > 0 && (
+          {allCollegePayments.length > 0 && (
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-              {payments.length}
+              {allCollegePayments.length}
             </span>
           )}
         </button>
@@ -958,6 +1012,11 @@ export function CollegePaymentsTab({
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium block">
                               Allocated to Item #{pay.allocated_to_item_id}
                             </span>
+                          )}
+                          {pay.notes && (
+                            <p className="text-[10px] text-[var(--text-muted)] line-clamp-2 max-w-xs mt-0.5" title={pay.notes}>
+                              {pay.notes}
+                            </p>
                           )}
                         </div>
                       </TableCell>

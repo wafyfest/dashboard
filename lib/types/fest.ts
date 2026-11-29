@@ -52,6 +52,7 @@ export interface College {
   short_name: string;
   code?: string; // alias for short_name
   type: CollegeType;
+  place?: string | null;
   st_pre_foundation?: number;
   st_foundation: number;
   st_thamheediya: number;
@@ -672,6 +673,10 @@ export interface CollegePayment {
   status: 'pending' | 'verified' | 'rejected';
   allocated_to_item_id?: number | null;
   settled_at?: string | null;
+  verified_at?: string | null;
+  rejected_at?: string | null;
+  bank_reference?: string | null;
+  rejection_reason?: string | null;
   notes?: string | null;
   receipt_url?: string | null;
   created_at: string;
@@ -861,7 +866,7 @@ export interface Replacement {
   fee_amount?: number;
   payment_id?: string | null;
   razorpay_payment_id?: string | null;
-  payment_status?: 'unpaid' | 'verified' | 'waived';
+  payment_status?: 'unpaid' | 'paid' | 'verified' | 'waived';
   receipt_url?: string | null;
   admin_remarks?: string | null;
   registration?: Registration;
