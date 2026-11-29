@@ -1582,6 +1582,7 @@ export function EventDeadlinesTab() {
                                 <th className="py-2.5 px-3">Submitted / Reg (IST)</th>
                                 <th className="py-2.5 px-3">Deadline Cutoff (IST)</th>
                                 <th className="py-2.5 px-3">Fine Tier & Amount</th>
+                                <th className="py-2.5 px-3">Payment Status</th>
                                 <th className="py-2.5 px-3">Late Reason</th>
                                 <th className="py-2.5 px-3 text-right">Action</th>
                               </tr>
@@ -1590,11 +1591,11 @@ export function EventDeadlinesTab() {
                               {college.entries.map((entry, idx) => {
                                 const entryKey = entry.id || `${entry.college_affl_no}_${entry.item_id}_${entry.chest_no}`;
                                 const isWaiving = Boolean(waivingKeys[entryKey]);
-                                const matchingPendingPayment = submittedFinePayments.find(p =>
+                                const matchingPayment = submittedFinePayments.find(p =>
                                   p.college_affl_no === Number(entry.college_affl_no) &&
-                                  (p.item_id === Number(entry.item_id) || p.allocated_to_item_id === Number(entry.item_id)) &&
-                                  p.status === 'pending'
+                                  (p.item_id === Number(entry.item_id) || p.allocated_to_item_id === Number(entry.item_id))
                                 );
+                                const matchingPendingPayment = matchingPayment?.status === 'pending' ? matchingPayment : undefined;
 
                                 return (
                                   <tr key={entry.id || idx} className="hover:bg-[var(--bg-hover)] transition-colors">
@@ -1714,6 +1715,42 @@ export function EventDeadlinesTab() {
                                         >
                                           ₹{entry.fine_amount} {entry.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Fine'}
                                         </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 whitespace-nowrap">
+                                      {entry.is_paid ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
+                                          <CheckCircle2 className="w-3 h-3" /> Paid & Cleared
+                                        </span>
+                                      ) : matchingPayment?.status === 'verified' ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
+                                          <CheckCircle2 className="w-3 h-3" /> Verified
+                                        </span>
+                                      ) : matchingPayment?.status === 'pending' ? (
+                                        <div className="flex flex-col gap-0.5">
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 animate-pulse">
+                                            <Clock className="w-3 h-3" /> Pending Review
+                                          </span>
+                                          <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                            ₹{matchingPayment.amount?.toLocaleString('en-IN')}
+                                          </span>
+                                          {matchingPayment.receipt_url && (
+                                            <a href={matchingPayment.receipt_url} target="_blank" rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-0.5 text-[10px] text-amber-600 hover:underline font-medium">
+                                              <Eye className="w-2.5 h-2.5" /> View Receipt
+                                            </a>
+                                          )}
+                                        </div>
+                                      ) : matchingPayment?.status === 'rejected' ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-400">
+                                          <XCircle className="w-3 h-3" /> Rejected
+                                        </span>
+                                      ) : entry.is_waived ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                                          Waived
+                                        </span>
+                                      ) : (
+                                        <span className="text-[var(--text-muted)] text-[11px]">—</span>
                                       )}
                                     </td>
                                     <td className="py-2.5 px-3 text-[11px] text-[var(--text-secondary)] max-w-xs truncate" title={entry.late_reason}>
