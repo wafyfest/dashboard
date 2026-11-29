@@ -92,6 +92,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
 
       if (studentSessionRaw || savedRole) {
         setIsAuthenticatedState(true);
+        setIsLoadingAuth(false);
       }
       setFestSettings(festService.getFestSettings());
     } catch {}
