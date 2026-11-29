@@ -2630,6 +2630,31 @@ class FestService {
     }
   }
 
+  public async uploadReceiptFile(
+    file: File,
+    collegeAfflNo: number,
+    paymentId?: string
+  ): Promise<{ success: boolean; url?: string; fileName?: string; error?: string }> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('collegeAfflNo', String(collegeAfflNo));
+      if (paymentId) formData.append('paymentId', paymentId);
+
+      const res = await fetch('/api/upload-receipt', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Failed to upload receipt file.' };
+      }
+      return { success: true, url: data.url, fileName: data.fileName };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error uploading receipt.' };
+    }
+  }
+
   public async allocatePaymentCredit(
     paymentId: string,
     itemId: number,

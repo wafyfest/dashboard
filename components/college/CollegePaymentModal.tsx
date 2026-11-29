@@ -21,7 +21,10 @@ import {
   Building2,
   Receipt,
   AlertCircle,
-  Lock
+  Lock,
+  Upload,
+  FileCheck,
+  Loader2
 } from 'lucide-react';
 
 export interface CollegePaymentModalProps {
@@ -57,6 +60,8 @@ export function CollegePaymentModal({
   const [showManualRef, setShowManualRef] = useState(false);
   const [razorpayPaymentId, setRazorpayPaymentId] = useState('');
   const [receiptDriveUrl, setReceiptDriveUrl] = useState('');
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [uploadedFileName, setUploadedFileName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -99,6 +104,24 @@ export function CollegePaymentModal({
   const handleProceedToRazorpay = () => {
     window.open(url, '_blank', 'noopener,noreferrer');
     setShowManualRef(true);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingFile(true);
+    setErrorMessage('');
+    try {
+      const res = await festService.uploadReceiptFile(file, Number(college.affl_no), razorpayPaymentId.trim());
+      if (res.success && res.url) {
+        setReceiptDriveUrl(res.url);
+        setUploadedFileName(file.name);
+      } else {
+        setErrorMessage(res.error || 'Failed to upload receipt file.');
+      }
+    } finally {
+      setIsUploadingFile(false);
+    }
   };
 
   const handleSubmitReference = async (e: React.FormEvent) => {
@@ -299,19 +322,48 @@ export function CollegePaymentModal({
 
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1 flex items-center justify-between">
-                  <span>Receipt Proof Link (Google Drive / Cloud Screenshot)</span>
+                  <span>Receipt Proof (PDF / Screenshot)</span>
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Recommended</span>
                 </label>
-                <input
-                  type="url"
-                  value={receiptDriveUrl}
-                  onChange={e => setReceiptDriveUrl(e.target.value)}
-                  placeholder="https://drive.google.com/file/d/..."
-                  className="w-full px-3 py-2 text-xs font-sans bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
-                />
-                <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
-                  Upload screenshot or PDF receipt to Google Drive (set access to &quot;Anyone with link&quot;) and paste the link here.
-                </p>
+                <label className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-sans rounded-xl border border-dashed border-[var(--border-medium)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors">
+                  {isUploadingFile ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]" />
+                      <span className="text-[var(--text-secondary)]">Uploading Receipt...</span>
+                    </>
+                  ) : uploadedFileName ? (
+                    <>
+                      <FileCheck className="w-4 h-4 text-emerald-500" />
+                      <span className="text-emerald-700 dark:text-emerald-300 font-semibold truncate max-w-[240px]">{uploadedFileName}</span>
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">(Uploaded)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                      <span className="text-[var(--text-secondary)]">Click to choose PDF or screenshot (Max 5MB)</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={handleFileChange}
+                    disabled={isUploadingFile}
+                  />
+                </label>
+
+                <div className="mt-1.5">
+                  <input
+                    type="url"
+                    value={receiptDriveUrl}
+                    onChange={e => {
+                      setReceiptDriveUrl(e.target.value);
+                      if (e.target.value) setUploadedFileName('');
+                    }}
+                    placeholder="Or paste Drive link: https://drive.google.com/..."
+                    className="w-full px-2.5 py-1 text-[11px] font-sans bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  />
+                </div>
               </div>
 
               <div className="pt-1 flex items-center justify-between">

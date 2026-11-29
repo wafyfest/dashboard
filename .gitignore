@@ -60,4 +60,9 @@ tests
 .env.live
 .env.test
 
+# credentials & service accounts
+credentials/
+*service-account*.json
+*credentials*.json
+
 exports
