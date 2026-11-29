@@ -951,11 +951,11 @@ export function CollegeRegistrationsTab({
                       const itemRegs = collegeRegs.filter(r => r.item_id === item.item_id);
                       const isReg = itemRegs.length > 0;
                       const registeredChestNos = itemRegs.map(r => r.chest_no);
-                      const registeredStudentObjects = registeredChestNos
+                      const registeredStudentObjects = itemRegs
                         .map(
-                          cNo =>
-                            findStudentByIdentifier(collegeStudents, cNo) ||
-                            findStudentByIdentifier(students, cNo)
+                          r =>
+                            findStudentByIdentifier(collegeStudents, r.cic_no || r.chest_no, currentColAffl) ||
+                            findStudentByIdentifier(students, r.cic_no || r.chest_no, currentColAffl)
                         )
                         .filter(Boolean) as Student[];
 

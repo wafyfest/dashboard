@@ -475,11 +475,39 @@ class FestService {
       // 6. Registrations
       const syncRegistrations = async () => {
         try {
-          let regQuery = client.from('registrations').select('*');
-          if (collegeAfflNo) {
-            regQuery = regQuery.eq('college_affl_no', collegeAfflNo);
+          const pageSize = 1000;
+          let allRegData: any[] = [];
+          let page = 0;
+          let hasMore = true;
+          let regErr: any = null;
+
+          while (hasMore) {
+            let regQuery = client
+              .from('registrations')
+              .select('*')
+              .order('created_at', { ascending: true })
+              .range(page * pageSize, (page + 1) * pageSize - 1);
+            if (collegeAfflNo) {
+              regQuery = regQuery.eq('college_affl_no', collegeAfflNo);
+            }
+            const { data: pageData, error: pageErr } = await regQuery;
+            if (pageErr) {
+              regErr = pageErr;
+              break;
+            }
+            if (pageData && pageData.length > 0) {
+              allRegData = allRegData.concat(pageData);
+              if (pageData.length < pageSize) {
+                hasMore = false;
+              } else {
+                page++;
+              }
+            } else {
+              hasMore = false;
+            }
           }
-          let { data: regData, error: regErr } = await regQuery;
+
+          let regData = allRegData;
 
           if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
             try {
@@ -2547,18 +2575,48 @@ class FestService {
 
     if (supabase) {
       try {
-        let query = supabase.from('registrations').select('*');
-        if (afflNo) {
-          query = query.eq('college_affl_no', afflNo);
+        const pageSize = 1000;
+        let allData: any[] = [];
+        let page = 0;
+        let hasMore = true;
+
+        while (hasMore) {
+          let query = supabase
+            .from('registrations')
+            .select('*')
+            .order('created_at', { ascending: true })
+            .range(page * pageSize, (page + 1) * pageSize - 1);
+
+          if (afflNo) {
+            query = query.eq('college_affl_no', afflNo);
+          }
+          const { data, error } = await query;
+          if (error) break;
+          if (data && data.length > 0) {
+            allData = allData.concat(data);
+            if (data.length < pageSize) {
+              hasMore = false;
+            } else {
+              page++;
+            }
+          } else {
+            hasMore = false;
+          }
         }
-        const { data, error } = await query;
-        if (!error && data) {
+
+        if (allData.length > 0) {
           const allStored = this.getStorage<Registration[]>('registrations', []);
           const numAffl = Number(afflNo);
           const otherRegs = afflNo ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
-          const normalizedData = data.map((r: Record<string, any>) => ({ ...r, college_affl_no: Number(r.college_affl_no), item_id: Number(r.item_id) }));
+          const normalizedData = allData.map((r: Record<string, any>) => ({
+            ...r,
+            college_affl_no: Number(r.college_affl_no),
+            item_id: Number(r.item_id),
+            cic_no: r.cic_no ? Number(r.cic_no) : undefined,
+          }));
           this.setStorage('registrations', afflNo ? [...otherRegs, ...normalizedData] : normalizedData);
           this.repairLegacyRegistrations();
+          this.broadcastGlobalSync('registrations', { count: normalizedData.length });
           return this.getRegistrations(afflNo);
         }
       } catch (err) {

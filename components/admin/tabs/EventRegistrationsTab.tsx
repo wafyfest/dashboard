@@ -92,8 +92,14 @@ export function EventRegistrationsTab() {
 
   // Keep registrations synced with live Supabase database on mount & refresh
   useEffect(() => {
-    festService.fetchRegistrationsForCollege().catch(() => null);
-  }, [refreshKey]);
+    let isMounted = true;
+    festService.fetchRegistrationsForCollege().then(() => {
+      if (isMounted) triggerRefresh();
+    }).catch(() => null);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Group registrations by item_id (only for items in this roster)
   const itemRegistrationsMap = useMemo(() => {

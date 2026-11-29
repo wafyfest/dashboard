@@ -143,7 +143,7 @@ export function StageControllerResultView({
 
     return eventRegs.map(reg => {
       const col = colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
-      const stu = reg.student || findStudentByIdentifier(students, reg.chest_no, reg.college_affl_no);
+      const stu = reg.student || findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
       const cleanChest = (reg.chest_no || '').trim().toUpperCase();
       const letterEntry = codeLetters.find(
         cl => Number(cl.item_id) === Number(selectedEventId) && (cl.chest_no || '').trim().toUpperCase() === cleanChest

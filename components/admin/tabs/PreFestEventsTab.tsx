@@ -412,8 +412,8 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         });
       } else if (reg.student) {
         if (!rosterParticipants.some(rp => rp.id === reg.student!.id)) rosterParticipants.push(reg.student);
-      } else if (reg.chest_no) {
-        const found = findStudentByIdentifier(studentsList, reg.chest_no, colAffl);
+      } else if (reg.chest_no || reg.cic_no) {
+        const found = findStudentByIdentifier(studentsList, reg.cic_no || reg.chest_no, colAffl);
         if (found && !rosterParticipants.some(rp => rp.id === found.id)) rosterParticipants.push(found);
       }
 
@@ -973,8 +973,8 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                       });
                     } else if (reg.student) {
                       if (!rosterParticipants.some(rp => rp.id === reg.student!.id)) rosterParticipants.push(reg.student);
-                    } else if (reg.chest_no) {
-                      const found = findStudentByIdentifier(studentsList, reg.chest_no, colAffl);
+                    } else if (reg.chest_no || reg.cic_no) {
+                      const found = findStudentByIdentifier(studentsList, reg.cic_no || reg.chest_no, colAffl);
                       if (found && !rosterParticipants.some(rp => rp.id === found.id)) rosterParticipants.push(found);
                     }
 

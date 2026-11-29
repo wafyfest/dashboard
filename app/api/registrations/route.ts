@@ -16,19 +16,43 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const collegeAfflNo = url.searchParams.get('collegeAfflNo');
 
-    let query = auth.db.from('registrations').select('*').order('created_at', { ascending: true });
-    if (auth.role === 'college') {
-      if (!auth.collegeAfflNo) {
-        return NextResponse.json({ error: 'No college affiliation associated with this account.' }, { status: 403 });
+    const pageSize = 1000;
+    let allData: any[] = [];
+    let page = 0;
+    let hasMore = true;
+
+    while (hasMore) {
+      let pageQuery = auth.db
+        .from('registrations')
+        .select('*')
+        .order('created_at', { ascending: true })
+        .range(page * pageSize, (page + 1) * pageSize - 1);
+
+      if (auth.role === 'college') {
+        if (!auth.collegeAfflNo) {
+          return NextResponse.json({ error: 'No college affiliation associated with this account.' }, { status: 403 });
+        }
+        pageQuery = pageQuery.eq('college_affl_no', auth.collegeAfflNo);
+      } else if (collegeAfflNo) {
+        pageQuery = pageQuery.eq('college_affl_no', Number(collegeAfflNo));
       }
-      query = query.eq('college_affl_no', auth.collegeAfflNo);
-    } else if (collegeAfflNo) {
-      query = query.eq('college_affl_no', Number(collegeAfflNo));
+
+      const { data, error } = await pageQuery;
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+      if (data && data.length > 0) {
+        allData = allData.concat(data);
+        if (data.length < pageSize) {
+          hasMore = false;
+        } else {
+          page++;
+        }
+      } else {
+        hasMore = false;
+      }
     }
 
-    const { data, error } = await query;
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ registrations: data || [] });
+    return NextResponse.json({ registrations: allData });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to fetch registrations' }, { status: 500 });
   }

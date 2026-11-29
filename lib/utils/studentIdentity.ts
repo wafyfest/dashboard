@@ -368,11 +368,11 @@ export function registrationContainsStudent(
     }
   }
 
-  // If allStudents is provided, resolve registration.chest_no to student object and compare
-  if (allStudents && registration.chest_no) {
+  // If allStudents is provided, resolve registration.cic_no or chest_no to student object and compare
+  if (allStudents && (registration.cic_no || registration.chest_no)) {
     const resolvedRegStudent = findStudentByIdentifier(
       allStudents,
-      registration.chest_no,
+      registration.cic_no || registration.chest_no,
       registration.college_affl_no
     );
     if (resolvedRegStudent && isSameStudent(resolvedRegStudent, studentOrIdentifier)) {

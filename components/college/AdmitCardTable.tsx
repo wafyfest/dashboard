@@ -72,6 +72,7 @@ export function AdmitCardTable({
 
     offstageRegistrations.forEach(r => {
       addKey(r.chest_no);
+      if ((r as any).cic_no) addKey((r as any).cic_no);
       if (r.student?.id) registeredKeys.add(r.student.id);
       addKey(r.student?.chest_no);
       addKey(r.student?.admission_no ?? r.student?.cic_no ?? r.student?.cic_number);

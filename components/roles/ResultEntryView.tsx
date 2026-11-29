@@ -369,7 +369,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
             (cleanChest && (r.chest_no || '').trim().toUpperCase() === cleanChest) ||
             (Number(r.college_affl_no) === Number(reg.college_affl_no) && isSpecialGroupEvent(selectedScoringItem))
           );
-          const stu = reg.student || (cleanChest ? findStudentByIdentifier(students, cleanChest, reg.college_affl_no) : undefined);
+          const stu = reg.student || (cleanChest ? findStudentByIdentifier(students, reg.cic_no || cleanChest, reg.college_affl_no) : undefined);
           const col = reg.college || colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
 
           const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
