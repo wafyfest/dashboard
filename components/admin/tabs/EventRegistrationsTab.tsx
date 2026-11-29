@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge, ItemModeBadge, ItemTypeBadge, ScreeningStatusBadge } from '@/components/ui/badge';
@@ -84,10 +84,16 @@ export function EventRegistrationsTab() {
     students.forEach(s => {
       if (s.chest_no) map.set(String(s.chest_no).toLowerCase(), s);
       if (s.admission_no) map.set(String(s.admission_no).toLowerCase(), s);
+      if (s.cic_no) map.set(String(s.cic_no).toLowerCase(), s);
       if (s.id) map.set(String(s.id).toLowerCase(), s);
     });
     return map;
   }, [students]);
+
+  // Keep registrations synced with live Supabase database on mount & refresh
+  useEffect(() => {
+    festService.fetchRegistrationsForCollege().catch(() => null);
+  }, [refreshKey]);
 
   // Group registrations by item_id (only for items in this roster)
   const itemRegistrationsMap = useMemo(() => {
@@ -112,7 +118,8 @@ export function EventRegistrationsTab() {
             class: 'College Entry',
             phase: 'Special',
           } as Student)
-        : (findStudentByIdentifier(students, r.chest_no, r.college_affl_no) ||
+        : (findStudentByIdentifier(students, r.cic_no || r.chest_no, r.college_affl_no) ||
+           (r.cic_no ? studentMap.get(String(r.cic_no).toLowerCase()) : undefined) ||
            (r.chest_no ? studentMap.get(r.chest_no.toLowerCase()) : undefined));
 
       const lateRow = lateRegistrations.find(
@@ -728,6 +735,19 @@ export function EventRegistrationsTab() {
               className="h-8 text-xs font-medium"
             >
               Collapse All
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={async () => {
+                await festService.fetchRegistrationsForCollege();
+                triggerRefresh();
+              }}
+              className="h-8 text-xs font-semibold gap-1.5 whitespace-nowrap cursor-pointer"
+              title="Sync latest live registrations from database"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
             </Button>
             <Button
               size="xs"
