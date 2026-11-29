@@ -4811,8 +4811,9 @@ class FestService {
         const rItemId = r.registration?.item_id || (r.registration?.item as any)?.item_id;
         const rCode = (r.registration?.item as any)?.item_code || (r.registration?.item as any)?.code;
         return Number(rAffl) === numAffl && (
-          (finalItemId && Number(rItemId) === finalItemId) ||
-          (resolvedEventCode && rCode === resolvedEventCode)
+          finalItemId
+            ? Number(rItemId) === finalItemId
+            : Boolean(resolvedEventCode && rCode === resolvedEventCode)
         );
       })) {
         return;
