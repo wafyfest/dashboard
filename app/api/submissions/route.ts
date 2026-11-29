@@ -398,6 +398,7 @@ export async function POST(req: NextRequest) {
     if (action === 'pay_replacement') {
       const repId = String(body?.replacementId ?? '').trim();
       const rzpPaymentId = String(body?.razorpayPaymentId ?? '').trim();
+      const receiptUrl = body?.receiptUrl ? String(body.receiptUrl).trim() : null;
       if (!repId || !rzpPaymentId) {
         return NextResponse.json({ error: 'replacementId and razorpayPaymentId are required.' }, { status: 400 });
       }
@@ -437,6 +438,7 @@ export async function POST(req: NextRequest) {
             payment_reason: 'replacement',
             payment_method: 'razorpay',
             razorpay_payment_id: rzpPaymentId,
+            receipt_url: receiptUrl,
             status: 'verified',
             item_id: (rep.registration as any)?.item_id || null,
             notes: `Replacement fee payment verified for replacement request #${repId}`,
@@ -456,6 +458,7 @@ export async function POST(req: NextRequest) {
           payment_status: 'verified',
           payment_id: paymentRecord?.id || null,
           razorpay_payment_id: rzpPaymentId,
+          receipt_url: receiptUrl || rep.receipt_url || null,
           fee_amount: Number(paymentRecord?.amount || rep.fee_amount || 200),
           updated_at: new Date().toISOString(),
         })

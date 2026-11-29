@@ -2611,6 +2611,7 @@ class FestService {
     eventCode?: string;
     notes?: string;
     trackingToken?: string;
+    receiptUrl?: string;
   }): Promise<{ success: boolean; payment?: CollegePayment; error?: string }> {
     try {
       const res = await fetch('/api/payments', {
@@ -4673,13 +4674,18 @@ class FestService {
     return { success: false, error: 'Replacement not found' };
   }
 
-  public async payReplacement(replacementId: string, razorpayPaymentId: string): Promise<{ success: boolean; error?: string }> {
+  public async payReplacement(
+    replacementId: string,
+    razorpayPaymentId: string,
+    receiptUrl?: string
+  ): Promise<{ success: boolean; error?: string }> {
     if (supabase) {
       try {
         const res = await this.postServerApi<{ success: boolean; error?: string }>('/api/submissions', {
           action: 'pay_replacement',
           replacementId,
           razorpayPaymentId,
+          receiptUrl,
         });
         if (res.success) {
           await this.syncWithSupabase(undefined, true);

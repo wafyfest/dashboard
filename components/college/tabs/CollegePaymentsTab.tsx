@@ -59,6 +59,7 @@ export function CollegePaymentsTab({
   const [manualPayId, setManualPayId] = useState('');
   const [manualPayAmount, setManualPayAmount] = useState('');
   const [manualPayReason, setManualPayReason] = useState('late_fine');
+  const [manualReceiptUrl, setManualReceiptUrl] = useState('');
   const [manualPayNotes, setManualPayNotes] = useState('');
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
   const [manualSubmitSuccess, setManualSubmitSuccess] = useState(false);
@@ -159,11 +160,13 @@ export function CollegePaymentsTab({
     setIsSubmittingManual(true);
     setManualSubmitError('');
     try {
+      const cleanReceiptUrl = manualReceiptUrl.trim() || undefined;
       const res = await festService.submitCollegePayment({
         collegeAfflNo: numAffl,
         amount: cleanAmt,
         razorpayPaymentId: cleanId,
         paymentReason: manualPayReason,
+        receiptUrl: cleanReceiptUrl,
         notes: manualPayNotes ? `Manual submission: ${manualPayNotes}` : 'Manual reference submission from college panel',
       });
 
@@ -171,6 +174,7 @@ export function CollegePaymentsTab({
         setManualSubmitSuccess(true);
         setManualPayId('');
         setManualPayAmount('');
+        setManualReceiptUrl('');
         setManualPayNotes('');
         triggerRefresh?.();
         onRefresh?.();
@@ -699,6 +703,17 @@ export function CollegePaymentsTab({
                           <span className="font-mono text-xs font-bold text-[var(--text-primary)] block">
                             {pay.razorpay_payment_id || 'Direct Manual Submission'}
                           </span>
+                          {pay.receipt_url && (
+                            <a
+                              href={pay.receipt_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline mt-0.5"
+                              title="Open Google Drive Receipt in new tab"
+                            >
+                              <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                            </a>
+                          )}
                           {pay.tracking_token && (
                             <span className="font-mono text-[10px] text-[var(--text-muted)] block">
                               Token: {pay.tracking_token}
@@ -886,6 +901,25 @@ export function CollegePaymentsTab({
                       <option value="wsf_fund">WSF Event Fund</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)] font-heading">
+                      Receipt Proof Link (Google Drive / Cloud Screenshot)
+                    </label>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Recommended</span>
+                  </div>
+                  <input
+                    type="url"
+                    placeholder="https://drive.google.com/file/d/..."
+                    value={manualReceiptUrl}
+                    onChange={e => setManualReceiptUrl(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-sans rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  />
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    Upload your payment screenshot to Google Drive (set access to &quot;Anyone with link&quot;) and paste here for easy committee verification.
+                  </p>
                 </div>
 
                 <div className="space-y-1">

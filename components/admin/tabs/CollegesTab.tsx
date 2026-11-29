@@ -1450,6 +1450,17 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                               <span>Amount: <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">₹{Number(payment.amount).toLocaleString('en-IN')}</strong></span>
                               {payment.created_at && <span>Recorded: {formatIstDisplay(payment.created_at)}</span>}
                               {payment.payer_email && <span>Payer: {payment.payer_email}</span>}
+                              {payment.receipt_url && (
+                                <a
+                                  href={payment.receipt_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-sans font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                                  title="Open Google Drive Receipt in new tab"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> Drive Proof
+                                </a>
+                              )}
                               {isAllocated && (
                                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
                                   <Check className="w-3 h-3" /> Allocated to Event #{payment.allocated_to_item_id}

@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
     const itemId = body?.itemId != null ? Number(body.itemId) : null;
     const eventCode = body?.eventCode ? String(body.eventCode).trim() : null;
     const notes = body?.notes ? String(body.notes).trim() : null;
+    const receiptUrl = body?.receiptUrl ? String(body.receiptUrl).trim() : null;
 
     // If Admin is submitting/recording a payment, settle directly via stored procedure
     if (auth.role === 'admin' || auth.role === 'convenor') {
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest) {
         razorpay_payment_id: razorpayPaymentId,
         item_id: itemId,
         event_code: eventCode,
+        receipt_url: receiptUrl,
         status: 'pending',
         notes: notes || 'Submitted by college coordinator for verification',
       })

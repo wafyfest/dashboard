@@ -7,7 +7,7 @@ import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
-import { CheckCircle2, FileText } from 'lucide-react';
+import { CheckCircle2, FileText, ExternalLink } from 'lucide-react';
 import { CollegePayment } from '@/lib/types/fest';
 import { downloadPaymentReceipt } from '@/lib/utils/paymentReceiptPdf';
 
@@ -134,6 +134,17 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                                 {rep.razorpay_payment_id}
                               </span>
                             )}
+                            {rep.receipt_url && (
+                              <a
+                                href={rep.receipt_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                                title="Open Google Drive Receipt in new tab"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              </a>
+                            )}
                             {rep.razorpay_payment_id && (
                               <button
                                 onClick={() => {
@@ -144,6 +155,7 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                                     payment_reason: 'replacement',
                                     payment_method: 'razorpay',
                                     razorpay_payment_id: rep.razorpay_payment_id,
+                                    receipt_url: rep.receipt_url,
                                     status: 'verified',
                                     settled_at: rep.created_at || new Date().toISOString(),
                                     created_at: rep.created_at || new Date().toISOString()
@@ -158,12 +170,36 @@ export function ReplacementsTab({ onRefresh }: ReplacementsTabProps) {
                             )}
                           </div>
                         ) : rep.payment_status === 'waived' ? (
-                          <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
+                          <div className="flex flex-col items-center">
+                            <Badge variant="outline" className="text-[10px] font-mono">Waived</Badge>
+                            {rep.receipt_url && (
+                              <a
+                                href={rep.receipt_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5 mt-0.5"
+                                title="Open Google Drive Receipt in new tab"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              </a>
+                            )}
+                          </div>
                         ) : (
                           <div className="flex flex-col items-center gap-1">
                             <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
                               Unpaid (₹{rep.fee_amount || 200})
                             </Badge>
+                            {rep.receipt_url && (
+                              <a
+                                href={rep.receipt_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[9px] font-sans font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
+                                title="Open Google Drive Receipt in new tab"
+                              >
+                                <ExternalLink className="w-2.5 h-2.5" /> Drive Proof
+                              </a>
+                            )}
                             {rep.status === 'Pending' && (
                               <button
                                 type="button"

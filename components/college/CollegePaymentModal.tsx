@@ -56,6 +56,7 @@ export function CollegePaymentModal({
   const [copiedToken, setCopiedToken] = useState(false);
   const [showManualRef, setShowManualRef] = useState(false);
   const [razorpayPaymentId, setRazorpayPaymentId] = useState('');
+  const [receiptDriveUrl, setReceiptDriveUrl] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -108,6 +109,7 @@ export function CollegePaymentModal({
     setIsSubmitting(true);
     setErrorMessage('');
     try {
+      const cleanReceiptUrl = receiptDriveUrl.trim() || undefined;
       const res = await festService.submitCollegePayment({
         collegeAfflNo: college.affl_no,
         amount,
@@ -116,12 +118,13 @@ export function CollegePaymentModal({
         itemId,
         eventCode: itemCode,
         trackingToken: token,
+        receiptUrl: cleanReceiptUrl,
         notes: `Paid online for ${reasonLabel} - ${itemCode || ''} (ID: ${cleanId})`,
       });
 
       if (res.success) {
         if (replacementId) {
-          await festService.payReplacement(replacementId, cleanId);
+          await festService.payReplacement(replacementId, cleanId, cleanReceiptUrl);
         }
         setSubmitSuccess(true);
         if (onPaymentSuccess) onPaymentSuccess();
@@ -131,6 +134,7 @@ export function CollegePaymentModal({
           setSubmitSuccess(false);
           setShowManualRef(false);
           setRazorpayPaymentId('');
+          setReceiptDriveUrl('');
         }, 2500);
       } else {
         setErrorMessage(res.error || 'Failed to record payment reference.');
@@ -278,27 +282,52 @@ export function CollegePaymentModal({
               <p className="text-xs text-rose-500 font-medium">{errorMessage}</p>
             )}
 
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={razorpayPaymentId}
-                onChange={e => setRazorpayPaymentId(e.target.value)}
-                placeholder="e.g. pay_Q8s7D9f0a or Bank UTR"
-                className="flex-1 px-3 py-2 text-xs font-mono font-bold bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
-                required
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isSubmitting || !razorpayPaymentId.trim()}
-                className="shrink-0 font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-              >
-                {isSubmitting ? 'Recording...' : 'Confirm'}
-              </Button>
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                  Razorpay Payment ID / Bank UTR <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={razorpayPaymentId}
+                  onChange={e => setRazorpayPaymentId(e.target.value)}
+                  placeholder="e.g. pay_Q8s7D9f0a or Bank UTR"
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1 flex items-center justify-between">
+                  <span>Receipt Proof Link (Google Drive / Cloud Screenshot)</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Recommended</span>
+                </label>
+                <input
+                  type="url"
+                  value={receiptDriveUrl}
+                  onChange={e => setReceiptDriveUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/..."
+                  className="w-full px-3 py-2 text-xs font-sans bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                />
+                <p className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                  Upload screenshot or PDF receipt to Google Drive (set access to &quot;Anyone with link&quot;) and paste the link here.
+                </p>
+              </div>
+
+              <div className="pt-1 flex items-center justify-between">
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  Tip: Payment ID starts with <code className="font-mono font-bold">pay_</code> on your Razorpay receipt.
+                </p>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSubmitting || !razorpayPaymentId.trim()}
+                  className="shrink-0 font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                >
+                  {isSubmitting ? 'Recording...' : 'Confirm Payment'}
+                </Button>
+              </div>
             </div>
-            <p className="text-[10px] text-[var(--text-muted)]">
-              Tip: The Payment ID is shown on your Razorpay success receipt screen (starts with `pay_`).
-            </p>
           </form>
         )}
 

@@ -670,6 +670,7 @@ export interface CollegePayment {
   allocated_to_item_id?: number | null;
   settled_at?: string | null;
   notes?: string | null;
+  receipt_url?: string | null;
   created_at: string;
   updated_at?: string;
   events?: {
@@ -858,6 +859,7 @@ export interface Replacement {
   payment_id?: string | null;
   razorpay_payment_id?: string | null;
   payment_status?: 'unpaid' | 'verified' | 'waived';
+  receipt_url?: string | null;
   admin_remarks?: string | null;
   registration?: Registration;
   original_student?: Student;
