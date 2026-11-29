@@ -49,6 +49,23 @@ export function CollegeReplacementsTab({
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [payingReplacement, setPayingReplacement] = useState<Replacement | null>(null);
 
+  const itemMap = React.useMemo(() => {
+    const map = new Map<number, Item>();
+    allItems.forEach(i => {
+      if (i.item_id) map.set(Number(i.item_id), i);
+      if (i.id) map.set(Number(i.id), i);
+    });
+    return map;
+  }, [allItems]);
+
+  const regMap = React.useMemo(() => {
+    const map = new Map<string, Registration>();
+    registrations.forEach(r => {
+      if (r.id) map.set(String(r.id), r);
+    });
+    return map;
+  }, [registrations]);
+
   const pendingCount = replacements.filter(r => r.status === 'Pending').length;
   const approvedCount = replacements.filter(r => r.status === 'Approved').length;
   const rejectedCount = replacements.filter(r => r.status === 'Rejected').length;
@@ -60,7 +77,23 @@ export function CollegeReplacementsTab({
     const origName = rep.original_student?.name || rep.original_student?.full_name || '';
     const repName = rep.replacement_student?.name || rep.replacement_student?.full_name || '';
     const reason = rep.reason || '';
-    return origName.toLowerCase().includes(term) || repName.toLowerCase().includes(term) || reason.toLowerCase().includes(term);
+
+    const reg = rep.registration || (rep.registration_id ? regMap.get(String(rep.registration_id)) : undefined);
+    const itm = (rep.registration?.item) ||
+                (reg?.item) ||
+                (reg?.item_id ? itemMap.get(Number(reg.item_id)) : null) ||
+                ((rep as any).item_id ? itemMap.get(Number((rep as any).item_id)) : null) ||
+                ((rep as any).event_code ? allItems.find(i => i.item_code === (rep as any).event_code || i.code === (rep as any).event_code) : null);
+    const eventName = itm?.name_eng || itm?.name || rep.registration?.item?.name || (rep as any).event_name || '';
+    const eventCode = itm?.item_code || itm?.code || (rep.registration?.item as any)?.item_code || (rep as any).event_code || '';
+
+    return (
+      origName.toLowerCase().includes(term) ||
+      repName.toLowerCase().includes(term) ||
+      reason.toLowerCase().includes(term) ||
+      eventName.toLowerCase().includes(term) ||
+      eventCode.toLowerCase().includes(term)
+    );
   });
 
   return (
@@ -192,6 +225,7 @@ export function CollegeReplacementsTab({
           <Table containerClassName="rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
             <TableHeader>
               <TableRow>
+                <TableHead>Event</TableHead>
                 <TableHead>Original Participant</TableHead>
                 <TableHead>Replacement Participant</TableHead>
                 <TableHead>Reason / Notes</TableHead>
@@ -203,7 +237,7 @@ export function CollegeReplacementsTab({
             <TableBody>
               {filteredReplacements.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-14 text-center">
+                  <TableCell colSpan={7} className="py-14 text-center">
                     <div className="max-w-sm mx-auto space-y-2">
                       <div className="w-10 h-10 rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center mx-auto border border-[var(--border-subtle)]">
                         <AlertCircle className="w-5 h-5" />
@@ -218,18 +252,46 @@ export function CollegeReplacementsTab({
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredReplacements.map(rep => (
-                  <TableRow key={rep.id}>
-                    <TableCell>
-                      <div className="font-heading font-bold text-xs sm:text-sm text-[var(--text-primary)]">
-                        {rep.original_student?.name || rep.original_student?.full_name || rep.original_student_id}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5">
-                        {(rep.original_student?.cic_no || rep.original_student?.admission_no || rep.original_student?.chest_no)
-                          ? `CIC: ${rep.original_student?.cic_no || rep.original_student?.admission_no || rep.original_student?.chest_no}`
-                          : `ID: ${rep.original_student_id}`}
-                      </div>
-                    </TableCell>
+                filteredReplacements.map(rep => {
+                  const reg = rep.registration || (rep.registration_id ? regMap.get(String(rep.registration_id)) : undefined);
+                  const itm = (rep.registration?.item) ||
+                              (reg?.item) ||
+                              (reg?.item_id ? itemMap.get(Number(reg.item_id)) : null) ||
+                              ((rep as any).item_id ? itemMap.get(Number((rep as any).item_id)) : null) ||
+                              ((rep as any).event_code ? allItems.find(i => i.item_code === (rep as any).event_code || i.code === (rep as any).event_code) : null);
+                  const eventCode = itm?.item_code || itm?.code || (rep.registration?.item as any)?.item_code || (rep.registration?.item as any)?.code || (rep as any).event_code || '';
+                  const eventName = itm?.name_eng || itm?.name || rep.registration?.item?.name || (rep as any).event_name || (eventCode ? `Event ${eventCode}` : '—');
+                  const category = itm?.category || itm?.phase || '';
+
+                  return (
+                    <TableRow key={rep.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {eventCode && (
+                            <span className="font-mono text-amber-500 font-bold text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
+                              {eventCode}
+                            </span>
+                          )}
+                          <span className="font-heading font-semibold text-xs sm:text-sm text-[var(--text-primary)]">
+                            {eventName}
+                          </span>
+                        </div>
+                        {category && (
+                          <span className="text-[10px] text-[var(--text-muted)] font-mono block mt-0.5">
+                            {category}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-heading font-bold text-xs sm:text-sm text-[var(--text-primary)]">
+                          {rep.original_student?.name || rep.original_student?.full_name || rep.original_student_id}
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5">
+                          {(rep.original_student?.cic_no || rep.original_student?.admission_no || rep.original_student?.chest_no)
+                            ? `CIC: ${rep.original_student?.cic_no || rep.original_student?.admission_no || rep.original_student?.chest_no}`
+                            : `ID: ${rep.original_student_id}`}
+                        </div>
+                      </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <ArrowRight className="w-3.5 h-3.5 text-[var(--f-saffron)] shrink-0" />
@@ -334,7 +396,8 @@ export function CollegeReplacementsTab({
                       {rep.created_at ? new Date(rep.created_at).toLocaleDateString() : 'N/A'}
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

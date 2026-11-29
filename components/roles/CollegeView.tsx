@@ -813,6 +813,7 @@ export function CollegeView() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-[var(--bg-subtle)]/90 backdrop-blur-sm">
+                    <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Event</TableHead>
                     <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Original Participant</TableHead>
                     <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Replacement Participant</TableHead>
                     <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Reason</TableHead>
@@ -823,28 +824,57 @@ export function CollegeView() {
                 <TableBody>
                   {replacements.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center py-6 text-[var(--text-muted)]">
+                      <TableCell colSpan={6} className="text-center py-6 text-[var(--text-muted)]">
                         No replacement requests submitted
                       </TableCell>
                     </TableRow>
                   ) : (
-                    replacements.map(r => (
-                      <TableRow key={r.id} className="hover:bg-[var(--bg-subtle)]/50 transition-colors">
-                        <TableCell className="font-heading font-bold text-xs sm:text-sm text-[var(--text-primary)]">
-                          {r.original_student?.name || r.original_student?.full_name || r.original_student_id}
-                        </TableCell>
-                        <TableCell className="font-heading font-bold text-xs sm:text-sm text-emerald-700 dark:text-emerald-400">
-                          {r.replacement_student?.name || r.replacement_student?.full_name || r.replacement_student_id}
-                        </TableCell>
-                        <TableCell className="text-xs text-[var(--text-secondary)] max-w-sm">{r.reason}</TableCell>
-                        <TableCell>
-                          <AppealStatusBadge status={r.status || 'Pending'} />
-                        </TableCell>
-                        <TableCell className="font-mono text-xs text-[var(--text-muted)]">
-                          {r.created_at ? new Date(r.created_at).toLocaleDateString() : 'N/A'}
-                        </TableCell>
-                      </TableRow>
-                    ))
+                    replacements.map(r => {
+                      const reg = r.registration || registrations.find(reg => reg.id === r.registration_id);
+                      const itm = (r.registration?.item) ||
+                                  (reg?.item) ||
+                                  (reg?.item_id ? allItems.find(i => Number(i.item_id || i.id) === Number(reg.item_id)) : null) ||
+                                  ((r as any).item_id ? allItems.find(i => Number(i.item_id || i.id) === Number((r as any).item_id)) : null) ||
+                                  ((r as any).event_code ? allItems.find(i => i.item_code === (r as any).event_code || i.code === (r as any).event_code) : null);
+                      const eventCode = itm?.item_code || itm?.code || (r.registration?.item as any)?.item_code || (r as any).event_code || '';
+                      const eventName = itm?.name_eng || itm?.name || r.registration?.item?.name || (r as any).event_name || (eventCode ? `Event ${eventCode}` : '—');
+                      const category = itm?.category || itm?.phase || '';
+
+                      return (
+                        <TableRow key={r.id} className="hover:bg-[var(--bg-subtle)]/50 transition-colors">
+                          <TableCell>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {eventCode && (
+                                <span className="font-mono text-amber-500 font-bold text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20">
+                                  {eventCode}
+                                </span>
+                              )}
+                              <span className="font-heading font-semibold text-xs text-[var(--text-primary)]">
+                                {eventName}
+                              </span>
+                            </div>
+                            {category && (
+                              <span className="text-[10px] text-[var(--text-muted)] font-mono block mt-0.5">
+                                {category}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="font-heading font-bold text-xs sm:text-sm text-[var(--text-primary)]">
+                            {r.original_student?.name || r.original_student?.full_name || r.original_student_id}
+                          </TableCell>
+                          <TableCell className="font-heading font-bold text-xs sm:text-sm text-emerald-700 dark:text-emerald-400">
+                            {r.replacement_student?.name || r.replacement_student?.full_name || r.replacement_student_id}
+                          </TableCell>
+                          <TableCell className="text-xs text-[var(--text-secondary)] max-w-sm">{r.reason}</TableCell>
+                          <TableCell>
+                            <AppealStatusBadge status={r.status || 'Pending'} />
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[var(--text-muted)]">
+                            {r.created_at ? new Date(r.created_at).toLocaleDateString() : 'N/A'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>
