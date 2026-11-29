@@ -23,6 +23,8 @@ async function runIntegrityCheck() {
     'registrations',
     'late_registrations',
     'entry_locks',
+    'college_payments',
+    'replacements',
     'event_deadline_settings',
     'fest_settings',
   ];

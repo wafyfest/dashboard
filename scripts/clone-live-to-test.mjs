@@ -84,6 +84,7 @@ const TABLES_IN_ORDER = [
   'fest_settings',
   'event_deadline_settings',
   'entry_locks',
+  'college_payments',
   'registrations',
   'late_registrations',
   'prefest_registration_settings',
@@ -174,6 +175,66 @@ async function cloneDatabase() {
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'single_row_only' AND conrelid = 'public.fest_settings'::regclass) THEN
         ALTER TABLE public.fest_settings ADD CONSTRAINT single_row_only CHECK ((id = 1));
       END IF;
+
+      -- Ensure college_payments table exists with all modern columns
+      CREATE TABLE IF NOT EXISTS public.college_payments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        college_affl_no INT NOT NULL REFERENCES public.colleges(affl_no) ON DELETE CASCADE,
+        amount INT NOT NULL CHECK (amount > 0),
+        payment_reason TEXT NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'razorpay',
+        razorpay_payment_id TEXT UNIQUE,
+        tracking_token TEXT,
+        item_id INT REFERENCES public.events(item_id) ON DELETE SET NULL,
+        event_code TEXT,
+        payer_name TEXT,
+        payer_phone TEXT,
+        payer_email TEXT,
+        status TEXT NOT NULL DEFAULT 'verified' CHECK (status IN ('pending', 'verified', 'rejected')),
+        allocated_to_item_id INT REFERENCES public.events(item_id) ON DELETE SET NULL,
+        settled_at TIMESTAMPTZ DEFAULT now(),
+        verified_at TIMESTAMPTZ,
+        rejected_at TIMESTAMPTZ,
+        bank_reference TEXT,
+        rejection_reason TEXT,
+        notes TEXT,
+        receipt_url TEXT,
+        raw_payload JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+
+      ALTER TABLE public.college_payments
+        ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS bank_reference TEXT,
+        ADD COLUMN IF NOT EXISTS rejection_reason TEXT,
+        ADD COLUMN IF NOT EXISTS receipt_url TEXT,
+        ADD COLUMN IF NOT EXISTS allocated_to_item_id INT REFERENCES public.events(item_id) ON DELETE SET NULL;
+
+      ALTER TABLE public.late_registrations
+        ADD COLUMN IF NOT EXISTS is_paid BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ NULL,
+        ADD COLUMN IF NOT EXISTS payment_id UUID NULL REFERENCES public.college_payments(id) ON DELETE SET NULL;
+
+      ALTER TABLE public.replacements
+        ADD COLUMN IF NOT EXISTS fee_amount NUMERIC NOT NULL DEFAULT 100,
+        ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid',
+        ADD COLUMN IF NOT EXISTS payment_id UUID REFERENCES public.college_payments(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT NULL,
+        ADD COLUMN IF NOT EXISTS receipt_url TEXT NULL,
+        ADD COLUMN IF NOT EXISTS admin_remarks TEXT NULL;
+
+      ALTER TABLE public.colleges
+        ADD COLUMN IF NOT EXISTS place TEXT,
+        ADD COLUMN IF NOT EXISTS fine_status BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS manual_fine_amount NUMERIC NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS fine_reason TEXT,
+        ADD COLUMN IF NOT EXISTS manual_lock_override BOOLEAN NOT NULL DEFAULT false;
+
+      ALTER TABLE public.fest_settings
+        ADD COLUMN IF NOT EXISTS fine_payment_blocked BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS replacement_fee NUMERIC NOT NULL DEFAULT 100;
     END $$;
 
     -- Disable user triggers during bulk migration
@@ -212,6 +273,7 @@ async function cloneDatabase() {
       public.entry_locks,
       public.event_deadline_settings,
       public.fest_settings,
+      public.college_payments,
       public.max_participation,
       public.chest_no,
       public.students,
@@ -223,7 +285,7 @@ async function cloneDatabase() {
   console.log('✅ Constraints verified, tables truncated & bulk triggers safely disabled on TEST.\n');
 
   // STEP 2: Mirror All Public Tables
-  console.log('📦 STEP 2/4: Transferring 29 Public Tables from LIVE ➔ TEST...');
+  console.log(`📦 STEP 2/4: Transferring ${TABLES_IN_ORDER.length} Public Tables from LIVE ➔ TEST...`);
   const tableStats = [];
 
   for (const table of TABLES_IN_ORDER) {

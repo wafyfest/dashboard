@@ -33,6 +33,7 @@ const TABLES = [
   'results',
   'appeals',
   'entry_locks',
+  'college_payments',
   'event_deadline_settings',
   'fest_settings',
   'max_participation',

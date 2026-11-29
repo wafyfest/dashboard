@@ -65,12 +65,14 @@ async function showStatus() {
       const { count: colCount, error: colErr } = await sb.from('colleges').select('*', { count: 'exact', head: true });
       const { count: stuCount, error: stuErr } = await sb.from('students').select('*', { count: 'exact', head: true });
       const { count: regCount, error: regErr } = await sb.from('registrations').select('*', { count: 'exact', head: true });
+      const { count: payCount } = await sb.from('college_payments').select('*', { count: 'exact', head: true });
+      const { count: repCount } = await sb.from('replacements').select('*', { count: 'exact', head: true });
 
       if (colErr) {
         console.log(`Connection Status : ⚠️ Connected with table warning: ${colErr.message}`);
       } else {
         console.log(`Connection Status : 🟢 Healthy (Accessible)`);
-        console.log(`Snapshot Counts   : Colleges: ${colCount}, Students: ${stuCount}, Registrations: ${regCount}`);
+        console.log(`Snapshot Counts   : Colleges: ${colCount}, Students: ${stuCount}, Registrations: ${regCount}, Payments: ${payCount ?? 0}, Replacements: ${repCount ?? 0}`);
       }
     } catch (err) {
       console.log(`Connection Status : ❌ Failed to connect: ${err.message}`);
