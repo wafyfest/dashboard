@@ -75,7 +75,8 @@ BEGIN
     END IF;
 
     UPDATE public.registrations
-    SET chest_no = v_new_stu.cic_no::text
+    SET cic_no = v_new_stu.cic_no,
+        chest_no = v_new_stu.cic_no::text
     WHERE id = v_reg.id
     RETURNING chest_no INTO v_new_chest_no;
 
@@ -86,10 +87,11 @@ BEGIN
 
     IF v_old_chest_no <> '' AND v_new_chest_no IS NOT NULL AND v_old_chest_no IS DISTINCT FROM v_new_chest_no THEN
       UPDATE public.late_registrations
-      SET chest_no = v_new_chest_no
+      SET cic_no = v_new_stu.cic_no,
+          chest_no = v_new_chest_no
       WHERE item_id = v_reg.item_id
         AND college_affl_no = v_reg.college_affl_no
-        AND TRIM(chest_no) = v_old_chest_no
+        AND (TRIM(chest_no) = v_old_chest_no OR cic_no = v_orig_stu.cic_no)
         AND NOT EXISTS (
           SELECT 1 FROM public.late_registrations other
           WHERE other.item_id = v_reg.item_id AND TRIM(other.chest_no) = v_new_chest_no
