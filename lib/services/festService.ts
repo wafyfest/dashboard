@@ -4779,11 +4779,35 @@ class FestService {
 
       const numAffl = Number(p.college_affl_no);
       const itmId = p.item_id ? Number(p.item_id) : undefined;
-      const itm = items.find(i => Number(i.item_id || i.id) === itmId || (p.event_code && (i.item_code === p.event_code || i.code === p.event_code)));
+      
+      let resolvedEventCode = p.event_code;
+      if (!resolvedEventCode && p.notes) {
+        const match = p.notes.match(/\b([A-Z]{2}\d{3})\b/);
+        if (match) resolvedEventCode = match[1];
+      }
+
+      const itm = itmId
+        ? items.find(i => Number(i.item_id || i.id) === itmId)
+        : items.find(i => resolvedEventCode && (i.item_code === resolvedEventCode || i.code === resolvedEventCode));
+
+      const finalItemId = itm ? Number(itm.item_id || itm.id) : itmId;
+
+      // Skip if a formal replacement already exists for this college and item
+      if (list.some(r => {
+        const rAffl = r.registration?.college_affl_no || r.original_student?.college_affl_no || (r as any).college_affl_no;
+        const rItemId = r.registration?.item_id || (r.registration?.item as any)?.item_id;
+        const rCode = (r.registration?.item as any)?.item_code || (r.registration?.item as any)?.code;
+        return Number(rAffl) === numAffl && (
+          (finalItemId && Number(rItemId) === finalItemId) ||
+          (resolvedEventCode && rCode === resolvedEventCode)
+        );
+      })) {
+        return;
+      }
 
       const reg = registrations.find(r =>
         Number(r.college_affl_no) === numAffl &&
-        (itmId ? Number(r.item_id) === itmId : (p.event_code ? (r as any).event_code === p.event_code : false))
+        (finalItemId ? Number(r.item_id) === finalItemId : (resolvedEventCode ? (r as any).event_code === resolvedEventCode : false))
       );
 
       const origStudent = reg ? findStudentByIdentifier(students, reg.cic_no || reg.chest_no, numAffl) : undefined;
@@ -4794,7 +4818,7 @@ class FestService {
         original_student_id: origStudent?.id || '',
         replacement_student_id: '',
         reason: p.notes || 'Direct replacement receipt submitted by college coordinator',
-        status: (p.status === 'verified' ? 'Approved' : 'Pending') as AppealStatus,
+        status: 'Pending' as AppealStatus,
         created_at: p.created_at || new Date().toISOString(),
         fee_amount: p.amount ? Math.min(Number(p.amount), 100) : 100,
         payment_id: p.id,
