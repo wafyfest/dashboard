@@ -27,21 +27,17 @@ export async function GET(req: NextRequest) {
         original_student:students!original_student_id (
           id,
           name,
-          admission_no,
           college_affl_no,
           class,
           phase,
-          chest_no,
           cic_no
         ),
         replacement_student:students!replacement_student_id (
           id,
           name,
-          admission_no,
           college_affl_no,
           class,
           phase,
-          chest_no,
           cic_no
         )
       `)
