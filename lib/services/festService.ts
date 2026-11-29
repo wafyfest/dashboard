@@ -1637,6 +1637,7 @@ class FestService {
 
   public getCollegeFineSummary(afflNoOrId: number | string): {
     totalAutoFine: number;
+    paidAutoFine: number;
     waivedAutoFine: number;
     pendingAutoFine: number;
     manualFine: number;
@@ -1648,6 +1649,7 @@ class FestService {
     if (!college) {
       return {
         totalAutoFine: 0,
+        paidAutoFine: 0,
         waivedAutoFine: 0,
         pendingAutoFine: 0,
         manualFine: 0,
@@ -1659,13 +1661,16 @@ class FestService {
 
     const lateRegs = this.getLateRegistrations(college.affl_no);
     let totalAutoFine = 0;
+    let paidAutoFine = 0;
     let waivedAutoFine = 0;
     let pendingAutoFine = 0;
 
     for (const lr of lateRegs) {
       const amount = Number(lr.fine_amount) || 0;
       totalAutoFine += amount;
-      if (lr.is_waived) {
+      if (lr.is_paid) {
+        paidAutoFine += amount;
+      } else if (lr.is_waived) {
         waivedAutoFine += amount;
       } else {
         pendingAutoFine += amount;
@@ -1679,6 +1684,7 @@ class FestService {
 
     return {
       totalAutoFine,
+      paidAutoFine,
       waivedAutoFine,
       pendingAutoFine,
       manualFine,

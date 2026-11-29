@@ -94,6 +94,7 @@ export function CollegePaymentsTab({
     if (!numAffl || isNaN(numAffl)) {
       return {
         totalAutoFine: 0,
+        paidAutoFine: 0,
         waivedAutoFine: 0,
         pendingAutoFine: 0,
         manualFine: 0,
@@ -111,13 +112,13 @@ export function CollegePaymentsTab({
     return festService.getLateRegistrations(numAffl);
   }, [numAffl, refreshKey, timeTick]);
 
-  // Group late entries into pending vs waived
+  // Group late entries into pending vs settled (paid/waived)
   const pendingLateEntries = useMemo(() => {
-    return lateRegistrations.filter(r => !r.is_waived);
+    return lateRegistrations.filter(r => !r.is_waived && !r.is_paid);
   }, [lateRegistrations]);
 
-  const waivedLateEntries = useMemo(() => {
-    return lateRegistrations.filter(r => Boolean(r.is_waived));
+  const settledLateEntries = useMemo(() => {
+    return lateRegistrations.filter(r => Boolean(r.is_waived || r.is_paid));
   }, [lateRegistrations]);
 
   // Reactive Payments Ledger
@@ -281,6 +282,7 @@ export function CollegePaymentsTab({
             </div>
             <p className="text-[11px] text-[var(--text-secondary)]">
               {pendingLateEntries.length} event{pendingLateEntries.length !== 1 ? 's' : ''} pending
+              {fineSummary.paidAutoFine > 0 && ` · ₹${fineSummary.paidAutoFine.toLocaleString('en-IN')} paid`}
               {fineSummary.waivedAutoFine > 0 && ` · ₹${fineSummary.waivedAutoFine.toLocaleString('en-IN')} waived`}
             </p>
           </CardContent>
@@ -612,21 +614,22 @@ export function CollegePaymentsTab({
             </>
           )}
 
-          {/* Settled / Waived Fines Section */}
-          {waivedLateEntries.length > 0 && (
+          {/* Settled / Paid / Waived Fines Section */}
+          {settledLateEntries.length > 0 && (
             <Card>
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="text-xs font-heading uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                  Cleared / Waived Fines History ({waivedLateEntries.length})
+                  Cleared & Settled Fines History ({settledLateEntries.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 <div className="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto">
-                  {waivedLateEntries.map((reg, idx) => {
+                  {settledLateEntries.map((reg, idx) => {
                     const itm = itemMap.get(Number(reg.item_id));
                     const itemCode = itm?.item_code || itm?.code || `ITM-${reg.item_id}`;
                     const itemName = itm?.name_eng || itm?.name || `Event #${reg.item_id}`;
+                    const isPaid = Boolean(reg.is_paid);
                     return (
                       <div key={reg.id || idx} className="p-2.5 px-4 flex items-center justify-between text-xs">
                         <div className="flex items-center gap-2">
@@ -644,9 +647,15 @@ export function CollegePaymentsTab({
                           <span className="line-through text-[var(--text-muted)] font-mono text-[11px]">
                             ₹{reg.fine_amount || 500}
                           </span>
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
-                            Cleared
-                          </Badge>
+                          {isPaid ? (
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline text-emerald-500" /> Paid
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] font-mono text-[var(--text-muted)]">
+                              Waived
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     );

@@ -149,19 +149,24 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: 'paymentId, itemId, and collegeAfflNo are required.' }, { status: 400 });
       }
 
-      // Waive the late registration for target item
+      // Mark the late registration as PAID for target item (not waived)
       await auth.db
         .from('late_registrations')
-        .update({ is_waived: true, waived_at: new Date().toISOString() })
+        .update({
+          is_paid: true,
+          paid_at: new Date().toISOString(),
+          payment_id: paymentId,
+        })
         .eq('college_affl_no', afflNo)
         .eq('item_id', targetItemId);
 
-      // Re-evaluate college fine status
+      // Re-evaluate college fine status (unsettled = neither waived nor paid)
       const { data: remainingLate } = await auth.db
         .from('late_registrations')
         .select('id')
         .eq('college_affl_no', afflNo)
         .eq('is_waived', false)
+        .eq('is_paid', false)
         .limit(1);
 
       const { data: col } = await auth.db

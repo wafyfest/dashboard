@@ -120,11 +120,15 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
         lateReason?: string;
         registeredAt?: string;
         isWaived: boolean;
+        isPaid: boolean;
+        paymentId?: string | null;
       }>;
       totalAmount: number;
       pendingAmount: number;
+      paidAmount: number;
       waivedAmount: number;
       isAllWaived: boolean;
+      isAllPaid: boolean;
     }>();
 
     waiveModalLateEntries.forEach(l => {
@@ -140,8 +144,10 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
           entries: [],
           totalAmount: 0,
           pendingAmount: 0,
+          paidAmount: 0,
           waivedAmount: 0,
           isAllWaived: true,
+          isAllPaid: true,
         });
       }
 
@@ -149,7 +155,8 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
       const matchedStudent = findStudentByIdentifier(allStudents, (l as any).cic_no || l.chest_no, collegeForWaiveModal.affl_no);
       const studentName = matchedStudent?.name?.trim() ? matchedStudent.name.trim() : null;
       const amt = Number(l.fine_amount) || (l.fine_tier === 'super_fine' ? 1000 : 500);
-      const isWaived = Boolean(l.is_waived);
+      const isPaid = Boolean(l.is_paid);
+      const isWaived = Boolean(l.is_waived) && !isPaid;
 
       group.entries.push({
         raw: l,
@@ -162,14 +169,21 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
         lateReason: l.late_reason,
         registeredAt: l.registered_at,
         isWaived,
+        isPaid,
+        paymentId: l.payment_id,
       });
 
       group.totalAmount += amt;
-      if (isWaived) {
+      if (isPaid) {
+        group.paidAmount += amt;
+        group.isAllWaived = false;
+      } else if (isWaived) {
         group.waivedAmount += amt;
+        group.isAllPaid = false;
       } else {
         group.pendingAmount += amt;
         group.isAllWaived = false;
+        group.isAllPaid = false;
       }
     });
 
@@ -1296,35 +1310,50 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                               <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[11px] font-mono font-bold">
                                 Pending: ₹{group.pendingAmount.toLocaleString('en-IN')}
                               </Badge>
-                            ) : (
+                            ) : group.paidAmount > 0 && group.waivedAmount === 0 ? (
                               <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[11px] font-mono font-bold">
-                                <Check className="w-3 h-3 mr-1 inline" /> All Waived (₹{group.waivedAmount.toLocaleString('en-IN')})
+                                <Check className="w-3 h-3 mr-1 inline" /> Paid (₹{group.paidAmount.toLocaleString('en-IN')})
+                              </Badge>
+                            ) : group.paidAmount > 0 && group.waivedAmount > 0 ? (
+                              <div className="flex items-center gap-1.5">
+                                <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
+                                  <Check className="w-2.5 h-2.5 mr-0.5 inline" /> Paid ₹{group.paidAmount.toLocaleString('en-IN')}
+                                </Badge>
+                                <Badge variant="outline" className="text-[10px] font-mono text-[var(--text-muted)]">
+                                  Waived ₹{group.waivedAmount.toLocaleString('en-IN')}
+                                </Badge>
+                              </div>
+                            ) : (
+                              <Badge variant="outline" className="text-[11px] font-mono text-[var(--text-muted)]">
+                                <Check className="w-3 h-3 mr-1 inline" /> Waived (₹{group.waivedAmount.toLocaleString('en-IN')})
                               </Badge>
                             )}
 
                             {/* Event-Level Bulk Waiver Button */}
-                            <Button
-                              size="xs"
-                              variant={group.pendingAmount > 0 ? 'destructive' : 'outline'}
-                              disabled={isProcessing}
-                              onClick={() => handleToggleEventWaiver(group.itemId, group.pendingAmount > 0)}
-                              className={`h-6 px-2 text-[11px] font-semibold cursor-pointer ${
-                                group.pendingAmount > 0
-                                  ? 'bg-rose-500 hover:bg-rose-600 text-white'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                              title={
-                                group.pendingAmount > 0
-                                  ? `Waive fines for all entries in ${group.itemCode}`
-                                  : `Reinstate fines for ${group.itemCode}`
-                              }
-                            >
-                              {group.pendingAmount > 0 ? (
-                                <>Waive Event (₹{group.pendingAmount.toLocaleString('en-IN')})</>
-                              ) : (
-                                <>Reinstate Event</>
-                              )}
-                            </Button>
+                            {group.paidAmount === 0 && (
+                              <Button
+                                size="xs"
+                                variant={group.pendingAmount > 0 ? 'destructive' : 'outline'}
+                                disabled={isProcessing}
+                                onClick={() => handleToggleEventWaiver(group.itemId, group.pendingAmount > 0)}
+                                className={`h-6 px-2 text-[11px] font-semibold cursor-pointer ${
+                                  group.pendingAmount > 0
+                                    ? 'bg-rose-500 hover:bg-rose-600 text-white'
+                                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                }`}
+                                title={
+                                  group.pendingAmount > 0
+                                    ? `Waive fines for all entries in ${group.itemCode}`
+                                    : `Reinstate fines for ${group.itemCode}`
+                                }
+                              >
+                                {group.pendingAmount > 0 ? (
+                                  <>Waive Event (₹{group.pendingAmount.toLocaleString('en-IN')})</>
+                                ) : (
+                                  <>Reinstate Event</>
+                                )}
+                              </Button>
+                            )}
                           </div>
                         </div>
 
@@ -1359,26 +1388,36 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false }: CollegesTabPr
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
-                                <span className={`font-mono font-bold text-[11px] ${
-                                  entry.isWaived ? 'line-through text-[var(--text-muted)]' : 'text-rose-500'
-                                }`}>
-                                  ₹{entry.fineAmount.toLocaleString('en-IN')}
-                                </span>
+                                {entry.isPaid ? (
+                                  <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
+                                    <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline text-emerald-500" /> Paid ₹{entry.fineAmount.toLocaleString('en-IN')}
+                                  </Badge>
+                                ) : entry.isWaived ? (
+                                  <Badge variant="outline" className="text-[10px] font-mono text-[var(--text-muted)]">
+                                    Waived ₹{entry.fineAmount.toLocaleString('en-IN')}
+                                  </Badge>
+                                ) : (
+                                  <span className="font-mono font-bold text-[11px] text-rose-500">
+                                    ₹{entry.fineAmount.toLocaleString('en-IN')}
+                                  </span>
+                                )}
 
-                                <Button
-                                  size="xs"
-                                  variant="ghost"
-                                  disabled={isProcessing}
-                                  onClick={() => handleToggleEntryWaiver(entry.raw, !entry.isWaived)}
-                                  className={`h-5 px-1.5 text-[10px] font-semibold cursor-pointer ${
-                                    entry.isWaived
-                                      ? 'text-[var(--text-muted)] hover:text-amber-500'
-                                      : 'text-rose-500 hover:bg-rose-500/10'
-                                  }`}
-                                  title={entry.isWaived ? 'Reinstate fine for this entry' : 'Waive fine for this specific student entry'}
-                                >
-                                  {entry.isWaived ? 'Reinstate' : 'Waive'}
-                                </Button>
+                                {!entry.isPaid && (
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={isProcessing}
+                                    onClick={() => handleToggleEntryWaiver(entry.raw, !entry.isWaived)}
+                                    className={`h-5 px-1.5 text-[10px] font-semibold cursor-pointer ${
+                                      entry.isWaived
+                                        ? 'text-[var(--text-muted)] hover:text-amber-500'
+                                        : 'text-rose-500 hover:bg-rose-500/10'
+                                    }`}
+                                    title={entry.isWaived ? 'Reinstate fine for this entry' : 'Waive fine for this specific student entry'}
+                                  >
+                                    {entry.isWaived ? 'Reinstate' : 'Waive'}
+                                  </Button>
+                                )}
                               </div>
                             </div>
                           ))}

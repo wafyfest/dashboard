@@ -636,6 +636,9 @@ export interface LateRegistration {
   fine_amount?: number | null;
   is_waived?: boolean;
   waived_at?: string | null;
+  is_paid?: boolean;
+  paid_at?: string | null;
+  payment_id?: string | null;
   effective_deadline?: string | null;
   registered_at?: string;
   created_at?: string;
