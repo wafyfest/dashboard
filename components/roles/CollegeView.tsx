@@ -358,8 +358,16 @@ export function CollegeView() {
 
   const handleSubmitReplacement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replacementForm.registrationId || !replacementForm.originalStudentId || !replacementForm.replacementStudentId) {
-      alert('Please complete all substitution fields.');
+    if (!replacementForm.registrationId) {
+      alert('Please select a registered event.');
+      return;
+    }
+    if (!replacementForm.originalStudentId) {
+      alert('Please select the registered student to replace.');
+      return;
+    }
+    if (!replacementForm.replacementStudentId) {
+      alert('Please select the new substitute student.');
       return;
     }
     if (!replacementForm.reason || !replacementForm.reason.trim()) {
@@ -1455,14 +1463,16 @@ export function CollegeView() {
       >
         <form onSubmit={handleSubmitReplacement} className="space-y-4">
           <div>
-            <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Registered Event</label>
+            <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+              Registered Event <span className="text-rose-500 font-bold">* (Mandatory)</span>
+            </label>
             <select
               value={replacementForm.registrationId}
               onChange={e => setReplacementForm({ ...replacementForm, registrationId: e.target.value, originalStudentId: '', replacementStudentId: '' })}
               className="w-full px-3 py-2 text-xs sm:text-sm border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 transition-all shadow-2xs"
               required
             >
-              <option value="">-- Select Registered Event --</option>
+              <option value="">-- Select Registered Event (Mandatory) --</option>
               {Array.from(new Map(registrations.map(r => [r.item_id, r])).values()).map(r => (
                 <option key={r.id} value={r.id}>
                   {r.item?.name || r.item?.name_eng} ({r.item?.code || r.item?.item_code})
@@ -1473,7 +1483,9 @@ export function CollegeView() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Student to Replace</label>
+              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                Student to Replace <span className="text-rose-500 font-bold">* (Mandatory)</span>
+              </label>
               <select
                 value={replacementForm.originalStudentId}
                 onChange={e => setReplacementForm({ ...replacementForm, originalStudentId: e.target.value })}
@@ -1482,7 +1494,7 @@ export function CollegeView() {
                 disabled={!replacementForm.registrationId}
               >
                 <option value="">
-                  {!replacementForm.registrationId ? '-- Select Event First --' : '-- Registered Student --'}
+                  {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Select Registered Student to Replace (Mandatory) --'}
                 </option>
                 {currentEventRegisteredStudents.map(s => (
                   <option key={s.id} value={s.id}>
@@ -1493,7 +1505,9 @@ export function CollegeView() {
             </div>
 
             <div>
-              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">New Substitute Student</label>
+              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                New Substitute Student <span className="text-rose-500 font-bold">* (Mandatory)</span>
+              </label>
               <select
                 value={replacementForm.replacementStudentId}
                 onChange={e => setReplacementForm({ ...replacementForm, replacementStudentId: e.target.value })}
@@ -1502,7 +1516,7 @@ export function CollegeView() {
                 disabled={!replacementForm.registrationId}
               >
                 <option value="">
-                  {!replacementForm.registrationId ? '-- Select Event First --' : '-- Eligible Substitute --'}
+                  {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Select New Substitute Student (Mandatory) --'}
                 </option>
                 {eligibleSubstituteStudents.map(s => (
                   <option key={s.id} value={s.id}>
@@ -1532,7 +1546,27 @@ export function CollegeView() {
             <Button type="button" variant="outline" onClick={() => setIsReplacementModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="saffron">Submit Request</Button>
+            <Button
+              type="submit"
+              variant="saffron"
+              disabled={
+                !replacementForm.registrationId ||
+                !replacementForm.originalStudentId ||
+                !replacementForm.replacementStudentId ||
+                !replacementForm.reason.trim()
+              }
+              className="font-heading font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {!replacementForm.registrationId
+                ? 'Select Registered Event'
+                : !replacementForm.originalStudentId
+                ? 'Select Student to Replace'
+                : !replacementForm.replacementStudentId
+                ? 'Select New Substitute Student'
+                : !replacementForm.reason.trim()
+                ? 'Enter Reason to Submit'
+                : 'Submit Request'}
+            </Button>
           </div>
         </form>
       </Modal>

@@ -716,8 +716,16 @@ export default function CollegePortalPage() {
 
   const handleSubmitReplacement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replacementForm.registrationId || !replacementForm.originalStudentId || !replacementForm.replacementStudentId) {
-      alert('Please complete all substitution fields.');
+    if (!replacementForm.registrationId) {
+      alert('Please select the registered event.');
+      return;
+    }
+    if (!replacementForm.originalStudentId) {
+      alert('Please select the student to replace.');
+      return;
+    }
+    if (!replacementForm.replacementStudentId) {
+      alert('Please select the new substitute student.');
       return;
     }
 
@@ -1600,14 +1608,16 @@ export default function CollegePortalPage() {
         >
           <form onSubmit={handleSubmitReplacement} className="space-y-4">
             <div>
-              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Registered Event</label>
+              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                Registered Event <span className="text-rose-500 font-bold">* (Mandatory)</span>
+              </label>
               <select
                 value={replacementForm.registrationId}
                 onChange={e => setReplacementForm({ ...replacementForm, registrationId: e.target.value, originalStudentId: '', replacementStudentId: '' })}
                 className="w-full px-3 py-2 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 font-sans"
                 required
               >
-                <option value="">-- Select Registered Event --</option>
+                <option value="">-- Select Registered Event (Mandatory) --</option>
                 {Array.from(new Map(registrations.map(r => [r.item_id, r])).values()).map(r => {
                   const itm = r.item || allItems.find(i => Number(i.item_id || i.id) === Number(r.item_id));
                   const isItemRepLocked = itm ? festService.isReplacementLockedForItem(itm, festSettings) : false;
@@ -1629,7 +1639,9 @@ export default function CollegePortalPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">Student to Replace</label>
+                <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                  Student to Replace <span className="text-rose-500 font-bold">* (Mandatory)</span>
+                </label>
                 <select
                   value={replacementForm.originalStudentId}
                   onChange={e => setReplacementForm({ ...replacementForm, originalStudentId: e.target.value })}
@@ -1638,7 +1650,7 @@ export default function CollegePortalPage() {
                   disabled={!replacementForm.registrationId}
                 >
                   <option value="">
-                    {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Registered Student to Replace --'}
+                    {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Select Registered Student to Replace (Mandatory) --'}
                   </option>
                   {currentEventRegisteredStudents.map(s => (
                     <option key={s.id} value={s.id}>
@@ -1649,7 +1661,9 @@ export default function CollegePortalPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">New Substitute Student</label>
+                <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                  New Substitute Student <span className="text-rose-500 font-bold">* (Mandatory)</span>
+                </label>
                 <select
                   value={replacementForm.replacementStudentId}
                   onChange={e => setReplacementForm({ ...replacementForm, replacementStudentId: e.target.value })}
@@ -1658,7 +1672,7 @@ export default function CollegePortalPage() {
                   disabled={!replacementForm.registrationId}
                 >
                   <option value="">
-                    {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Eligible Substitute Student --'}
+                    {!replacementForm.registrationId ? '-- Select Registered Event First --' : '-- Select New Substitute Student (Mandatory) --'}
                   </option>
                   {eligibleSubstituteStudents.map(s => (
                     <option key={s.id} value={s.id}>
@@ -1723,16 +1737,26 @@ export default function CollegePortalPage() {
 
                 {!replacementPaymentVerified ? (
                   <div className="space-y-2 pt-1 border-t border-[var(--border-subtle)]">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         type="button"
                         size="sm"
-                        disabled={!replacementForm.registrationId || replacementLockInfo.isLocked}
+                        disabled={
+                          !replacementForm.registrationId ||
+                          !replacementForm.originalStudentId ||
+                          !replacementForm.replacementStudentId ||
+                          replacementLockInfo.isLocked
+                        }
                         onClick={() => setReplacementPaymentModalOpen(true)}
-                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer shadow-xs w-full sm:w-auto"
+                        className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer shadow-xs w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <CreditCard className="w-3.5 h-3.5 mr-1.5" /> Pay ₹{configuredReplacementFee} via Razorpay
                       </Button>
+                      {(!replacementForm.registrationId || !replacementForm.originalStudentId || !replacementForm.replacementStudentId) && (
+                        <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                          Select the event and both students above first.
+                        </span>
+                      )}
                     </div>
 
                     {replacementPaymentError && (
@@ -1779,6 +1803,12 @@ export default function CollegePortalPage() {
               >
                 {replacementLockInfo.isLocked
                   ? 'Replacements Locked'
+                  : !replacementForm.registrationId
+                  ? 'Select Registered Event'
+                  : !replacementForm.originalStudentId
+                  ? 'Select Student to Replace'
+                  : !replacementForm.replacementStudentId
+                  ? 'Select New Substitute Student'
                   : !replacementForm.reason.trim()
                   ? 'Enter Reason to Submit'
                   : configuredReplacementFee === 0 || replacementPaymentVerified
