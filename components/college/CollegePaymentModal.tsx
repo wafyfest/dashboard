@@ -129,6 +129,11 @@ export function CollegePaymentModal({
     const cleanId = razorpayPaymentId.trim();
     if (!cleanId) return;
 
+    if (!receiptDriveUrl.trim() && !uploadedFileName) {
+      setErrorMessage('A bank receipt (PDF or screenshot) is required. Please upload the receipt or paste a Drive link.');
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMessage('');
     try {
@@ -328,10 +333,14 @@ export function CollegePaymentModal({
 
               <div>
                 <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1 flex items-center justify-between">
-                  <span>Receipt Proof (PDF / Screenshot)</span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Recommended</span>
+                  <span>Receipt Proof (PDF / Screenshot) <span className="text-rose-500">*</span></span>
+                  <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold">Required</span>
                 </label>
-                <label className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-sans rounded-xl border border-dashed border-[var(--border-medium)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors">
+                <label className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-sans rounded-xl border border-dashed bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
+                  !receiptDriveUrl.trim() && !uploadedFileName
+                    ? 'border-rose-400/60 dark:border-rose-500/40'
+                    : 'border-emerald-500/50'
+                }`}>
                   {isUploadingFile ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]" />
@@ -358,7 +367,7 @@ export function CollegePaymentModal({
                   />
                 </label>
 
-                <div className="mt-1.5">
+                  <div className="mt-1.5">
                   <input
                     type="url"
                     value={receiptDriveUrl}
@@ -367,7 +376,11 @@ export function CollegePaymentModal({
                       if (e.target.value) setUploadedFileName('');
                     }}
                     placeholder="Or paste Drive link: https://drive.google.com/..."
-                    className="w-full px-2.5 py-1 text-[11px] font-sans bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                    className={`w-full px-2.5 py-1 text-[11px] font-sans bg-[var(--bg-subtle)] border rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] ${
+                      !receiptDriveUrl.trim() && !uploadedFileName
+                        ? 'border-rose-400/50 dark:border-rose-500/40'
+                        : 'border-[var(--border-subtle)]'
+                    }`}
                   />
                 </div>
               </div>
@@ -379,10 +392,15 @@ export function CollegePaymentModal({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={isSubmitting || !razorpayPaymentId.trim()}
-                  className="shrink-0 font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                  disabled={isSubmitting || !razorpayPaymentId.trim() || (!receiptDriveUrl.trim() && !uploadedFileName)}
+                  className={`shrink-0 font-bold text-white transition-all ${
+                    !receiptDriveUrl.trim() && !uploadedFileName
+                      ? 'bg-gray-400 cursor-not-allowed opacity-60'
+                      : 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+                  }`}
+                  title={!receiptDriveUrl.trim() && !uploadedFileName ? 'Upload a bank receipt before confirming' : ''}
                 >
-                  {isSubmitting ? 'Recording...' : 'Confirm Payment'}
+                  {isSubmitting ? 'Recording...' : (!receiptDriveUrl.trim() && !uploadedFileName) ? '⚠ Upload Receipt First' : 'Confirm Payment'}
                 </Button>
               </div>
             </div>
