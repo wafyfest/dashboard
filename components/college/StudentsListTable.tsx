@@ -57,6 +57,30 @@ export function StudentsListTable({
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   // Load students for this college (cached first, then sync with Supabase)
+  const replacements = useMemo(() => festService.getReplacements(collegeAfflNo), [collegeAfflNo]);
+
+  const { substituteStudentSet, replacedStudentSet } = useMemo(() => {
+    const subSet = new Set<string>();
+    const origSet = new Set<string>();
+
+    replacements.filter(r => r.status === 'Approved').forEach(rep => {
+      const repStu = rep.replacement_student;
+      const origStu = rep.original_student;
+      if (repStu) {
+        [repStu.id, repStu.cic_no, repStu.chest_no, repStu.admission_no, rep.replacement_student_id]
+          .filter(Boolean)
+          .forEach(k => subSet.add(String(k).trim().toUpperCase()));
+      }
+      if (origStu) {
+        [origStu.id, origStu.cic_no, origStu.chest_no, origStu.admission_no, rep.original_student_id]
+          .filter(Boolean)
+          .forEach(k => origSet.add(String(k).trim().toUpperCase()));
+      }
+    });
+
+    return { substituteStudentSet: subSet, replacedStudentSet: origSet };
+  }, [replacements]);
+
   useEffect(() => {
     let isMounted = true;
     const initial = festService.getStudents(collegeAfflNo);
@@ -317,6 +341,25 @@ export function StudentsListTable({
                         <span className="font-heading font-bold text-[var(--text-primary)] text-xs sm:text-sm uppercase tracking-wide">
                           {student.name || student.full_name || 'N/A'}
                         </span>
+                        {(() => {
+                          const stuKeys = [student.id, student.cic_no, student.chest_no, student.admission_no].filter(Boolean).map(v => String(v).trim().toUpperCase());
+                          const isSub = stuKeys.some(k => substituteStudentSet.has(k));
+                          const isRep = stuKeys.some(k => replacedStudentSet.has(k));
+                          return (
+                            <>
+                              {isSub && (
+                                <Badge className="text-[10px] py-0 px-1.5 font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                  Emergency Substitute
+                                </Badge>
+                              )}
+                              {isRep && (
+                                <Badge className="text-[10px] py-0 px-1.5 font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                                  Replaced in Event
+                                </Badge>
+                              )}
+                            </>
+                          );
+                        })()}
                         {student.is_blocked && (
                           <Badge
                             variant="destructive"

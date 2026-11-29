@@ -49,6 +49,15 @@ interface ParticipantRow {
   screeningStatus?: ScreeningStatus;
   screeningRemarks?: string | null;
   blindCode: string;
+  isSubstitute?: boolean;
+  isReplaced?: boolean;
+  substituteInfo?: {
+    originalStudentName?: string;
+    originalStudentCic?: string;
+    replacementStudentName?: string;
+    replacementStudentCic?: string;
+    reason?: string;
+  };
 }
 
 function parseCicSortKey(cic: string): { prefix: string; num: number; raw: string } {
@@ -93,6 +102,11 @@ export function CollegeParticipantsTab({
     [collegeAfflNo, refreshKey]
   );
 
+  const replacements = React.useMemo(
+    () => festService.getReplacements(collegeAfflNo),
+    [collegeAfflNo, refreshKey]
+  );
+
   // Extract flat participant rows with all details
   const participantRows = React.useMemo(() => {
     const list: ParticipantRow[] = [];
@@ -112,6 +126,45 @@ export function CollegeParticipantsTab({
       });
       if (s.college_affl_no) {
         subByItemCollege.set(`${s.item_id}:${s.college_affl_no}`, s);
+      }
+    });
+
+    // Build replacement lookups for this college (approved only)
+    const approvedReplacements = replacements.filter(r => r.status === 'Approved');
+    const substituteMap = new Map<string, any>();
+    const originalReplacedMap = new Map<string, any>();
+
+    approvedReplacements.forEach(rep => {
+      const itmId = Number(rep.registration?.item_id || (rep.registration?.item as any)?.item_id || (rep as any).item_id || 0);
+      const repStu = rep.replacement_student;
+      const origStu = rep.original_student;
+
+      if (repStu) {
+        const identifiers = [
+          repStu.id,
+          repStu.cic_no,
+          repStu.chest_no,
+          repStu.admission_no,
+          rep.replacement_student_id
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+
+        identifiers.forEach(id => {
+          substituteMap.set(`${itmId}:${id}`, rep);
+        });
+      }
+
+      if (origStu) {
+        const identifiers = [
+          origStu.id,
+          origStu.cic_no,
+          origStu.chest_no,
+          origStu.admission_no,
+          rep.original_student_id
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+
+        identifiers.forEach(id => {
+          originalReplacedMap.set(`${itmId}:${id}`, rep);
+        });
       }
     });
 
@@ -168,6 +221,48 @@ export function CollegeParticipantsTab({
           subEntry = subByItemCollege.get(`${itemId}:${r.college_affl_no || collegeAfflNo}`);
         }
 
+        // Check if student is an emergency substitute or was replaced
+        const candidateKeys = [
+          p.id,
+          p.cic_no,
+          p.admission_no,
+          p.chest_no,
+          resolvedChest,
+          cicNo
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+
+        let matchedSubRep: any = null;
+        let matchedOrigRep: any = null;
+
+        for (const k of candidateKeys) {
+          if (!matchedSubRep && substituteMap.has(`${itemId}:${k}`)) {
+            matchedSubRep = substituteMap.get(`${itemId}:${k}`);
+          }
+          if (!matchedOrigRep && originalReplacedMap.has(`${itemId}:${k}`)) {
+            matchedOrigRep = originalReplacedMap.get(`${itemId}:${k}`);
+          }
+        }
+
+        const isSubstitute = Boolean(matchedSubRep);
+        const isReplaced = Boolean(matchedOrigRep);
+        let substituteInfo: any = undefined;
+
+        if (isSubstitute && matchedSubRep) {
+          const orig = matchedSubRep.original_student;
+          substituteInfo = {
+            originalStudentName: orig?.name || orig?.full_name || 'Original Student',
+            originalStudentCic: orig?.cic_no || orig?.admission_no ? String(orig.cic_no || orig.admission_no) : undefined,
+            reason: matchedSubRep.reason,
+          };
+        } else if (isReplaced && matchedOrigRep) {
+          const repStu = matchedOrigRep.replacement_student;
+          substituteInfo = {
+            replacementStudentName: repStu?.name || repStu?.full_name || 'Emergency Substitute',
+            replacementStudentCic: repStu?.cic_no || repStu?.admission_no ? String(repStu.cic_no || repStu.admission_no) : undefined,
+            reason: matchedOrigRep.reason,
+          };
+        }
+
         const uniqueKey = `${itemCode}-${p.id || cicNo || chestNo}`;
         if (!seenKeys.has(uniqueKey)) {
           seenKeys.add(uniqueKey);
@@ -188,8 +283,53 @@ export function CollegeParticipantsTab({
             submissionEntry: subEntry,
             screeningStatus: r.screening_status || 'pending',
             screeningRemarks: r.screening_remarks || null,
-            blindCode
+            blindCode,
+            isSubstitute,
+            isReplaced,
+            substituteInfo
           });
+        }
+      });
+    });
+
+    // Also inject any original students who were replaced in approved requests if not already listed
+    approvedReplacements.forEach(rep => {
+      const orig = rep.original_student;
+      if (!orig) return;
+      const itmId = Number(rep.registration?.item_id || (rep.registration?.item as any)?.item_id || (rep as any).item_id || 0);
+      const itm = rep.registration?.item || festService.getItems().find(i => Number(i.item_id || i.id) === itmId);
+      const itemCode = itm?.code || itm?.item_code || '';
+      const origCic = String(orig.cic_no || orig.admission_no || '—');
+      const repKey = `${itemCode}-${orig.id || origCic}`;
+      if (seenKeys.has(repKey)) return;
+      seenKeys.add(repKey);
+
+      const resolvedChest = getCanonicalChestNo(orig);
+      const repStu = rep.replacement_student;
+
+      list.push({
+        id: `${repKey}-withdrawn`,
+        studentName: orig.name || orig.full_name || 'Original Student',
+        cicNo: origCic,
+        chestNo: resolvedChest !== '—' ? resolvedChest : (orig.chest_no || '—'),
+        category: orig.phase || orig.category || itm?.phase || 'General',
+        itemId: itmId,
+        itemName: itm?.name || itm?.name_eng || 'Event',
+        itemNameMal: itm?.name_mal,
+        itemCode,
+        itemType: itm?.item_type || (itm?.point_type === 'group' ? 'Group' : 'Single'),
+        itemMode: itm?.mode,
+        itemIsSubmission: isSubmissionEvent(itm),
+        itemIsScreening: isScreeningEvent(itm),
+        submissionEntry: undefined,
+        screeningStatus: 'pending',
+        screeningRemarks: null,
+        blindCode: 'Replaced',
+        isReplaced: true,
+        substituteInfo: {
+          replacementStudentName: repStu?.name || repStu?.full_name || 'Emergency Substitute',
+          replacementStudentCic: repStu?.cic_no || repStu?.admission_no ? String(repStu.cic_no || repStu.admission_no) : undefined,
+          reason: rep.reason,
         }
       });
     });
@@ -201,7 +341,7 @@ export function CollegeParticipantsTab({
     });
 
     return list;
-  }, [registrations, submissions, collegeAfflNo, sortAsc]);
+  }, [registrations, submissions, replacements, collegeAfflNo, collegeName, sortAsc]);
 
   // Unique Category options for dropdown
   const categoryOptions = React.useMemo(() => {
@@ -257,7 +397,11 @@ export function CollegeParticipantsTab({
           p.chestNo.toLowerCase().includes(q) ||
           p.itemName.toLowerCase().includes(q) ||
           p.itemCode.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q);
+          p.category.toLowerCase().includes(q) ||
+          (p.substituteInfo?.originalStudentName && p.substituteInfo.originalStudentName.toLowerCase().includes(q)) ||
+          (p.substituteInfo?.originalStudentCic && p.substituteInfo.originalStudentCic.toLowerCase().includes(q)) ||
+          (p.substituteInfo?.replacementStudentName && p.substituteInfo.replacementStudentName.toLowerCase().includes(q)) ||
+          (p.substituteInfo?.replacementStudentCic && p.substituteInfo.replacementStudentCic.toLowerCase().includes(q));
         if (!matches) return false;
       }
       return true;
@@ -288,6 +432,7 @@ export function CollegeParticipantsTab({
         collegeAfflNo,
         participants: filteredRows.map(r => ({
           ...r,
+          studentName: r.studentName + (r.isSubstitute ? ' [Substitute]' : r.isReplaced ? ' [Replaced]' : ''),
           itemMode: formatPdfItemMode({
             mode: r.itemMode,
             is_submission: r.itemIsSubmission,
@@ -465,14 +610,41 @@ export function CollegeParticipantsTab({
               </TableRow>
             ) : (
               filteredRows.map((p, index) => (
-                <TableRow key={p.id}>
+                <TableRow
+                  key={p.id}
+                  className={p.isReplaced ? 'bg-rose-500/[0.04] opacity-80' : undefined}
+                >
                   <TableCell className="text-center font-mono font-medium text-[var(--text-muted)]">
                     {index + 1}
                   </TableCell>
                   <TableCell>
-                    <div className="font-heading font-bold text-[var(--text-primary)] text-xs sm:text-sm">
-                      {p.studentName}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`font-heading font-bold text-xs sm:text-sm ${p.isReplaced ? 'text-[var(--text-muted)] line-through decoration-rose-500/50' : 'text-[var(--text-primary)]'}`}>
+                        {p.studentName}
+                      </span>
+                      {p.isSubstitute && (
+                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9.5px] py-0 px-1.5 font-bold shadow-2xs">
+                          Emergency Substitute
+                        </Badge>
+                      )}
+                      {p.isReplaced && (
+                        <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[9.5px] py-0 px-1.5 font-bold shadow-2xs">
+                          Replaced
+                        </Badge>
+                      )}
                     </div>
+                    {p.isSubstitute && p.substituteInfo?.originalStudentName && (
+                      <div className="text-[10px] text-amber-700 dark:text-amber-400 font-medium font-sans mt-0.5">
+                        Substituted for: <span className="font-semibold">{p.substituteInfo.originalStudentName}</span>
+                        {p.substituteInfo.originalStudentCic && ` (CIC: ${p.substituteInfo.originalStudentCic})`}
+                      </div>
+                    )}
+                    {p.isReplaced && p.substituteInfo?.replacementStudentName && (
+                      <div className="text-[10px] text-rose-600 dark:text-rose-400 font-medium font-sans mt-0.5">
+                        Replaced by: <span className="font-semibold">{p.substituteInfo.replacementStudentName}</span>
+                        {p.substituteInfo.replacementStudentCic && ` (CIC: ${p.substituteInfo.replacementStudentCic})`}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">

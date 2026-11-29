@@ -34,6 +34,7 @@ import {
   College,
   Student,
   Registration,
+  Replacement,
   SubmissionEntry,
   ScreeningStatus,
   getEffectiveStageMode,
@@ -74,11 +75,32 @@ export function EventRegistrationsTab() {
   const registrations = useMemo(() => festService.getRegistrations(), [refreshKey]);
   const lateRegistrations = useMemo(() => festService.getLateRegistrations(), [refreshKey]);
   const submissions = useMemo(() => festService.getSubmissionEntries(), [refreshKey]);
+  const replacements = useMemo(() => festService.getReplacements(), [refreshKey]);
   const [updatingScreeningKey, setUpdatingScreeningKey] = useState<string | null>(null);
 
   // Pre-index lookups
   const itemMap = useMemo(() => new Map(items.map(i => [Number(i.item_id), i])), [items]);
   const collegeMap = useMemo(() => new Map(colleges.map(c => [Number(c.affl_no), c])), [colleges]);
+
+  // Index approved replacements by item_id and substitute student identifiers
+  const substituteMap = useMemo(() => {
+    const map = new Map<string, Replacement>();
+    replacements.filter(r => r.status === 'Approved').forEach(rep => {
+      const itmId = Number(rep.registration?.item_id || (rep.registration?.item as any)?.item_id || (rep as any).item_id || 0);
+      const repStu = rep.replacement_student;
+      if (repStu) {
+        const keys = [
+          repStu.id,
+          repStu.cic_no,
+          repStu.chest_no,
+          repStu.admission_no,
+          rep.replacement_student_id
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+        keys.forEach(k => map.set(`${itmId}:${k}`, rep));
+      }
+    });
+    return map;
+  }, [replacements]);
   const studentMap = useMemo(() => {
     const map = new Map<string, Student>();
     students.forEach(s => {
@@ -1136,6 +1158,24 @@ export function EventRegistrationsTab() {
                                   : undefined;
                                 const screenStatus = p.registration.screening_status || 'pending';
 
+                                const itmId = Number(item.item_id || item.id || 0);
+                                const stuKeys = [
+                                  p.student?.id,
+                                  p.student?.cic_no,
+                                  p.student?.admission_no,
+                                  p.student?.chest_no,
+                                  p.registration.cic_no,
+                                  p.registration.chest_no
+                                ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+
+                                let matchedRep: Replacement | undefined;
+                                for (const k of stuKeys) {
+                                  if (substituteMap.has(`${itmId}:${k}`)) {
+                                    matchedRep = substituteMap.get(`${itmId}:${k}`);
+                                    break;
+                                  }
+                                }
+
                                 return (
                                   <TableRow
                                     key={p.id}
@@ -1153,9 +1193,22 @@ export function EventRegistrationsTab() {
                                           {initials}
                                         </div>
                                         <div className="space-y-0.5 min-w-0">
-                                          <div className="font-heading font-bold text-[var(--text-primary)] text-xs truncate max-w-[170px]" title={stuName}>
-                                            {stuName}
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <div className="font-heading font-bold text-[var(--text-primary)] text-xs truncate max-w-[170px]" title={stuName}>
+                                              {stuName}
+                                            </div>
+                                            {matchedRep && (
+                                              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-bold px-1.5 py-0 shadow-2xs">
+                                                Emergency Substitute
+                                              </Badge>
+                                            )}
                                           </div>
+                                          {matchedRep && (
+                                            <div className="text-[10px] text-amber-700 dark:text-amber-400 font-sans font-medium">
+                                              Replaced: {matchedRep.original_student?.name || matchedRep.original_student?.full_name || 'Original Student'}
+                                              {matchedRep.original_student?.cic_no ? ` (CIC: ${matchedRep.original_student.cic_no})` : ''}
+                                            </div>
+                                          )}
                                           <div className="flex items-center gap-1.5">
                                             <button
                                               type="button"

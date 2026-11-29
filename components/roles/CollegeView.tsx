@@ -549,8 +549,24 @@ export function CollegeView() {
                       <TableCell>
                         <div className="font-heading font-bold text-xs sm:text-sm text-[var(--text-primary)]">{item.name}</div>
                         {reg && reg.participants && reg.participants.length > 0 && (
-                          <div className="text-[11px] text-[var(--text-muted)] mt-0.5 font-sans">
-                            Participants: {reg.participants.map(p => `${p.full_name || p.name} (${getCanonicalChestNo(p)})`).join(', ')}
+                          <div className="text-[11px] text-[var(--text-muted)] mt-0.5 font-sans flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span>Participants:</span>
+                            {reg.participants.map((p, pIdx) => {
+                              const itmId = Number(item.item_id || item.id || 0);
+                              const pKeys = [p.id, p.cic_no, p.admission_no, p.chest_no].filter(Boolean).map(v => String(v).trim().toUpperCase());
+                              const isSub = replacements.some(r => r.status === 'Approved' && (Number(r.registration?.item_id || (r.registration?.item as any)?.item_id || (r as any).item_id || 0) === itmId) && pKeys.some(k => [r.replacement_student_id, r.replacement_student?.cic_no, r.replacement_student?.chest_no, r.replacement_student?.admission_no].filter(Boolean).map(x => String(x).trim().toUpperCase()).includes(k)));
+                              return (
+                                <span key={p.id || pIdx} className="inline-flex items-center gap-1">
+                                  <span>{p.full_name || p.name} ({getCanonicalChestNo(p)})</span>
+                                  {isSub && (
+                                    <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-bold px-1 py-0 shadow-2xs">
+                                      Emergency Substitute
+                                    </Badge>
+                                  )}
+                                  {pIdx < reg.participants!.length - 1 && <span className="mr-0.5">,</span>}
+                                </span>
+                              );
+                            })}
                           </div>
                         )}
                       </TableCell>

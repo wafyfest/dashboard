@@ -23,6 +23,26 @@ export async function GET(req: NextRequest) {
           chest_no,
           cic_no,
           created_at
+        ),
+        original_student:students!original_student_id (
+          id,
+          name,
+          admission_no,
+          college_affl_no,
+          class,
+          phase,
+          chest_no,
+          cic_no
+        ),
+        replacement_student:students!replacement_student_id (
+          id,
+          name,
+          admission_no,
+          college_affl_no,
+          class,
+          phase,
+          chest_no,
+          cic_no
         )
       `)
       .order('created_at', { ascending: false });

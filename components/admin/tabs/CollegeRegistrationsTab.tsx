@@ -38,6 +38,7 @@ import {
   Result,
   Registration,
   RegistrationLog,
+  Replacement,
   isCategoryMatching,
   normalizeCategoryKey,
   getEffectiveStageMode,
@@ -103,6 +104,56 @@ export function CollegeRegistrationsTab({
   const schedules = useMemo(() => festService.getSchedules(), [refreshKey]);
   const registrationLogs = useMemo(() => festService.getRegistrationLogs(), [refreshKey]);
   const lateRegistrationsFromTable = useMemo(() => festService.getLateRegistrations(), [refreshKey]);
+  const replacements = useMemo(() => festService.getReplacements(), [refreshKey]);
+
+  // Index approved replacements
+  const { substituteMap, originalReplacedMap, substituteStudentSet, replacedStudentSet } = useMemo(() => {
+    const subMap = new Map<string, Replacement>();
+    const origMap = new Map<string, Replacement>();
+    const subSet = new Set<string>();
+    const origSet = new Set<string>();
+
+    replacements.filter(r => r.status === 'Approved').forEach(rep => {
+      const itmId = Number(rep.registration?.item_id || (rep.registration?.item as any)?.item_id || (rep as any).item_id || 0);
+      const repStu = rep.replacement_student;
+      const origStu = rep.original_student;
+
+      if (repStu) {
+        const keys = [
+          repStu.id,
+          repStu.cic_no,
+          repStu.chest_no,
+          repStu.admission_no,
+          rep.replacement_student_id
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+        keys.forEach(k => {
+          subMap.set(`${itmId}:${k}`, rep);
+          subSet.add(k);
+        });
+      }
+
+      if (origStu) {
+        const keys = [
+          origStu.id,
+          origStu.cic_no,
+          origStu.chest_no,
+          origStu.admission_no,
+          rep.original_student_id
+        ].filter(Boolean).map(v => String(v).trim().toUpperCase());
+        keys.forEach(k => {
+          origMap.set(`${itmId}:${k}`, rep);
+          origSet.add(k);
+        });
+      }
+    });
+
+    return {
+      substituteMap: subMap,
+      originalReplacedMap: origMap,
+      substituteStudentSet: subSet,
+      replacedStudentSet: origSet
+    };
+  }, [replacements]);
 
   // Selected College State
   const [internalSelectedAffl, setInternalSelectedAffl] = useState<number>(() => {
@@ -1095,9 +1146,12 @@ export function CollegeRegistrationsTab({
                                     </option>
                                     {registeredStudentObjects.map(stu => {
                                       const stuChest = getCanonicalChestNo(stu);
+                                      const itmId = Number(item.item_id);
+                                      const stuKeys = [stu.id, stu.cic_no, stu.chest_no, stu.admission_no].filter(Boolean).map(v => String(v).trim().toUpperCase());
+                                      const isSub = stuKeys.some(k => substituteMap.has(`${itmId}:${k}`));
                                       return (
                                         <option key={stu.id || stuChest} value={stu.id || stuChest} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                                          {stuChest} — {stu.name} ({stu.phase || stu.category || 'Cat'})
+                                          {stuChest} — {stu.name}{isSub ? ' ⚡ [Substitute]' : ''} ({stu.phase || stu.category || 'Cat'})
                                         </option>
                                       );
                                     })}
@@ -1355,6 +1409,25 @@ export function CollegeRegistrationsTab({
                                     <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
                                       {chestNo}
                                     </span>
+                                    {(() => {
+                                      const stuKeys = [stu.id, stu.cic_no, stu.chest_no, stu.admission_no].filter(Boolean).map(v => String(v).trim().toUpperCase());
+                                      const isSub = stuKeys.some(k => substituteStudentSet.has(k));
+                                      const isRep = stuKeys.some(k => replacedStudentSet.has(k));
+                                      return (
+                                        <>
+                                          {isSub && (
+                                            <Badge className="text-[9px] py-0 px-1.5 font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                              Emergency Substitute
+                                            </Badge>
+                                          )}
+                                          {isRep && (
+                                            <Badge className="text-[9px] py-0 px-1.5 font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                                              Replaced in Event
+                                            </Badge>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
                                     {stu.is_blocked && (
                                       <Badge
                                         variant="destructive"
@@ -2261,11 +2334,46 @@ export function CollegeRegistrationsTab({
                         <TableBody>
                           {stuItems.map(item => {
                             const sched = stuSchedules.find(s => s.item_id === item.item_id);
+                            const itmId = Number(item.item_id || item.id || 0);
+                            const stuKeys = [stu.id, stu.cic_no, stu.chest_no, stu.admission_no].filter(Boolean).map(v => String(v).trim().toUpperCase());
+                            let repAsSub: Replacement | undefined;
+                            let repAsOrig: Replacement | undefined;
+                            for (const k of stuKeys) {
+                              if (!repAsSub && substituteMap.has(`${itmId}:${k}`)) {
+                                repAsSub = substituteMap.get(`${itmId}:${k}`);
+                              }
+                              if (!repAsOrig && originalReplacedMap.has(`${itmId}:${k}`)) {
+                                repAsOrig = originalReplacedMap.get(`${itmId}:${k}`);
+                              }
+                            }
+
                             return (
                               <TableRow key={item.item_id} className="border-b border-[var(--border-subtle)]/60 hover:bg-[var(--bg-subtle)]/60 transition-colors">
                                 <TableCell className="font-mono font-black text-xs py-2 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">{item.code}</TableCell>
                                 <TableCell className="font-semibold text-xs text-[var(--text-primary)] py-2">
-                                  {item.name}
+                                  <div className={repAsOrig ? 'line-through text-[var(--text-muted)]' : ''}>{item.name}</div>
+                                  {repAsSub && (
+                                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                      <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-bold px-1.5 py-0 shadow-2xs">
+                                        Emergency Substitute
+                                      </Badge>
+                                      <span className="text-[10px] text-amber-700 dark:text-amber-400 font-sans">
+                                        Substituted for: {repAsSub.original_student?.name || repAsSub.original_student?.full_name || 'Original Student'}
+                                        {repAsSub.original_student?.cic_no ? ` (CIC: ${repAsSub.original_student.cic_no})` : ''}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {repAsOrig && (
+                                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                      <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[9px] font-bold px-1.5 py-0 shadow-2xs">
+                                        Replaced
+                                      </Badge>
+                                      <span className="text-[10px] text-rose-600 dark:text-rose-400 font-sans">
+                                        Replaced by: {repAsOrig.replacement_student?.name || repAsOrig.replacement_student?.full_name || 'Substitute'}
+                                        {repAsOrig.replacement_student?.cic_no ? ` (CIC: ${repAsOrig.replacement_student.cic_no})` : ''}
+                                      </span>
+                                    </div>
+                                  )}
                                 </TableCell>
                                 <TableCell className="py-2">
                                   <ItemTypeBadge type={item.item_type} mode={item.mode} isSubmission={isSubmissionEvent(item)} isScreening={isScreeningEvent(item)} size="sm" />

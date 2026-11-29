@@ -4861,8 +4861,8 @@ class FestService {
         const students = this.getStudents();
         const registrations = this.getRegistrations();
         const enrichedReplacements: Replacement[] = rawReplacements.map((r: any) => {
-          const orig = findStudentByIdentifier(students, r.original_student_id);
-          const rep = findStudentByIdentifier(students, r.replacement_student_id);
+          const orig = r.original_student || findStudentByIdentifier(students, r.original_student_id);
+          const rep = r.replacement_student || findStudentByIdentifier(students, r.replacement_student_id);
           const reg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
           return {
             ...r,
