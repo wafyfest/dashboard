@@ -125,11 +125,11 @@ export function CollegePaymentsTab({
     return lateRegistrations.filter(r => Boolean(r.is_waived || r.is_paid));
   }, [lateRegistrations]);
 
-  // Reactive Payments Ledger
+  // Reactive Payments Ledger (prioritizes fresh server fetch)
   const payments = useMemo(() => {
     if (!numAffl || isNaN(numAffl)) return [];
-    const fromStorage = festService.getCollegePayments(numAffl);
-    return fromStorage.length > 0 ? fromStorage : paymentsList;
+    if (paymentsList && paymentsList.length > 0) return paymentsList;
+    return festService.getCollegePayments(numAffl);
   }, [numAffl, refreshKey, paymentsList]);
 
   // Pending payments awaiting verification
@@ -185,7 +185,7 @@ export function CollegePaymentsTab({
       if (explicitPayment) {
         return { reg, fineAmt, pendingPayment: explicitPayment, isCovered: true };
       }
-      if (pool >= fineAmt && generalPendingPayments.length > 0) {
+      if (pool > 0 && generalPendingPayments.length > 0) {
         pool -= fineAmt;
         return { reg, fineAmt, pendingPayment: generalPendingPayments[0], isCovered: true };
       }
@@ -197,9 +197,18 @@ export function CollegePaymentsTab({
     return lateEntriesWithPaymentStatus.filter(e => !e.isCovered);
   }, [lateEntriesWithPaymentStatus]);
 
+  // Net remaining unpaid fine amount that has NOT been submitted for verification yet
   const unsubmittedFineAmount = useMemo(() => {
-    return unsubmittedLateEntries.reduce((sum, e) => sum + e.fineAmt, 0);
-  }, [unsubmittedLateEntries]);
+    const totalGrossLateFines = pendingLateEntries.reduce((sum, e) =>
+      sum + (Number(e.fine_amount) || (e.fine_tier === 'super_fine' ? 1000 : 500)),
+      0
+    );
+    const unsubmittedManual = pendingManualPayment ? 0 : Number(fineSummary.manualFine || 0);
+    const grossTotal = totalGrossLateFines + unsubmittedManual;
+
+    // Remaining strictly excludes any already submitted pending payments
+    return Math.max(0, grossTotal - totalPendingAmount);
+  }, [pendingLateEntries, pendingManualPayment, fineSummary.manualFine, totalPendingAmount]);
 
   // Quick lookup maps
   const itemMap = useMemo(() => {
@@ -374,7 +383,7 @@ export function CollegePaymentsTab({
               ₹{fineSummary.netFine.toLocaleString('en-IN')}
             </div>
             {fineSummary.netFine > 0 ? (
-              unsubmittedFineAmount === 0 && (!fineSummary.manualFine || pendingManualPayment) ? (
+              unsubmittedFineAmount === 0 ? (
                 <div className="mt-2 py-1.5 px-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center justify-center gap-1.5 text-xs font-bold">
                   <Clock className="w-3.5 h-3.5 animate-pulse text-amber-500" />
                   <span>₹{totalPendingAmount.toLocaleString('en-IN')} Verification Pending</span>
@@ -390,7 +399,7 @@ export function CollegePaymentsTab({
                   }`}
                   onClick={() => setPaymentModalData({
                     isOpen: true,
-                    amount: unsubmittedFineAmount + (pendingManualPayment ? 0 : fineSummary.manualFine),
+                    amount: unsubmittedFineAmount,
                     reasonCode: 'ALL',
                     reasonLabel: totalPendingAmount > 0 ? 'Remaining Outstanding Fines' : 'All Outstanding Fines',
                   })}
@@ -401,7 +410,7 @@ export function CollegePaymentsTab({
                     </>
                   ) : (
                     <>
-                      <CreditCard className="w-3.5 h-3.5" /> {totalPendingAmount > 0 ? `Pay Remaining (₹${(unsubmittedFineAmount + (pendingManualPayment ? 0 : fineSummary.manualFine)).toLocaleString('en-IN')})` : 'Pay All Fines'}
+                      <CreditCard className="w-3.5 h-3.5" /> {totalPendingAmount > 0 ? `Pay Remaining (₹${unsubmittedFineAmount.toLocaleString('en-IN')})` : 'Pay All Fines'}
                     </>
                   )}
                 </Button>
@@ -676,10 +685,10 @@ export function CollegePaymentsTab({
                   <CardHeader className="p-4 pb-2">
                     <CardTitle className="text-sm font-heading flex items-center justify-between gap-3 flex-wrap">
                       <span>Itemized Event Fines Pending Clearance ({pendingLateEntries.length})</span>
-                      {unsubmittedLateEntries.length === 0 ? (
+                      {unsubmittedLateEntries.length === 0 || unsubmittedFineAmount === 0 ? (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                           <Clock className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
-                          <span>₹{fineSummary.pendingAutoFine.toLocaleString('en-IN')} Awaiting Verification</span>
+                          <span>₹{(totalPendingAmount || fineSummary.pendingAutoFine).toLocaleString('en-IN')} Awaiting Verification</span>
                         </span>
                       ) : (
                         <Button
