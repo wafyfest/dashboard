@@ -21,8 +21,10 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Sparkles,
-  CalendarClock
+  CalendarClock,
+  Printer
 } from 'lucide-react';
+import { PrintScheduleModal } from '../PrintScheduleModal';
 
 interface EventsScheduleTabProps {
   items: Item[];
@@ -38,6 +40,7 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('all');
   const [selectedPhaseFilter, setSelectedPhaseFilter] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
 
   // Edit Schedule Modal State
   const [editingItem, setEditingItem] = useState<Item | null>(null);
@@ -289,6 +292,16 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="h-8 text-xs font-semibold gap-1.5 cursor-pointer border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] hover:border-[var(--f-saffron)] transition-colors"
+              title="Print & export schedule timetable with custom filters"
+            >
+              <Printer className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+              <span>Print Schedule</span>
+            </Button>
             {onNavigateTab && (
               <Button
                 variant="outline"
@@ -635,6 +648,15 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
           </form>
         )}
       </Modal>
+
+      {/* Print Schedule Filter & Export Modal */}
+      <PrintScheduleModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        items={items}
+        stages={stages}
+        schedules={schedules}
+      />
     </div>
   );
 }
