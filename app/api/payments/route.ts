@@ -73,7 +73,6 @@ export async function POST(req: NextRequest) {
       rawReason === 'late' || rawReason === 'late_fine' ? 'late_fine' :
       rawReason === 'super' || rawReason === 'super_fine' ? 'super_fine' :
       rawReason === 'manual' || rawReason === 'admin' || rawReason === 'manual_fine' ? 'manual_fine' :
-      rawReason === 'all' || rawReason === 'wsf_all' ? 'all' :
       rawReason === 'appeal' ? 'appeal' :
       rawReason === 'wsf_fund' ? 'wsf_fund' : 'general';
 
@@ -127,7 +126,13 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       if (existingPay) {
-        // If already exists, attach the receipt_url if missing and return existing
+        if (Number(existingPay.college_affl_no) !== Number(collegeAfflNo)) {
+          return NextResponse.json(
+            { error: 'This Payment ID has already been submitted by another institution.' },
+            { status: 409 }
+          );
+        }
+        // If already exists for this college, attach the receipt_url if missing and return existing
         if (receiptUrl && !existingPay.receipt_url) {
           await auth.db
             .from('college_payments')
@@ -138,6 +143,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const trackingToken = body?.trackingToken ? String(body.trackingToken).trim() : null;
+
     const { data, error } = await auth.db
       .from('college_payments')
       .insert({
@@ -146,6 +153,7 @@ export async function POST(req: NextRequest) {
         payment_reason: paymentReason,
         payment_method: 'razorpay',
         razorpay_payment_id: razorpayPaymentId,
+        tracking_token: trackingToken,
         item_id: itemId,
         event_code: eventCode,
         receipt_url: receiptUrl,

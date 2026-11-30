@@ -636,7 +636,7 @@ export type FineTier = 'fine' | 'super_fine' | 'override';
 
 export interface LateRegistration {
   id: string;
-  item_id: number;
+  item_id: number | null;
   college_affl_no: number;
   cic_no?: number | string;
   chest_no: string;

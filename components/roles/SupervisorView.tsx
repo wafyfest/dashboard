@@ -275,7 +275,7 @@ export function SupervisorView({
     return map;
   }, [schedules, stageMap]);
 
-  // Active time-bounded topics for off-stage events only
+  // Active time-bounded topics for off-stage events whose schedule has started (and not ended)
   const activeTopics = useMemo(() => {
     return topics
       .filter(
@@ -287,7 +287,12 @@ export function SupervisorView({
       .map(t => ({
         topic: t,
         schedule: scheduleByItemId.get(Number(t.item_id)) || null,
-      }));
+      }))
+      .filter(({ schedule }) => {
+        if (!schedule || schedule.status === 'Ended') return false;
+        const timing = getScheduleTimingState(schedule, currentTime);
+        return timing?.state === 'active' || schedule.status === 'On_Going';
+      });
   }, [topics, currentTime, scheduleByItemId]);
 
   const activeTopicByItemId = useMemo(() => {

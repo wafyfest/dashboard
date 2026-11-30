@@ -155,10 +155,10 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
     }
   }, [onRefresh]);
 
-  // On mount: fetch DB data (manual refresh via handleReloadData)
+  // On mount & on refreshKey updates: fetch DB data
   useEffect(() => {
-    fetchDbData();
-  }, [fetchDbData]);
+    fetchDbData(refreshKey > 0);
+  }, [fetchDbData, refreshKey]);
 
   const handleReloadData = useCallback(() => {
     return fetchDbData(true);
@@ -344,7 +344,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
     return allSubmittedPayments.filter(p => {
       // Category filter
       if (activeCategory === 'fines') {
-        if (!['late_fine', 'super_fine', 'fine', 'manual_fine', 'all', 'general', 'late', 'super'].includes((p.paymentReason || '').toLowerCase())) {
+        if ((p.paymentReason || '').toLowerCase() === 'replacement') {
           return false;
         }
       } else if (activeCategory === 'replacements') {
@@ -694,7 +694,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
             <Coins className="w-3.5 h-3.5 text-amber-500" />
             <span>Fines Paid</span>
             <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-700 dark:text-amber-400 font-bold">
-              {allSubmittedPayments.filter(p => ['late_fine', 'super_fine', 'fine', 'manual_fine'].includes(p.paymentReason)).length}
+              {allSubmittedPayments.filter(p => (p.paymentReason || '').toLowerCase() !== 'replacement').length}
             </span>
           </button>
 

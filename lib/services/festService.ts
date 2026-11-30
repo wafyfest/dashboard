@@ -619,7 +619,7 @@ class FestService {
             const normalizedData = regData.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             if (collegeAfflNo) {
@@ -652,7 +652,7 @@ class FestService {
             const normalizedLate = lateData.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             if (collegeAfflNo) {
@@ -2613,7 +2613,7 @@ class FestService {
             const normalizedData = json.registrations.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             this.setStorage('registrations', numAffl ? [...otherRegs, ...normalizedData] : normalizedData);
@@ -2704,7 +2704,7 @@ class FestService {
             const normalizedData = data.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id)
+              item_id: r.item_id != null ? Number(r.item_id) : null
             }));
             this.setStorage('late_registrations', afflNo ? [...otherLate, ...normalizedData] : normalizedData);
             return this.getLateRegistrations(afflNo);
@@ -2794,7 +2794,7 @@ class FestService {
         try {
           let url = '/api/payments';
           if (afflNo) url += `?afflNo=${afflNo}`;
-          const res = await fetch(url);
+          const res = await fetch(url, { cache: 'no-store' });
           if (res.ok) {
             const json = await res.json();
             const payments: CollegePayment[] = json.payments || [];
@@ -2803,6 +2803,8 @@ class FestService {
             const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
             this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
             return this.getCollegePayments(afflNo);
+          } else {
+            console.warn('Notice: fetchCollegePayments non-ok:', res.status);
           }
         } catch (err) {
           console.warn('Notice: fetchCollegePayments error:', err);
@@ -2833,7 +2835,7 @@ class FestService {
       if (!res.ok) {
         return { success: false, error: data.error || 'Failed to submit payment.' };
       }
-      await this.fetchCollegePayments(payload.collegeAfflNo);
+      await this.fetchCollegePayments(payload.collegeAfflNo, true);
       return { success: true, payment: data.payment };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
