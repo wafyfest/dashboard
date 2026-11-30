@@ -116,6 +116,8 @@ export function FestHero() {
         return '/result-entry';
       case 'convenor':
         return '/convenor';
+      case 'supervisor':
+        return '/supervisor';
       case 'student':
         return '/student';
       default:

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { createClient as createServerSupabase } from '@/lib/server';
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
+import { getEffectiveStageMode } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,19 @@ async function checkHasTopicColumn(db: any): Promise<boolean> {
   return _hasTopicColumn;
 }
 
+// Cached check whether 'closing_time' column exists on the topics table
+let _hasClosingTimeColumn: boolean | null = null;
+async function checkHasClosingTimeColumn(db: any): Promise<boolean> {
+  if (_hasClosingTimeColumn !== null) return _hasClosingTimeColumn;
+  try {
+    const { error } = await db.from('topics').select('closing_time').limit(1);
+    _hasClosingTimeColumn = !error || !error.message.includes('closing_time');
+  } catch {
+    _hasClosingTimeColumn = false;
+  }
+  return _hasClosingTimeColumn;
+}
+
 /**
  * GET /api/topics
  * - Admins receive all topic configurations (including future and hidden).
@@ -42,6 +56,7 @@ export async function GET(req: NextRequest) {
 
     // Determine caller role from session cookie
     let isAdmin = false;
+    let callerRole: string | null = null;
     try {
       const sessionClient = await createServerSupabase();
       const { data: { user } } = await sessionClient.auth.getUser();
@@ -51,7 +66,8 @@ export async function GET(req: NextRequest) {
           .select('role')
           .eq('id', user.id)
           .maybeSingle();
-        if (profile?.role === 'admin' || profile?.role === 'convenor') {
+        callerRole = profile?.role ? String(profile.role) : null;
+        if (callerRole === 'admin' || callerRole === 'convenor') {
           isAdmin = true;
         }
       }
@@ -62,11 +78,17 @@ export async function GET(req: NextRequest) {
 
     // Fetch topics from database
     const nowIso = new Date().toISOString();
+    const hasClosingCol = await checkHasClosingTimeColumn(adminDb);
     let query = adminDb.from('topics').select('*');
 
     if (!isAdmin) {
-      // College view-only filter: hide must be false AND outing_time must have arrived
-      query = query.eq('hide', false).lte('outing_time', nowIso).order('outing_time', { ascending: false });
+      // Non-admin view-only filter: hide must be false, outing_time must have arrived,
+      // and closing_time (if set) must be in the future.
+      query = query.eq('hide', false).lte('outing_time', nowIso);
+      if (hasClosingCol) {
+        query = query.or(`closing_time.is.null,closing_time.gt.${nowIso}`);
+      }
+      query = query.order('outing_time', { ascending: false });
     } else {
       query = query.order('created_at', { ascending: false });
     }
@@ -87,10 +109,16 @@ export async function GET(req: NextRequest) {
       eventsData.forEach(ev => eventMap.set(Number(ev.item_id), ev));
     }
 
-    const resolvedTopics = (topicsData || []).map(t => ({
+    let resolvedTopics = (topicsData || []).map(t => ({
       ...t,
       item: eventMap.get(Number(t.item_id)) || null
     }));
+
+    if (callerRole === 'supervisor') {
+      resolvedTopics = resolvedTopics.filter(
+        t => t.item && getEffectiveStageMode(t.item) === 'offstage'
+      );
+    }
 
     return NextResponse.json({
       topics: resolvedTopics,
@@ -115,6 +143,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const itemId = Number(body?.item_id);
     const outingTime = body?.outing_time;
+    const closingTime = body?.closing_time ? String(body.closing_time).trim() : null;
     const hide = Boolean(body?.hide);
     const topicText = body?.topic !== undefined ? String(body?.topic).trim() : null;
 
@@ -126,16 +155,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Outing time is required.' }, { status: 400 });
     }
 
+    const outingDate = new Date(outingTime);
+    if (isNaN(outingDate.getTime())) {
+      return NextResponse.json({ error: 'Invalid outing time.' }, { status: 400 });
+    }
+
+    let closingIso: string | null = null;
+    if (closingTime) {
+      const closingDate = new Date(closingTime);
+      if (isNaN(closingDate.getTime())) {
+        return NextResponse.json({ error: 'Invalid closing time.' }, { status: 400 });
+      }
+      if (closingDate.getTime() <= outingDate.getTime()) {
+        return NextResponse.json({ error: 'Closing time must be after outing time.' }, { status: 400 });
+      }
+      closingIso = closingDate.toISOString();
+    }
+
     // Build payload
     const payload: Record<string, any> = {
       item_id: itemId,
-      outing_time: new Date(outingTime).toISOString(),
+      outing_time: outingDate.toISOString(),
       hide: hide
     };
 
     const hasTopicCol = await checkHasTopicColumn(auth.db);
     if (hasTopicCol && topicText !== null) {
       payload.topic = topicText;
+    }
+
+    const hasClosingCol = await checkHasClosingTimeColumn(auth.db);
+    if (hasClosingCol && closingIso !== null) {
+      payload.closing_time = closingIso;
     }
 
     const { data, error } = await auth.db
@@ -196,7 +247,27 @@ export async function PUT(req: NextRequest) {
     }
 
     if (body.outing_time !== undefined) {
-      payload.outing_time = new Date(body.outing_time).toISOString();
+      const outingDate = new Date(body.outing_time);
+      if (isNaN(outingDate.getTime())) {
+        return NextResponse.json({ error: 'Invalid outing time.' }, { status: 400 });
+      }
+      payload.outing_time = outingDate.toISOString();
+    }
+
+    const hasClosingCol = await checkHasClosingTimeColumn(auth.db);
+    if (hasClosingCol && body.closing_time !== undefined) {
+      if (body.closing_time === null || String(body.closing_time).trim() === '') {
+        payload.closing_time = null;
+      } else {
+        const closingDate = new Date(body.closing_time);
+        if (isNaN(closingDate.getTime())) {
+          return NextResponse.json({ error: 'Invalid closing time.' }, { status: 400 });
+        }
+        if (payload.outing_time && closingDate.getTime() <= new Date(payload.outing_time).getTime()) {
+          return NextResponse.json({ error: 'Closing time must be after outing time.' }, { status: 400 });
+        }
+        payload.closing_time = closingDate.toISOString();
+      }
     }
 
     if (body.hide !== undefined) {

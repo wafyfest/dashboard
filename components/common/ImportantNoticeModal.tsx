@@ -40,6 +40,7 @@ export function ImportantNoticeModal() {
     if (pathname?.startsWith('/admin')) return 'admin';
     if (pathname?.startsWith('/stage-controller')) return 'stage_controller';
     if (pathname?.startsWith('/convenor')) return 'convenor';
+    if (pathname?.startsWith('/supervisor')) return 'supervisor';
     if (pathname?.startsWith('/result-entry')) return 'result_entry';
     return currentRole;
   }, [pathname, currentRole]);

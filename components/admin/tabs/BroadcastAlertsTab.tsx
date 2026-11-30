@@ -327,6 +327,7 @@ export function BroadcastAlertsTab({
                       <option value="stage_controller">Stage Controllers & Judges</option>
                       <option value="result_entry">Result Entry Officials</option>
                       <option value="convenor">Convenors & Directors</option>
+                      <option value="supervisor">Supervisors</option>
                     </select>
                   </div>
                 )}

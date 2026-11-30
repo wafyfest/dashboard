@@ -276,22 +276,27 @@ export function EventDeadlinesTab() {
 
     // 1. Process persisted late registrations first (respects manual waivers & exact DB timestamps)
     lateRegistrations.forEach(l => {
-      const key = `${Number(l.college_affl_no)}_${Number(l.item_id)}_${String(l.chest_no).trim()}`;
+      const isCollegeLevelLink = l.item_id == null || Number(l.item_id) === 0 || String(l.chest_no || '').startsWith('COLLEGE-LINK');
+      const key = `${Number(l.college_affl_no)}_${isCollegeLevelLink ? 'COLLEGE' : Number(l.item_id)}_${String(l.chest_no).trim()}`;
       seenKeys.add(key);
 
       const col = collegeMap.get(Number(l.college_affl_no));
-      const itm = itemMap.get(Number(l.item_id));
-      const matchedStudent = findStudentByIdentifier(students, (l as any).cic_no || l.chest_no, Number(l.college_affl_no));
-      const studentName = matchedStudent?.name?.trim() ? matchedStudent.name.trim() : null;
+      const itm = isCollegeLevelLink ? undefined : itemMap.get(Number(l.item_id));
+      const matchedStudent = isCollegeLevelLink
+        ? undefined
+        : findStudentByIdentifier(students, (l as any).cic_no || l.chest_no, Number(l.college_affl_no));
+      const studentName = isCollegeLevelLink
+        ? (col?.name || `College #${l.college_affl_no}`)
+        : (matchedStudent?.name?.trim() ? matchedStudent.name.trim() : null);
       const fineTier = (l.fine_tier as 'fine' | 'super_fine') || 'fine';
       const fineAmount = Number(l.fine_amount) || (fineTier === 'super_fine' ? 1000 : 500);
       const isLinkSubmission = Boolean((l.late_reason || '').toLowerCase().includes('link'));
-      const sub = submissionMap.get(`${Number(l.college_affl_no)}_${Number(l.item_id)}`);
+      const sub = isCollegeLevelLink ? undefined : submissionMap.get(`${Number(l.college_affl_no)}_${Number(l.item_id)}`);
       const youtubeUrl = sub?.youtube_url || (l as any).youtube_url || null;
 
       const verifiedPayment = collegePayments.find(p =>
         p.college_affl_no === Number(l.college_affl_no) &&
-        (p.allocated_to_item_id === Number(l.item_id) || p.item_id === Number(l.item_id) || (l.payment_id && p.id === l.payment_id)) &&
+        ((!isCollegeLevelLink && (p.allocated_to_item_id === Number(l.item_id) || p.item_id === Number(l.item_id))) || (l.payment_id && p.id === l.payment_id)) &&
         p.status === 'verified'
       );
       const isPaid = Boolean(l.is_paid) || Boolean(verifiedPayment);
@@ -300,14 +305,15 @@ export function EventDeadlinesTab() {
         ...l,
         college_name: col?.name || `College #${l.college_affl_no}`,
         college_place: (col as any)?.place || col?.address || '',
-        event_code: itm?.item_code || itm?.code || `ITM-${l.item_id}`,
-        event_name: itm?.name_eng || itm?.name || `Item #${l.item_id}`,
-        event_category: itm?.category || 'General',
-        event_mode: itm?.mode || 'onstage',
+        event_code: isCollegeLevelLink ? 'COLLEGE' : (itm?.item_code || itm?.code || `ITM-${l.item_id}`),
+        event_name: isCollegeLevelLink ? 'All Link Submissions (College-Wide)' : (itm?.name_eng || itm?.name || `Item #${l.item_id}`),
+        event_category: isCollegeLevelLink ? 'Link Submission' : (itm?.category || 'General'),
+        event_mode: isCollegeLevelLink ? (fineTier === 'super_fine' ? '2nd Hr Super Fine' : '1st Hr Fine') : (itm?.mode || 'onstage'),
         student_name: studentName,
         fine_tier: fineTier,
         fine_amount: fineAmount,
         is_link_submission: isLinkSubmission,
+        is_college_level_link: isCollegeLevelLink,
         youtube_url: youtubeUrl,
         submitted_link_at: sub?.submitted_at || null,
         is_paid: isPaid,
@@ -1624,19 +1630,33 @@ export function EventDeadlinesTab() {
                                       {idx + 1}
                                     </td>
                                     <td className="py-2.5 px-3">
-                                      <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                                        <User className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
-                                        {entry.student_name ? (
-                                          <span>{entry.student_name}</span>
-                                        ) : (
-                                          <span className="text-[var(--text-muted)] font-normal italic text-[11px]">
-                                            Unmapped Participant
+                                      {entry.is_college_level_link ? (
+                                        <>
+                                          <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                                            <Video className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />
+                                            <span>{entry.college_name}</span>
+                                          </div>
+                                          <span className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 ml-5">
+                                            College-Wide Link Fine (Affl #{entry.college_affl_no})
                                           </span>
-                                        )}
-                                      </div>
-                                      <span className="text-[10px] font-mono text-[var(--text-muted)] ml-5">
-                                        Chest #{entry.chest_no}
-                                      </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                                            <User className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                                            {entry.student_name ? (
+                                              <span>{entry.student_name}</span>
+                                            ) : (
+                                              <span className="text-[var(--text-muted)] font-normal italic text-[11px]">
+                                                Unmapped Participant
+                                              </span>
+                                            )}
+                                          </div>
+                                          <span className="text-[10px] font-mono text-[var(--text-muted)] ml-5">
+                                            Chest #{entry.chest_no}
+                                          </span>
+                                        </>
+                                      )}
                                     </td>
                                     <td className="py-2.5 px-3">
                                       <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">

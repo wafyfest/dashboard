@@ -322,6 +322,9 @@ export async function POST(req: NextRequest) {
         if (!origId || !repId) {
           return NextResponse.json({ error: 'Original and replacement student IDs are required.' }, { status: 400 });
         }
+        if (origId === repId) {
+          return NextResponse.json({ error: 'Original and replacement student cannot be the same.' }, { status: 400 });
+        }
         if (!reason) {
           return NextResponse.json({ error: 'Reason for substitution is mandatory.' }, { status: 400 });
         }
@@ -340,18 +343,25 @@ export async function POST(req: NextRequest) {
           );
         }
         if (payload.registration_id) {
-          const { data: regRow } = await auth.db
+          const { data: regRow, error: regErr } = await auth.db
             .from('registrations')
-            .select('college_affl_no, item_id, item:events!registrations_item_id_fkey(item_id, item_code, name_eng, mode, is_submission, is_screening, category, phase)')
+            .select('college_affl_no, item_id')
             .eq('id', payload.registration_id)
             .maybeSingle();
-          if (!regRow || Number(regRow.college_affl_no) !== Number(auth.collegeAfflNo)) {
+          if (regErr || !regRow || Number(regRow.college_affl_no) !== Number(auth.collegeAfflNo)) {
             return NextResponse.json(
               { error: 'Forbidden: registration does not belong to your college.' },
               { status: 403 }
             );
           }
-          targetItem = regRow.item;
+          if (regRow.item_id) {
+            const { data: eventRow } = await auth.db
+              .from('events')
+              .select('item_id, item_code, name_eng, mode, is_submission, is_screening, category, phase')
+              .eq('item_id', regRow.item_id)
+              .maybeSingle();
+            targetItem = eventRow || null;
+          }
         }
       }
 
@@ -488,6 +498,7 @@ export async function POST(req: NextRequest) {
         fee_amount: configuredFee,
         payment_id: paymentRecord?.id || payload.payment_id || null,
         razorpay_payment_id: paymentRecord?.razorpay_payment_id || payload.razorpay_payment_id || null,
+        receipt_url: paymentRecord?.receipt_url || payload.receipt_url || null,
         payment_status: configuredFee === 0 ? 'verified' : (paymentRecord ? (paymentRecord.status === 'verified' ? 'verified' : 'unpaid') : (auth.role === 'admin' ? 'waived' : 'unpaid')),
       };
 
@@ -505,7 +516,7 @@ export async function POST(req: NextRequest) {
           item_id: targetItem?.item_id || paymentRecord.item_id,
           event_code: targetItem?.item_code || paymentRecord.event_code,
           notes: paymentRecord.status === 'verified'
-            ? 'Replacement fee verified (₹100)'
+            ? `Replacement fee verified (₹${configuredFee})`
             : 'Replacement fee payment attached (awaiting verification)',
         }).eq('id', paymentRecord.id);
       }
