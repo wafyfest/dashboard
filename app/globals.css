@@ -1,18 +1,31 @@
-@import url('https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@400..700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Alex+Brush&family=Caveat:wght@600;700&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* ─── Local Mokoko Font Family (public/fonts) ───────────────────────────── */
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoTh.otf') format('opentype'); font-weight: 100; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoThIt.otf') format('opentype'); font-weight: 100; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoLt.otf') format('opentype'); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoLtIt.otf') format('opentype'); font-weight: 300; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoRg.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoIt.otf') format('opentype'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoMd.otf') format('opentype'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoMdIt.otf') format('opentype'); font-weight: 500; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBd.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBdIt.otf') format('opentype'); font-weight: 700; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoXBd.otf') format('opentype'); font-weight: 800; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoXBdIt.otf') format('opentype'); font-weight: 800; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBlk.otf') format('opentype'); font-weight: 900; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBlkIt.otf') format('opentype'); font-weight: 900; font-style: italic; font-display: swap; }
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* ─── Fonts: Outfit (Headings & Navigation) & Space Grotesk (Body) ───────── */
-  --font-sans: var(--font-space-grotesk, 'Space Grotesk'), 'Space Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-heading: var(--font-outfit, 'Outfit'), 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-nav: var(--font-outfit, 'Outfit'), 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: var(--font-mono, 'JetBrains Mono'), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* ─── Fonts: Local Mokoko across Body, Headings, Navigation & Mono ───────── */
+  --font-sans: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-nav: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Mokoko', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* ─── Semantic Tokens Mapping ───────────────────────────────────── */
   --color-page: var(--bg-page);
@@ -75,10 +88,10 @@
   color-scheme: light;
 
   /* Fonts */
-  --font-sans: var(--font-space-grotesk, 'Space Grotesk'), 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --font-heading: var(--font-outfit, 'Outfit'), 'Outfit', system-ui, -apple-system, sans-serif;
-  --font-nav: var(--font-outfit, 'Outfit'), 'Outfit', system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-mono, 'JetBrains Mono'), 'JetBrains Mono', monospace;
+  --font-sans: 'Mokoko', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Mokoko', system-ui, -apple-system, sans-serif;
+  --font-nav: 'Mokoko', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Mokoko', ui-monospace, SFMono-Regular, monospace;
 
   /* ─── Wafy Arts Fest Centralized Design Tokens (Phase 2 Spec) ───── */
   --f-canvas: #090d1a;
@@ -929,7 +942,7 @@ textarea:focus {
     @apply border-border outline-ring/50;
   }
 
-  /* Universal Fallback & Body Typography (Space Grotesk) */
+  /* Universal Fallback & Body Typography (Mokoko) */
   html,
   body,
   button:not(.font-nav):not(.btn-nav):not(.font-heading),
@@ -941,10 +954,10 @@ textarea:focus {
   td,
   th,
   .font-sans {
-    font-family: 'Space Grotesk', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    font-family: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
   }
 
-  /* Headings Typography (Outfit) */
+  /* Headings Typography (Mokoko) */
   h1,
   h2,
   h3,
@@ -952,11 +965,11 @@ textarea:focus {
   h5,
   h6,
   .font-heading {
-    font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    font-family: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
     letter-spacing: -0.02em;
   }
 
-  /* Navigation, Navbar, Header & Sidebar Typography (Outfit) */
+  /* Navigation, Navbar, Header & Sidebar Typography (Mokoko) */
   header,
   nav,
   aside,
@@ -976,18 +989,18 @@ textarea:focus {
   .btn-nav,
   button.font-nav,
   button.btn-nav {
-    font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+    font-family: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
     letter-spacing: -0.015em;
   }
 
-  /* Monospace Tabular Numerals & Codes (JetBrains Mono) */
+  /* Monospace Tabular Numerals & Codes (Mokoko) */
   code,
   kbd,
   samp,
   pre,
   .font-mono,
   .tabular-nums {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    font-family: 'Mokoko', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
     font-variant-numeric: tabular-nums lining-nums;
   }
 }
