@@ -218,8 +218,7 @@ export default function CollegePortalPage() {
 
   useEffect(() => {
     festService.fetchLeaderboard();
-    festService.fetchResults();
-  }, [refreshKey]);
+  }, []);
 
   // Safety net: if portal mounts before authenticated sync ran for this college (e.g. client navigation), sync immediately
   useEffect(() => {
