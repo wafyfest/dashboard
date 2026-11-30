@@ -238,6 +238,8 @@ class FestService {
     }
     this.scopeSyncTimes.clear();
     this.authenticatedScopes.clear();
+    this.entityLastFetched.clear();
+    this.entityInFlight.clear();
   }
 
   public async clearCacheAndRefetch(): Promise<void> {
@@ -248,11 +250,89 @@ class FestService {
   private scopeSyncTimes = new Map<string | number, number>();
   private authenticatedScopes = new Set<string | number>();
   private syncInFlight = new Map<string | number, Promise<boolean>>();
-  private readonly SYNC_TTL = 30 * 1000; // 30 seconds TTL for fast, responsive synchronization across dashboard
+  private entityInFlight = new Map<string, Promise<any>>();
+  private entityLastFetched = new Map<string, { time: number; value: any }>();
+  private publicSyncInFlight: Promise<boolean> | null = null;
+  private lastPublicSyncTime = 0;
+  private readonly SYNC_TTL = 120 * 1000; // 2 minutes TTL; incremental Realtime updates keep data fresh
+  private readonly PUBLIC_SYNC_TTL = 5 * 60 * 1000; // 5 minutes TTL for public landing page metadata
+  private readonly ENTITY_TTL = 15 * 1000; // 15 seconds short-TTL cache to prevent duplicate mount/StrictMode/tab fetches
+
+  private dedupeInFlight<T>(
+    key: string,
+    fn: () => Promise<T>,
+    force = false,
+    ttlMs = this.ENTITY_TTL
+  ): Promise<T> {
+    if (!force && ttlMs > 0) {
+      const cached = this.entityLastFetched.get(key);
+      if (cached && Date.now() - cached.time < ttlMs) {
+        return Promise.resolve(cached.value as T);
+      }
+    }
+    const existing = this.entityInFlight.get(key);
+    if (existing) return existing as Promise<T>;
+    const promise = fn()
+      .then((val) => {
+        this.entityLastFetched.set(key, { time: Date.now(), value: val });
+        return val;
+      })
+      .finally(() => {
+        if (this.entityInFlight.get(key) === promise) {
+          this.entityInFlight.delete(key);
+        }
+      });
+    this.entityInFlight.set(key, promise);
+    return promise;
+  }
 
   public hasAuthenticatedSync(collegeAfflNo?: number): boolean {
     const scopeKey = collegeAfflNo ? Number(collegeAfflNo) : 'global';
     return this.authenticatedScopes.has(scopeKey) || this.authenticatedScopes.has('global');
+  }
+
+  // Lightweight public metadata sync for unauthenticated landing page (never touches protected tables/APIs)
+  public async syncPublicMetadata(force = false): Promise<boolean> {
+    if (!supabase) return false;
+    const now = Date.now();
+    if (!force && now - this.lastPublicSyncTime < this.PUBLIC_SYNC_TTL) {
+      return true;
+    }
+    if (this.publicSyncInFlight) {
+      return this.publicSyncInFlight;
+    }
+
+    const client = supabase;
+    this.publicSyncInFlight = (async () => {
+      try {
+        const [festRes, colRes, evtRes] = await Promise.allSettled([
+          client.from('fest_settings').select('*').limit(1).maybeSingle(),
+          client.from('colleges').select('id, affl_no, name, short_name, type, place').order('affl_no', { ascending: true }),
+          client.from('events').select('item_id, item_code, name_eng, category, phase, stage_mode, is_screening, is_submission').order('item_code', { ascending: true }),
+        ]);
+        if (festRes.status === 'fulfilled' && festRes.value.data) {
+          const festData = festRes.value.data;
+          if (festData.replacement_fee !== undefined && festData.replacement_fee !== null) {
+            festData.replacement_fee = Number(festData.replacement_fee);
+          }
+          this.setStorage('festSettings', festData);
+        }
+        if (colRes.status === 'fulfilled' && colRes.value.data) {
+          this.setStorage('colleges', colRes.value.data);
+        }
+        if (evtRes.status === 'fulfilled' && evtRes.value.data && evtRes.value.data.length > 0) {
+          this.setStorage('items', evtRes.value.data);
+        }
+        this.lastPublicSyncTime = Date.now();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.publicSyncInFlight = null;
+      }
+    })();
+
+    return this.publicSyncInFlight;
   }
 
   // Fast lightweight sync for countdowns & deadline changes (~300ms)
@@ -312,7 +392,15 @@ class FestService {
       let hasError = false;
 
       const { data: sessionData } = await client.auth.getSession();
-      const hasAuthSession = Boolean(sessionData?.session);
+      const hasSupabaseSession = Boolean(sessionData?.session);
+      const hasStudentSession =
+        this.isClient && Boolean(window.localStorage.getItem('arts_fest_student_session'));
+      const hasAuthSession = hasSupabaseSession;
+
+      // Never sync protected tables/APIs when completely unauthenticated (e.g. on /login)
+      if (!hasSupabaseSession && !hasStudentSession) {
+        return await this.syncPublicMetadata();
+      }
 
       // 1. Settings
       const syncFestSettings = async () => {
@@ -584,7 +672,9 @@ class FestService {
       // 6.2 Pre-fest Submission Entries
       const syncSubmissions = async () => {
         try {
-          let subQuery = client.from('submission_entries').select('*');
+          let subQuery = client
+            .from('submission_entries')
+            .select('id, college_affl_no, chest_no, item_id, status, file_url, submitted_at');
           if (collegeAfflNo) {
             subQuery = subQuery.eq('college_affl_no', collegeAfflNo);
           }
@@ -656,7 +746,7 @@ class FestService {
           if (collegeAfflNo) {
             const { data: cLocks, error: cLockErr } = await client
               .from('entry_locks')
-              .select('*')
+              .select('item_id, college_affl_no, is_open')
               .eq('college_affl_no', collegeAfflNo);
             if (cLockErr) {
               console.warn('Supabase sync notice (entry_locks):', cLockErr.message);
@@ -682,7 +772,7 @@ class FestService {
             while (hasMoreLocks) {
               const { data, error } = await client
                 .from('entry_locks')
-                .select('*')
+                .select('item_id, college_affl_no, is_open')
                 .order('item_id', { ascending: true })
                 .range(lockPage * lockPageSize, (lockPage + 1) * lockPageSize - 1);
 
@@ -863,7 +953,7 @@ class FestService {
             .from('system_audit_logs')
             .select('*')
             .order('created_at', { ascending: false })
-            .limit(500);
+            .limit(150);
           if (!logErr && logData) {
             this.setStorage('system_audit_logs', logData);
           }
@@ -962,34 +1052,45 @@ class FestService {
         }
       };
 
-      // Execute all independent sync operations concurrently in parallel
-      await Promise.allSettled([
-        syncFestSettings(),
-        syncDeadlines(),
-        syncColleges(),
-        syncEvents(),
-        syncChestNo(),
-        syncStudents(),
-        syncStagesAndSchedules(),
-        syncRegistrations(),
-        syncLateRegistrations(),
-        syncSubmissions(),
-        syncResults(),
-        syncPointsMatrix(),
-        syncEntryLocks(),
-        syncAppeals(),
-        syncMaxParticipation(),
-        syncVolunteers(),
-        syncBlockedStudents(),
-        syncAnnouncements(),
-        syncTopics(),
-        syncSystemAuditLogs(),
-        syncCodeLetters(),
-        syncPreFest(),
-      ]);
-
-      // Enrich replacements with freshly synchronized students and registrations
-      await syncReplacements();
+      // Execute only the sync operations relevant to the authenticated session type
+      if (hasSupabaseSession) {
+        await Promise.allSettled([
+          syncFestSettings(),
+          syncDeadlines(),
+          syncColleges(),
+          syncEvents(),
+          syncChestNo(),
+          syncStudents(),
+          syncStagesAndSchedules(),
+          syncRegistrations(),
+          syncLateRegistrations(),
+          syncSubmissions(),
+          syncResults(),
+          syncPointsMatrix(),
+          syncEntryLocks(),
+          syncAppeals(),
+          syncMaxParticipation(),
+          syncVolunteers(),
+          syncBlockedStudents(),
+          syncAnnouncements(),
+          syncTopics(),
+          syncSystemAuditLogs(),
+          syncCodeLetters(),
+          syncPreFest(),
+        ]);
+      } else {
+        // Student portal session: only sync student-facing public/schedule/result data
+        await Promise.allSettled([
+          syncFestSettings(),
+          syncDeadlines(),
+          syncColleges(),
+          syncEvents(),
+          syncStagesAndSchedules(),
+          syncResults(),
+          syncPointsMatrix(),
+          syncAnnouncements(),
+        ]);
+      }
 
       if (!hasError) {
         this.scopeSyncTimes.set(scopeKey, Date.now());
@@ -1018,75 +1119,29 @@ class FestService {
     }
   }
 
-  // --- Supabase Realtime Subscriptions (Replaces Polling with WebSockets) ---
-  public subscribeToRealtimeChanges(
-    onUpdate: () => void,
-    getCollegeAfflNo?: () => number | undefined
-  ): () => void {
+  // --- Supabase Realtime Subscription (Topics Only) ---
+  // Global 24-table Realtime was removed to minimize egress & logs; only live topic releases use Realtime.
+  public subscribeToTopicsChanges(onTopicsUpdated: () => void): () => void {
     if (!supabase) return () => { };
 
+    const client = supabase;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const triggerDebouncedSync = () => {
+    const triggerRefresh = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        this.scopeSyncTimes.clear(); // Invalidate cache
-        const scopedAffl = getCollegeAfflNo?.();
-        this.syncWithSupabase(scopedAffl, true).then(onUpdate);
-      }, 300);
+        onTopicsUpdated();
+      }, 400);
     };
 
-    const channel = supabase
-      .channel('fest_realtime_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'results' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'entry_locks' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'registrations' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'late_registrations' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'appeals' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'replacements' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'fest_settings' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'colleges' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'stages' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'max_participation' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'points_matrix' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteers' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'system_audit_logs' }, (payload: any) => {
-        if (payload?.new) {
-          const current = this.getStorage<SystemAuditLog[]>('system_audit_logs', []);
-          this.setStorage('system_audit_logs', [payload.new as SystemAuditLog, ...current.slice(0, 999)]);
-          this.broadcastGlobalSync('system_audit_logs', payload.new);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('wsf_system_log_inserted', { detail: payload.new }));
-          }
-        }
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'code_letters' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chest_no' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_deadline_settings' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'submission_entries' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'prefest_registration_settings' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'prefest_registrations' }, triggerDebouncedSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'prefest_submissions' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'volunteer_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'announcement_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'system_log_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'prefest_event_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'lock_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'registration_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'result_change' }, triggerDebouncedSync)
-      .on('broadcast', { event: 'settings_change' }, triggerDebouncedSync)
-      .subscribe((status: string) => {
-        if (status === 'SUBSCRIBED') {
-          console.info('⚡ Supabase Realtime channel connected: Live updates active across all tables including audit logs.');
-        }
-      });
+    const channel = client
+      .channel('topics_live_sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'topics' }, triggerRefresh)
+      .on('broadcast', { event: 'topic_change' }, triggerRefresh)
+      .subscribe();
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
+      client.removeChannel(channel);
     };
   }
 
@@ -1104,6 +1159,7 @@ class FestService {
       fine_deadline: defaultRegIso,
       volunteer_reg_locked: false,
       hall_ticket_download_enabled: false,
+      hall_ticket_mode: 'offstage',
       replacement_fee: 100,
       replacement_locked: false,
       replacement_locked_onstage: false,
@@ -1216,6 +1272,15 @@ class FestService {
 
   public async setHallTicketDownloadEnabled(enabled: boolean): Promise<FestSettings> {
     return this.updateFestSettings({ hall_ticket_download_enabled: enabled });
+  }
+
+  public getHallTicketMode(): 'offstage' | 'onstage' | 'both' {
+    const mode = this.getFestSettings().hall_ticket_mode;
+    return mode === 'onstage' || mode === 'both' ? mode : 'offstage';
+  }
+
+  public async setHallTicketMode(mode: 'offstage' | 'onstage' | 'both'): Promise<FestSettings> {
+    return this.updateFestSettings({ hall_ticket_mode: mode });
   }
 
   public isFinePaymentBlocked(): boolean {
@@ -2525,7 +2590,8 @@ class FestService {
   }
 
   public async fetchRegistrationsForCollege(afflNo?: number): Promise<Registration[]> {
-    if (typeof window !== 'undefined') {
+    return this.dedupeInFlight(`regs:${afflNo ?? 'all'}`, async () => {
+      if (typeof window !== 'undefined') {
       try {
         const url = afflNo ? `/api/registrations?collegeAfflNo=${afflNo}` : '/api/registrations';
         const res = await fetch(url);
@@ -2594,7 +2660,6 @@ class FestService {
           }));
           this.setStorage('registrations', afflNo ? [...otherRegs, ...normalizedData] : normalizedData);
           this.repairLegacyRegistrations();
-          this.broadcastGlobalSync('registrations', { count: normalizedData.length });
           return this.getRegistrations(afflNo);
         }
       } catch (err) {
@@ -2602,6 +2667,7 @@ class FestService {
       }
     }
     return this.getRegistrations(afflNo);
+    });
   }
 
   // --- Dedicated Late Registrations Methods ---
@@ -2613,31 +2679,33 @@ class FestService {
     return list.filter(l => Number(l.college_affl_no) === affl);
   }
 
-  public async fetchLateRegistrationsForCollege(afflNo?: number): Promise<LateRegistration[]> {
-    if (supabase) {
-      try {
-        let query = supabase.from('late_registrations').select('*');
-        if (afflNo) {
-          query = query.eq('college_affl_no', afflNo);
+  public async fetchLateRegistrationsForCollege(afflNo?: number, force = false): Promise<LateRegistration[]> {
+    return this.dedupeInFlight(`late_regs:${afflNo ?? 'all'}`, async () => {
+      if (supabase) {
+        try {
+          let query = supabase.from('late_registrations').select('*');
+          if (afflNo) {
+            query = query.eq('college_affl_no', afflNo);
+          }
+          const { data, error } = await query;
+          if (!error && data) {
+            const allStored = this.getStorage<LateRegistration[]>('late_registrations', []);
+            const numAffl = Number(afflNo);
+            const otherLate = afflNo ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
+            const normalizedData = data.map((r: Record<string, any>) => ({
+              ...r,
+              college_affl_no: Number(r.college_affl_no),
+              item_id: Number(r.item_id)
+            }));
+            this.setStorage('late_registrations', afflNo ? [...otherLate, ...normalizedData] : normalizedData);
+            return this.getLateRegistrations(afflNo);
+          }
+        } catch (err) {
+          console.warn('Notice: late_registrations table sync fallback:', err);
         }
-        const { data, error } = await query;
-        if (!error && data) {
-          const allStored = this.getStorage<LateRegistration[]>('late_registrations', []);
-          const numAffl = Number(afflNo);
-          const otherLate = afflNo ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
-          const normalizedData = data.map((r: Record<string, any>) => ({
-            ...r,
-            college_affl_no: Number(r.college_affl_no),
-            item_id: Number(r.item_id)
-          }));
-          this.setStorage('late_registrations', afflNo ? [...otherLate, ...normalizedData] : normalizedData);
-          return this.getLateRegistrations(afflNo);
-        }
-      } catch (err) {
-        console.warn('Notice: late_registrations table sync fallback:', err);
       }
-    }
-    return this.getLateRegistrations(afflNo);
+      return this.getLateRegistrations(afflNo);
+    }, force);
   }
 
   public async clearLateRegistrations(collegeAfflNo?: number): Promise<{ success: boolean; count: number }> {
@@ -2711,27 +2779,28 @@ class FestService {
     return list.filter(p => Number(p.college_affl_no) === affl);
   }
 
-  public async fetchCollegePayments(afflNo?: number): Promise<CollegePayment[]> {
-    if (supabase) {
-      try {
-        let url = '/api/payments';
-        if (afflNo) url += `?afflNo=${afflNo}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const json = await res.json();
-          const payments: CollegePayment[] = json.payments || [];
-          const allStored = this.getStorage<CollegePayment[]>('college_payments', []);
-          const numAffl = Number(afflNo);
-          const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
-          this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
-          this.broadcastGlobalSync('college_payments', { count: payments.length });
-          return this.getCollegePayments(afflNo);
+  public async fetchCollegePayments(afflNo?: number, force = false): Promise<CollegePayment[]> {
+    return this.dedupeInFlight(`payments:${afflNo ?? 'all'}`, async () => {
+      if (supabase) {
+        try {
+          let url = '/api/payments';
+          if (afflNo) url += `?afflNo=${afflNo}`;
+          const res = await fetch(url);
+          if (res.ok) {
+            const json = await res.json();
+            const payments: CollegePayment[] = json.payments || [];
+            const allStored = this.getStorage<CollegePayment[]>('college_payments', []);
+            const numAffl = Number(afflNo);
+            const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
+            this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
+            return this.getCollegePayments(afflNo);
+          }
+        } catch (err) {
+          console.warn('Notice: fetchCollegePayments error:', err);
         }
-      } catch (err) {
-        console.warn('Notice: fetchCollegePayments error:', err);
       }
-    }
-    return this.getCollegePayments(afflNo);
+      return this.getCollegePayments(afflNo);
+    }, force);
   }
 
   public async submitCollegePayment(payload: {
@@ -4333,46 +4402,49 @@ class FestService {
   // --- Live Results Fetch & Deduplication ---
   public async fetchResults(itemId?: number | string): Promise<Result[]> {
     if (!supabase) return this.getResults();
-    try {
-      let query = supabase.from('results').select('*');
-      if (itemId !== undefined && itemId !== null) {
-        query = query.eq('item_id', Number(itemId));
-      }
-      const { data, error } = await query;
-      if (!error && data) {
-        const normalized = data.map((r: any) => ({
-          ...r,
-          item_id: Number(r.item_id),
-          college_affl_no: r.college_affl_no ? Number(r.college_affl_no) : null,
-          mark_percentage: r.mark_percentage !== null ? Number(r.mark_percentage) : null,
-          rank: r.rank !== null ? Number(r.rank) : null,
-          points: r.points !== null ? Number(r.points) : 0,
-          published: Boolean(r.published)
-        }));
-
-        // Deduplicate rows for the same participant/event
-        const dedupedMap = new Map<string, Result>();
-        for (const res of normalized) {
-          const cleanChest = (res.chest_no || '').trim().toUpperCase();
-          const cleanCode = (res.code_letter || '').trim().toUpperCase();
-          const key = cleanChest ? `${res.item_id}:chest:${cleanChest}` : `${res.item_id}:code:${cleanCode}`;
-          dedupedMap.set(key, res);
-        }
-        const clean = Array.from(dedupedMap.values());
-
+    const client = supabase;
+    return this.dedupeInFlight(`results:${itemId ?? 'all'}`, async () => {
+      try {
+        let query = client.from('results').select('*');
         if (itemId !== undefined && itemId !== null) {
-          const numId = Number(itemId);
-          const existing = this.getStorage<Result[]>('results', []).filter(r => Number(r.item_id) !== numId);
-          this.setStorage('results', [...existing, ...clean]);
-        } else {
-          this.setStorage('results', clean);
+          query = query.eq('item_id', Number(itemId));
         }
-        return this.getResults();
+        const { data, error } = await query;
+        if (!error && data) {
+          const normalized = data.map((r: any) => ({
+            ...r,
+            item_id: Number(r.item_id),
+            college_affl_no: r.college_affl_no ? Number(r.college_affl_no) : null,
+            mark_percentage: r.mark_percentage !== null ? Number(r.mark_percentage) : null,
+            rank: r.rank !== null ? Number(r.rank) : null,
+            points: r.points !== null ? Number(r.points) : 0,
+            published: Boolean(r.published)
+          }));
+
+          // Deduplicate rows for the same participant/event
+          const dedupedMap = new Map<string, Result>();
+          for (const res of normalized) {
+            const cleanChest = (res.chest_no || '').trim().toUpperCase();
+            const cleanCode = (res.code_letter || '').trim().toUpperCase();
+            const key = cleanChest ? `${res.item_id}:chest:${cleanChest}` : `${res.item_id}:code:${cleanCode}`;
+            dedupedMap.set(key, res);
+          }
+          const clean = Array.from(dedupedMap.values());
+
+          if (itemId !== undefined && itemId !== null) {
+            const numId = Number(itemId);
+            const existing = this.getStorage<Result[]>('results', []).filter(r => Number(r.item_id) !== numId);
+            this.setStorage('results', [...existing, ...clean]);
+          } else {
+            this.setStorage('results', clean);
+          }
+          return this.getResults();
+        }
+      } catch (e) {
+        console.warn('Error fetching results:', e);
       }
-    } catch (e) {
-      console.warn('Error fetching results:', e);
-    }
-    return this.getResults();
+      return this.getResults();
+    });
   }
 
   // --- Result Entry & Scoring ---
@@ -4859,63 +4931,59 @@ class FestService {
       : list;
   }
 
-  public async fetchReplacements(afflNo?: number): Promise<Replacement[]> {
-    try {
+  public async fetchReplacements(afflNo?: number, force = false): Promise<Replacement[]> {
+    return this.dedupeInFlight(`replacements:${afflNo ?? 'all'}`, async () => {
       try {
-        await this.fetchCollegePayments(afflNo);
-      } catch {
-        // Non-blocking
-      }
-      let url = '/api/replacements';
-      if (afflNo) url += `?afflNo=${afflNo}`;
-      const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        const rawReplacements: any[] = json.replacements || [];
-        const students = this.getStudents();
-        const registrations = this.getRegistrations();
-        const enrichedReplacements: Replacement[] = rawReplacements.map((r: any) => {
-          const orig = r.original_student || findStudentByIdentifier(students, r.original_student_id);
-          const rep = r.replacement_student || findStudentByIdentifier(students, r.replacement_student_id);
-          const reg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
-          return {
-            ...r,
-            id: r.id,
-            registration_id: r.registration_id,
-            original_student_id: r.original_student_id,
-            replacement_student_id: r.replacement_student_id,
-            reason: r.reason,
-            status: r.status as AppealStatus,
-            created_at: r.created_at,
-            fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100,
-            payment_id: r.payment_id || undefined,
-            razorpay_payment_id: r.razorpay_payment_id || undefined,
-            payment_status: r.payment_status || (r.status === 'Approved' ? 'verified' : 'unpaid'),
-            admin_remarks: r.admin_remarks || undefined,
-            registration: reg,
-            original_student: orig,
-            replacement_student: rep
-          };
-        });
+        let url = '/api/replacements';
+        if (afflNo) url += `?afflNo=${afflNo}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          const rawReplacements: any[] = json.replacements || [];
+          const students = this.getStudents();
+          const registrations = this.getRegistrations();
+          const enrichedReplacements: Replacement[] = rawReplacements.map((r: any) => {
+            const orig = r.original_student || findStudentByIdentifier(students, r.original_student_id);
+            const rep = r.replacement_student || findStudentByIdentifier(students, r.replacement_student_id);
+            const reg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
+            return {
+              ...r,
+              id: r.id,
+              registration_id: r.registration_id,
+              original_student_id: r.original_student_id,
+              replacement_student_id: r.replacement_student_id,
+              reason: r.reason,
+              status: r.status as AppealStatus,
+              created_at: r.created_at,
+              fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100,
+              payment_id: r.payment_id || undefined,
+              razorpay_payment_id: r.razorpay_payment_id || undefined,
+              payment_status: r.payment_status || (r.status === 'Approved' ? 'verified' : 'unpaid'),
+              admin_remarks: r.admin_remarks || undefined,
+              registration: reg,
+              original_student: orig,
+              replacement_student: rep
+            };
+          });
 
-        const stored = this.getStorage<Replacement[]>('replacements', []);
-        const merged = [...stored];
-        enrichedReplacements.forEach(newR => {
-          const idx = merged.findIndex(m => m.id === newR.id);
-          if (idx >= 0) {
-            merged[idx] = newR;
-          } else {
-            merged.push(newR);
-          }
-        });
-        this.setStorage('replacements', merged);
-        this.broadcastGlobalSync('replacements', { count: enrichedReplacements.length });
-        return this.getReplacements(afflNo);
+          const stored = this.getStorage<Replacement[]>('replacements', []);
+          const merged = [...stored];
+          enrichedReplacements.forEach(newR => {
+            const idx = merged.findIndex(m => m.id === newR.id);
+            if (idx >= 0) {
+              merged[idx] = newR;
+            } else {
+              merged.push(newR);
+            }
+          });
+          this.setStorage('replacements', merged);
+          return this.getReplacements(afflNo);
+        }
+      } catch (err) {
+        console.warn('Notice: fetchReplacements error:', err);
       }
-    } catch (err) {
-      console.warn('Notice: fetchReplacements error:', err);
-    }
-    return this.getReplacements(afflNo);
+      return this.getReplacements(afflNo);
+    }, force);
   }
 
   public async submitReplacement(
@@ -5424,11 +5492,12 @@ class FestService {
   }
 
   // --- Leaderboard & Trophy Standings (Server-Side Computed) ---
-  public async fetchLeaderboard(): Promise<LeaderboardEntry[]> {
-    return this.fetchServerLeaderboard();
+  public async fetchLeaderboard(force = false): Promise<LeaderboardEntry[]> {
+    return this.fetchServerLeaderboard(force);
   }
 
-  public async fetchServerLeaderboard(): Promise<LeaderboardEntry[]> {
+  public async fetchServerLeaderboard(force = false): Promise<LeaderboardEntry[]> {
+    return this.dedupeInFlight('leaderboard', async () => {
     try {
       if (this.isClient) {
         const res = await fetch('/api/leaderboard', {
@@ -5498,6 +5567,7 @@ class FestService {
     }
 
     return this.getLeaderboard();
+    }, force);
   }
 
   public getLeaderboard(): LeaderboardEntry[] {
@@ -5812,31 +5882,33 @@ class FestService {
   }
 
   public async fetchBlockedStudents(collegeAfflNo?: number): Promise<BlockedStudent[]> {
-    if (typeof window !== 'undefined') {
-      try {
-        const url = collegeAfflNo ? `/api/admin/blocked-students?collegeAfflNo=${collegeAfflNo}` : '/api/admin/blocked-students';
-        const res = await fetch(url);
-        if (res.ok) {
-          const json = await res.json();
-          const items: BlockedStudent[] = json.blockedStudents || [];
-          if (collegeAfflNo) {
-            const numAffl = Number(collegeAfflNo);
-            const existing = this.getStorage<BlockedStudent[]>('blocked_students', []);
-            const otherBlocks = existing.filter(b => Number(b.college_affl_no) !== numAffl);
-            this.setStorage('blocked_students', [...otherBlocks, ...items]);
+    return this.dedupeInFlight(`blocked:${collegeAfflNo ?? 'all'}`, async () => {
+      if (typeof window !== 'undefined') {
+        try {
+          const url = collegeAfflNo ? `/api/admin/blocked-students?collegeAfflNo=${collegeAfflNo}` : '/api/admin/blocked-students';
+          const res = await fetch(url);
+          if (res.ok) {
+            const json = await res.json();
+            const items: BlockedStudent[] = json.blockedStudents || [];
+            if (collegeAfflNo) {
+              const numAffl = Number(collegeAfflNo);
+              const existing = this.getStorage<BlockedStudent[]>('blocked_students', []);
+              const otherBlocks = existing.filter(b => Number(b.college_affl_no) !== numAffl);
+              this.setStorage('blocked_students', [...otherBlocks, ...items]);
+            } else {
+              this.setStorage('blocked_students', items);
+            }
+            return this.getBlockedStudents(collegeAfflNo);
           } else {
-            this.setStorage('blocked_students', items);
+            const errJson = await res.json().catch(() => ({}));
+            console.warn('API returned non-ok status for blocked students:', res.status, errJson);
           }
-          return this.getBlockedStudents(collegeAfflNo);
-        } else {
-          const errJson = await res.json().catch(() => ({}));
-          console.warn('API returned non-ok status for blocked students:', res.status, errJson);
+        } catch (e) {
+          console.warn('Failed to fetch blocked students:', e);
         }
-      } catch (e) {
-        console.warn('Failed to fetch blocked students:', e);
       }
-    }
-    return this.getBlockedStudents(collegeAfflNo);
+      return this.getBlockedStudents(collegeAfflNo);
+    });
   }
 
   public async blockStudent(data: {
@@ -6117,7 +6189,7 @@ class FestService {
   public getSpecialEventRegistrations(collegeAfflNo?: number): any[] { return this.getPreFestRegistrations(collegeAfflNo); }
   public getSpecialEventSubmissions(collegeAfflNo?: number): any[] { return this.getPreFestSubmissions(collegeAfflNo); }
 
-  public async fetchPreFestEventsData(): Promise<{
+  public async fetchPreFestEventsData(force = false): Promise<{
     settings: any[];
     events: any[];
     registrations: any[];
@@ -6125,25 +6197,27 @@ class FestService {
     serverTime?: string;
     error?: string;
   }> {
-    try {
-      const res = await fetch('/api/prefest-events');
-      const data = await res.json();
-      if (!res.ok) {
-        return { settings: [], events: [], registrations: [], submissions: [], error: data?.error || 'Failed to fetch' };
+    return this.dedupeInFlight('prefest', async () => {
+      try {
+        const res = await fetch('/api/prefest-events');
+        const data = await res.json();
+        if (!res.ok) {
+          return { settings: [], events: [], registrations: [], submissions: [], error: data?.error || 'Failed to fetch' };
+        }
+        if (data.settings) {
+          this.setStorage('preFestSettings', data.settings);
+        }
+        if (data.registrations) {
+          this.setStorage('preFestRegistrations', data.registrations);
+        }
+        if (data.submissions) {
+          this.setStorage('preFestSubmissions', data.submissions);
+        }
+        return data;
+      } catch (err: any) {
+        return { settings: [], events: [], registrations: [], submissions: [], error: err?.message || 'Network error' };
       }
-      if (data.settings) {
-        this.setStorage('preFestSettings', data.settings);
-      }
-      if (data.registrations) {
-        this.setStorage('preFestRegistrations', data.registrations);
-      }
-      if (data.submissions) {
-        this.setStorage('preFestSubmissions', data.submissions);
-      }
-      return data;
-    } catch (err: any) {
-      return { settings: [], events: [], registrations: [], submissions: [], error: err?.message || 'Network error' };
-    }
+    }, force);
   }
 
   public async fetchSpecialEventsData() { return this.fetchPreFestEventsData(); }
@@ -6408,23 +6482,25 @@ class FestService {
     }));
   }
 
-  public async fetchAllTopics(): Promise<Topic[]> {
-    try {
-      const res = await fetch('/api/topics', {
-        headers: { 'Cache-Control': 'no-cache' }
-      });
-      if (!res.ok) {
-        console.warn('Failed to fetch topics:', res.statusText);
+  public async fetchAllTopics(force = false): Promise<Topic[]> {
+    return this.dedupeInFlight('topics', async () => {
+      try {
+        const res = await fetch('/api/topics', {
+          headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (!res.ok) {
+          console.warn('Failed to fetch topics:', res.statusText);
+          return this.getTopics();
+        }
+        const data = await res.json();
+        const topics: Topic[] = data.topics || [];
+        this.setStorage('topics', topics);
+        return this.getTopics();
+      } catch (err) {
+        console.warn('Error fetching topics:', err);
         return this.getTopics();
       }
-      const data = await res.json();
-      const topics: Topic[] = data.topics || [];
-      this.setStorage('topics', topics);
-      return this.getTopics();
-    } catch (err) {
-      console.warn('Error fetching topics:', err);
-      return this.getTopics();
-    }
+    }, force);
   }
 
   public async createTopic(data: {

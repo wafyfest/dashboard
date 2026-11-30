@@ -198,12 +198,17 @@ export function EventDeadlinesTab() {
 
     setIsLoading(true);
     try {
-      // Fire background sync (don't await — non-blocking)
-      fetch('/api/admin/event-deadlines', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'sync' })
-      }).catch(() => null);
+      // Fire background sync at most once every 5 minutes (prevents duplicate POSTs on mount/StrictMode)
+      const now = Date.now();
+      const lastSync = (window as any).__wsfLastDeadlineSyncAt || 0;
+      if (now - lastSync > 5 * 60 * 1000) {
+        (window as any).__wsfLastDeadlineSyncAt = now;
+        fetch('/api/admin/event-deadlines', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync' })
+        }).catch(() => null);
+      }
 
       // ── STEP 2: Fetch critical deadline data + late registrations in parallel ──
       // Payments are fetched separately after to avoid blocking the main view

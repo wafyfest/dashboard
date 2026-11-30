@@ -47,17 +47,25 @@ export function AdmitCardTable({
     return getCanonicalChestNo(student);
   };
 
-  // Filter registrations strictly to OFF-STAGE events for the Off Stage Hall Ticket
-  const offstageRegistrations = useMemo(() => {
+  // Determine active Hall Ticket event scope from FestSettings ('offstage' | 'onstage' | 'both')
+  const hallTicketMode =
+    festSettings?.hall_ticket_mode === 'onstage' || festSettings?.hall_ticket_mode === 'both'
+      ? festSettings.hall_ticket_mode
+      : 'offstage';
+
+  // Filter registrations according to active Hall Ticket mode
+  const modeFilteredRegistrations = useMemo(() => {
+    if (hallTicketMode === 'both') return registrations || [];
     return (registrations || []).filter(r => {
       const mode = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
-      return mode !== 'onstage' && mode !== 'on_stage' && mode !== 'on stage';
+      const isOnstage = mode === 'onstage' || mode === 'on_stage' || mode === 'on stage';
+      return hallTicketMode === 'onstage' ? isOnstage : !isOnstage;
     });
-  }, [registrations]);
+  }, [registrations, hallTicketMode]);
 
-  // Filter students to ONLY those who have active offstage registrations (O(1) Set lookup)
+  // Filter students to ONLY those who have active registrations matching the current mode (O(1) Set lookup)
   const registeredStudents = useMemo(() => {
-    if (!students || students.length === 0 || !offstageRegistrations || offstageRegistrations.length === 0) {
+    if (!students || students.length === 0 || !modeFilteredRegistrations || modeFilteredRegistrations.length === 0) {
       return [];
     }
 
@@ -70,7 +78,7 @@ export function AdmitCardTable({
       if (stripped) registeredKeys.add(stripped);
     };
 
-    offstageRegistrations.forEach(r => {
+    modeFilteredRegistrations.forEach(r => {
       addKey(r.chest_no);
       if ((r as any).cic_no) addKey((r as any).cic_no);
       if (r.student?.id) registeredKeys.add(r.student.id);
@@ -93,7 +101,7 @@ export function AdmitCardTable({
       if (cic && registeredKeys.has(cic)) return true;
       return false;
     });
-  }, [students, offstageRegistrations]);
+  }, [students, modeFilteredRegistrations]);
 
   // Search filter across Name, CIC No, or Chest No for registered students only
   const filteredStudents = useMemo(() => {
@@ -124,11 +132,11 @@ export function AdmitCardTable({
     try {
       setDownloadingId(student.id || `idx-${idx}`);
 
-      // Filter registrations specifically for this student (offstage only and deduplicated by item)
-      const studentOffstage = offstageRegistrations.filter(r => registrationContainsStudent(r, student, students));
+      // Filter registrations specifically for this student matching active Hall Ticket mode, deduplicated by item
+      const studentScopedRegs = modeFilteredRegistrations.filter(r => registrationContainsStudent(r, student, students));
       const seenItems = new Set<string | number>();
       const studentRegs: Registration[] = [];
-      for (const r of studentOffstage) {
+      for (const r of studentScopedRegs) {
         const key = r.item_id || r.item?.item_code || r.item?.id;
         if (key && !seenItems.has(key)) {
           seenItems.add(key);
@@ -142,7 +150,8 @@ export function AdmitCardTable({
         college,
         registrations: studentRegs,
         festSettings,
-        chestNo
+        chestNo,
+        hallTicketMode
       });
 
       const cleanName = (student.name || student.full_name || 'student')
@@ -190,6 +199,9 @@ export function AdmitCardTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Badge variant="default" size="md" className="font-mono font-bold uppercase">
+            {hallTicketMode === 'onstage' ? 'On-Stage Only' : hallTicketMode === 'both' ? 'All Events' : 'Off-Stage Only'}
+          </Badge>
           <Badge variant="saffron" size="md" className="font-mono font-bold">
             {registeredStudents.length} Registered
           </Badge>

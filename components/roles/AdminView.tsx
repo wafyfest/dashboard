@@ -106,10 +106,6 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
   const locks = React.useMemo(() => festService.getEntryLocks(), [refreshKey]);
   const schedules = React.useMemo(() => festService.getSchedules(), [refreshKey]);
 
-  React.useEffect(() => {
-    festService.fetchReplacements();
-  }, []);
-
   // Unique count of active students registered across fest events
   const registeredStudentsCount = React.useMemo(() => {
     const set = new Set<string>();

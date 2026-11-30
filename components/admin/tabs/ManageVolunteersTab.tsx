@@ -47,7 +47,6 @@ import {
   Lock,
   Unlock
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import {
   College,
   Student,
@@ -186,54 +185,12 @@ export function ManageVolunteersTab({
     };
     window.addEventListener('wsf_settings_updated', handleSettingsUpdated);
 
-    // 4. Supabase Realtime WebSocket Channel
-    let unsubRealtime: (() => void) | null = null;
-    const supabase = createClient();
-    if (supabase) {
-      const channel = supabase
-        .channel(`admin_volunteers_live_${Math.random()}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'volunteers' },
-          (payload: any) => {
-            console.log('⚡ [Admin Volunteers Live] DB change detected:', payload);
-            syncVolunteers();
-          }
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'fest_settings' },
-          () => {
-            setIsVolunteerRegLocked(festService.isVolunteerRegistrationLocked());
-          }
-        )
-        .on(
-          'broadcast',
-          { event: 'volunteer_change' },
-          () => {
-            syncVolunteers();
-          }
-        )
-        .subscribe();
-
-      unsubRealtime = () => {
-        supabase.removeChannel(channel);
-      };
-    }
-
-    // 5. Active Heartbeat (every 2.5s) to guarantee instant visibility while viewing tab
-    const heartbeat = setInterval(() => {
-      syncVolunteers();
-    }, 2500);
-
     return () => {
       bc?.close();
       settingsBc?.close();
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('wsf_volunteers_change', handleCustomChange);
       window.removeEventListener('wsf_settings_updated', handleSettingsUpdated);
-      unsubRealtime?.();
-      clearInterval(heartbeat);
     };
   }, [refreshKey, syncVolunteers]);
 

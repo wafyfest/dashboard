@@ -34,6 +34,7 @@ export function FestSettingsTab() {
   const [feeSaveSuccess, setFeeSaveSuccess] = useState(false);
   const [togglingLock, setTogglingLock] = useState<
     | 'hall_ticket'
+    | 'hall_ticket_mode'
     | 'volunteer'
     | 'fine_payment'
     | 'rep_global'
@@ -49,6 +50,9 @@ export function FestSettingsTab() {
 
   const settings = festService.getFestSettings();
   const isHallTicketUnlocked = Boolean(settings.hall_ticket_download_enabled);
+  const hallTicketMode = (settings.hall_ticket_mode === 'onstage' || settings.hall_ticket_mode === 'both')
+    ? settings.hall_ticket_mode
+    : 'offstage';
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
   const isFinePaymentBlocked = Boolean(settings.fine_payment_blocked);
   const isReplacementLockedGlobal = Boolean(settings.replacement_locked);
@@ -117,6 +121,26 @@ export function FestSettingsTab() {
     }
   };
 
+  const handleChangeHallTicketMode = async (mode: 'offstage' | 'onstage' | 'both') => {
+    if (mode === hallTicketMode) return;
+    try {
+      setTogglingLock('hall_ticket_mode');
+      if (typeof festService.setHallTicketMode === 'function') {
+        await festService.setHallTicketMode(mode);
+      } else {
+        await festService.updateFestSettings({ hall_ticket_mode: mode });
+      }
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error('Failed to update hall ticket mode:', err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+
   const handleToggleVolunteer = async () => {
     const nextState = !isVolunteerLocked;
     const msg = nextState
@@ -145,6 +169,7 @@ export function FestSettingsTab() {
     }
   };
 
+
   const handleToggleFinePaymentBlock = async () => {
     const nextState = !isFinePaymentBlocked;
     const msg = nextState
@@ -172,6 +197,7 @@ export function FestSettingsTab() {
       setTogglingLock(null);
     }
   };
+
 
   const handleForceSync = async () => {
     try {
@@ -222,6 +248,7 @@ export function FestSettingsTab() {
       setTogglingLock(null);
     }
   };
+
 
   const handleToggleReplacementMode = async (
     mode: 'onstage' | 'offstage' | 'submission' | 'screening' | 'general' | 'special'
@@ -302,6 +329,7 @@ export function FestSettingsTab() {
     }
   };
 
+
   const handleSaveReplacementFee = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const feeNum = Math.max(0, Number(replacementFee) || 0);
@@ -369,6 +397,42 @@ export function FestSettingsTab() {
               <p className="text-xs text-[var(--text-muted)] mt-1">
                 Controls student &amp; college PDF hall ticket downloads.
               </p>
+            </div>
+          </div>
+
+          {/* Event Scope Selector: Off-Stage Only / On-Stage Only / Both */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
+              <span>Included Events</span>
+              {togglingLock === 'hall_ticket_mode' && (
+                <Loader2 className="w-3 h-3 animate-spin text-[var(--f-saffron-text)]" />
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+              {(
+                [
+                  { id: 'offstage', label: 'Off-Stage' },
+                  { id: 'onstage', label: 'On-Stage' },
+                  { id: 'both', label: 'Both' },
+                ] as const
+              ).map((opt) => {
+                const active = hallTicketMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={togglingLock === 'hall_ticket_mode'}
+                    onClick={() => handleChangeHallTicketMode(opt.id)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-heading font-bold transition-colors ${
+                      active
+                        ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

@@ -119,21 +119,17 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
 
-  // Direct fetch strictly from live Database
-  const fetchDbData = useCallback(async () => {
+  // Direct fetch strictly from live Database (deduped via festService unless force=true)
+  const fetchDbData = useCallback(async (force = false) => {
     setIsRefreshing(true);
     setDbError(null);
     try {
       const supabase = createClient();
 
       // Parallel DB queries strictly targeting PostgreSQL tables
-      const [paymentsRes, replacementsRes, collegesRes, eventsRes, lateRegsRes] = await Promise.all([
-        fetch('/api/payments', { cache: 'no-store' })
-          .then(r => (r.ok ? r.json() : { payments: [] }))
-          .catch(() => ({ payments: [] })),
-        fetch('/api/replacements', { cache: 'no-store' })
-          .then(r => (r.ok ? r.json() : { replacements: [] }))
-          .catch(() => ({ replacements: [] })),
+      const [paymentsList, replacementsList, collegesRes, eventsRes, lateRegsRes] = await Promise.all([
+        festService.fetchCollegePayments(undefined, force).catch(() => []),
+        festService.fetchReplacements(undefined, force).catch(() => []),
         supabase
           ? supabase.from('colleges').select('affl_no, name, address, manual_fine_amount, fine_reason, fine_status').order('affl_no')
           : Promise.resolve({ data: [] }),
@@ -145,13 +141,11 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
           : Promise.resolve({ data: [] }),
       ]);
 
-      setDbPayments(paymentsRes.payments || []);
-      setDbReplacements(replacementsRes.replacements || []);
+      setDbPayments(paymentsList || []);
+      setDbReplacements(replacementsList || []);
       if (collegesRes.data && collegesRes.data.length > 0) setColleges(collegesRes.data as College[]);
       if (eventsRes.data && eventsRes.data.length > 0) setItems(eventsRes.data as Item[]);
       if (lateRegsRes.data) setLateRegistrations(lateRegsRes.data as LateRegistration[]);
-
-      if (onRefresh) onRefresh();
     } catch (err: any) {
       console.error('Failed to fetch payments directly from DB:', err);
       setDbError(err.message || 'Failed to query database.');
@@ -161,30 +155,13 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
     }
   }, [onRefresh]);
 
-  // On mount: fetch DB data & subscribe to Realtime postgres_changes
+  // On mount: fetch DB data (manual refresh via handleReloadData)
   useEffect(() => {
     fetchDbData();
-
-    const supabase = createClient();
-    if (!supabase) return;
-
-    const channel = supabase
-      .channel('admin_payments_realtime_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'college_payments' }, () => {
-        fetchDbData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'replacements' }, () => {
-        fetchDbData();
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
   }, [fetchDbData]);
 
   const handleReloadData = useCallback(() => {
-    return fetchDbData();
+    return fetchDbData(true);
   }, [fetchDbData]);
 
   // Fast Mappings

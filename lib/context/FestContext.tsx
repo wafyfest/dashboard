@@ -35,6 +35,12 @@ function isStudentRoute(): boolean {
   return p === '/student' || p.startsWith('/student/') || p === '/student-login';
 }
 
+function isPublicAuthOrStaticRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname;
+  return p === '/login' || p === '/student-login' || p === '/privacy';
+}
+
 function readStudentSessionFromStorage(): { afflNo: number } | null {
   if (typeof window === 'undefined') return null;
   const raw = localStorage.getItem('arts_fest_student_session');
@@ -141,11 +147,10 @@ export function FestProvider({ children }: { children: ReactNode }) {
     let globalBc: BroadcastChannel | null = null;
 
     const applyGlobalSync = () => {
-      const scopedAffl = currentCollegeAfflNoRef.current || undefined;
-      festService.syncWithSupabase(scopedAffl, true).then(() => {
-        setFestSettings(festService.getFestSettings());
-        setRefreshKey(prev => prev + 1);
-      });
+      // Local mutations already updated RAM/localStorage, and Realtime handles remote DB changes.
+      // Only refresh React state here—never trigger a full 23-table syncWithSupabase(..., true) loop.
+      setFestSettings(festService.getFestSettings());
+      setRefreshKey(prev => prev + 1);
     };
 
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -210,21 +215,6 @@ export function FestProvider({ children }: { children: ReactNode }) {
         window.removeEventListener('wsf_global_sync', handleGlobalSyncEvent);
       }
     };
-  }, []);
-
-  // 3. Fallback background sync (every 15s) so that if Supabase Realtime WebSockets drop/reset (net::ERR_CONNECTION_RESET),
-  // settings and deadlines are guaranteed to stay up-to-date across all clients within 15 seconds
-  useEffect(() => {
-    const pollTimer = setInterval(() => {
-      festService.syncSettingsAndDeadlines().then(updated => {
-        if (updated) {
-          const fresh = festService.getFestSettings();
-          setFestSettings(fresh);
-        }
-      });
-    }, 15000);
-
-    return () => clearInterval(pollTimer);
   }, []);
 
   const resolveUserAndSync = React.useCallback(async (
@@ -359,79 +349,77 @@ export function FestProvider({ children }: { children: ReactNode }) {
   }, [resolveUserAndSync]);
 
   useEffect(() => {
-    // Subscribe to live Realtime updates via WebSockets
-    const unsubscribeRealtime = festService.subscribeToRealtimeChanges(
-      () => {
-        setFestSettings(festService.getFestSettings());
-        setRefreshKey(prev => prev + 1);
-      },
-      () => currentCollegeAfflNoRef.current || undefined
-    );
-
     const supabase = createClient();
     if (!supabase) {
       setIsAuthenticated(false);
       setIsLoadingAuth(false);
-      return () => { unsubscribeRealtime(); };
+      return;
     }
 
     let authSubscription: { unsubscribe: () => void } | null = null;
 
-    // Load initial authenticated user session
-    const initialStudentSession = isStudentRoute() ? readStudentSessionFromStorage() : null;
-    if (initialStudentSession) {
-      const sAffl = initialStudentSession.afflNo;
-      setCurrentRoleState('student');
-      setCurrentCollegeAfflNoState(sAffl);
-      setCurrentCollegeIdState(sAffl > 0 ? `col-${sAffl}` : '');
-      currentCollegeAfflNoRef.current = sAffl;
-      setIsAuthenticated(true);
+    // On login/privacy pages, skip initial DB syncs completely to prevent unnecessary unauthenticated requests
+    if (isPublicAuthOrStaticRoute()) {
+      setIsAuthenticated(false);
       setIsLoadingAuth(false);
-      festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, false).then(connected => {
-        setIsSupabaseConnected(connected);
-        if (connected) {
-          setFestSettings(festService.getFestSettings());
-          setRefreshKey(prev => prev + 1);
-        }
-      });
     } else {
-      supabase.auth.getUser().then(async ({ data: { user } }: { data: { user: AuthUser | null } }) => {
-        if (user) {
-          await resolveUserAndSync(supabase, user, true, true);
-        } else {
-          // Check for active student session
-          let hasStudentSession = false;
-          const studentSession = readStudentSessionFromStorage();
-          if (studentSession) {
-            const sAffl = studentSession.afflNo;
-            setCurrentRoleState('student');
-            setCurrentCollegeAfflNoState(sAffl);
-            setCurrentCollegeIdState(sAffl > 0 ? `col-${sAffl}` : '');
-            currentCollegeAfflNoRef.current = sAffl;
-            setIsAuthenticated(true);
-            hasStudentSession = true;
-            // Fast background sync without blocking UI
-            festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, false).then(connected => {
+      // Load initial authenticated user session
+      const initialStudentSession = isStudentRoute() ? readStudentSessionFromStorage() : null;
+      if (initialStudentSession) {
+        const sAffl = initialStudentSession.afflNo;
+        setCurrentRoleState('student');
+        setCurrentCollegeAfflNoState(sAffl);
+        setCurrentCollegeIdState(sAffl > 0 ? `col-${sAffl}` : '');
+        currentCollegeAfflNoRef.current = sAffl;
+        setIsAuthenticated(true);
+        setIsLoadingAuth(false);
+        festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, false).then(connected => {
+          setIsSupabaseConnected(connected);
+          if (connected) {
+            setFestSettings(festService.getFestSettings());
+            setRefreshKey(prev => prev + 1);
+          }
+        });
+      } else {
+        supabase.auth.getUser().then(async ({ data: { user } }: { data: { user: AuthUser | null } }) => {
+          if (user) {
+            await resolveUserAndSync(supabase, user, true, true);
+          } else {
+            // Check for active student session
+            let hasStudentSession = false;
+            const studentSession = readStudentSessionFromStorage();
+            if (studentSession) {
+              const sAffl = studentSession.afflNo;
+              setCurrentRoleState('student');
+              setCurrentCollegeAfflNoState(sAffl);
+              setCurrentCollegeIdState(sAffl > 0 ? `col-${sAffl}` : '');
+              currentCollegeAfflNoRef.current = sAffl;
+              setIsAuthenticated(true);
+              hasStudentSession = true;
+              // Fast background sync without blocking UI
+              festService.syncWithSupabase(sAffl > 0 ? sAffl : undefined, false).then(connected => {
+                setIsSupabaseConnected(connected);
+                if (connected) {
+                  setFestSettings(festService.getFestSettings());
+                  setRefreshKey(prev => prev + 1);
+                }
+              });
+            }
+
+            if (!hasStudentSession) {
+              setIsAuthenticated(false);
+              // Public landing page: only sync lightweight public metadata (never protected tables/APIs)
+              const connected = await festService.syncPublicMetadata();
               setIsSupabaseConnected(connected);
               if (connected) {
                 setFestSettings(festService.getFestSettings());
                 setRefreshKey(prev => prev + 1);
               }
-            });
-          }
-
-          if (!hasStudentSession) {
-            setIsAuthenticated(false);
-            const connected = await festService.syncWithSupabase(undefined, false);
-            setIsSupabaseConnected(connected);
-            if (connected) {
-              setFestSettings(festService.getFestSettings());
-              setRefreshKey(prev => prev + 1);
             }
           }
-        }
-        setIsLoadingAuth(false);
-      });
+          setIsLoadingAuth(false);
+        });
+      }
     }
 
     // Subscribe to Supabase Auth State Changes (login, logout, token refresh, window focus)
@@ -490,7 +478,6 @@ export function FestProvider({ children }: { children: ReactNode }) {
       if (authSubscription) {
         authSubscription.unsubscribe();
       }
-      unsubscribeRealtime();
     };
   }, []);
 
@@ -580,10 +567,10 @@ export function FestProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const triggerRefresh = () => {
+  const triggerRefresh = React.useCallback(() => {
     setFestSettings(festService.getFestSettings());
     setRefreshKey(prev => prev + 1);
-  };
+  }, []);
 
   return (
     <FestContext.Provider

@@ -955,6 +955,8 @@ export function getStudentVolunteerPhase(phaseOrCategory?: string | null, studen
   return 'Aliya';
 }
 
+export type HallTicketMode = 'offstage' | 'onstage' | 'both';
+
 export interface FestSettings {
   id: number;
   fest_name: string;
@@ -963,6 +965,7 @@ export interface FestSettings {
   rulebook_url?: string | null;
   volunteer_reg_locked?: boolean;
   hall_ticket_download_enabled?: boolean;
+  hall_ticket_mode?: HallTicketMode;
   replacement_fee?: number;
   replacement_locked?: boolean;
   replacement_locked_onstage?: boolean;

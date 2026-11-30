@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Student, College, Registration, FestSettings } from '../types/fest';
+import { Student, College, Registration, FestSettings, HallTicketMode } from '../types/fest';
 
 interface GenerateAdmitCardOptions {
   student: Student;
@@ -8,6 +8,7 @@ interface GenerateAdmitCardOptions {
   registrations: Registration[];
   festSettings?: FestSettings;
   chestNo: string;
+  hallTicketMode?: HallTicketMode;
 }
 
 // In-memory cache for the base template data URL
@@ -210,7 +211,8 @@ export async function generateAdmitCardPdf({
   college,
   registrations,
   festSettings,
-  chestNo
+  chestNo,
+  hallTicketMode
 }: GenerateAdmitCardOptions): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -293,16 +295,25 @@ export async function generateAdmitCardPdf({
   doc.setFillColor(255, 255, 255);
   doc.rect(33 * sx, 593 * sy, 658 * sx, 182 * sy, 'F');
 
-  // Filter strictly to off-stage events (the template is "OFF STAGE HALLTICKET")
-  const offstageRegs = registrations.filter(r => {
-    const m = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
-    return m !== 'onstage' && m !== 'on_stage' && m !== 'on stage';
-  });
+  // Filter registrations according to active hallTicketMode ('offstage' | 'onstage' | 'both')
+  const activeMode: HallTicketMode =
+    hallTicketMode ||
+    (festSettings?.hall_ticket_mode === 'onstage' || festSettings?.hall_ticket_mode === 'both'
+      ? festSettings.hall_ticket_mode
+      : 'offstage');
+
+  const modeRegs = activeMode === 'both'
+    ? registrations
+    : registrations.filter(r => {
+        const m = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
+        const isOnstage = m === 'onstage' || m === 'on_stage' || m === 'on stage';
+        return activeMode === 'onstage' ? isOnstage : !isOnstage;
+      });
 
   // Deduplicate by item_id / item_code to prevent duplicate rows for the same event
   const seenItems = new Set<string | number>();
   const displayEvents: Registration[] = [];
-  for (const reg of offstageRegs) {
+  for (const reg of modeRegs) {
     const key = reg.item_id || reg.item?.item_code || reg.item?.id;
     if (key && !seenItems.has(key)) {
       seenItems.add(key);

@@ -114,16 +114,13 @@ export function PreFestEventsCollegeTab({
   const [preFestRegs, setPreFestRegs] = useState<any[]>([]);
   const [preFestSubs, setPreFestSubs] = useState<any[]>([]);
 
-  // Fetch prefest records to ensure accurate registration IDs & submission status
+  // Fetch prefest records to ensure accurate registration IDs & submission status (deduped via festService)
   const loadPreFestData = async () => {
     try {
-      const res = await fetch('/api/prefest-events');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.settings) setSettingsList(data.settings);
-        if (data.registrations) setPreFestRegs(data.registrations);
-        if (data.submissions) setPreFestSubs(data.submissions);
-      }
+      const data = await festService.fetchPreFestEventsData();
+      if (data.settings) setSettingsList(data.settings);
+      if (data.registrations) setPreFestRegs(data.registrations);
+      if (data.submissions) setPreFestSubs(data.submissions);
     } catch {
       // Ignore network errors
     }

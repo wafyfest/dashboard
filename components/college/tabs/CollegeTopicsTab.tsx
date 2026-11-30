@@ -30,7 +30,7 @@ import { formatIstDisplay } from '@/lib/utils/istDate';
 import { useFest } from '@/lib/context/FestContext';
 
 export function CollegeTopicsTab() {
-  const { timeTick } = useFest();
+  const { refreshKey } = useFest();
   const [topics, setTopics] = useState<Topic[]>(() => festService.getTopics());
   const [isSyncing, setIsSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,10 +48,10 @@ export function CollegeTopicsTab() {
   }, []);
 
   // Fetch topics from API or service
-  const loadData = useCallback(async (showIndicator = false) => {
+  const loadData = useCallback(async (showIndicator = false, force = false) => {
     if (showIndicator) setIsSyncing(true);
     try {
-      const freshTopics = await festService.fetchAllTopics();
+      const freshTopics = await festService.fetchAllTopics(force);
       setTopics(freshTopics);
     } catch (err) {
       console.warn('Failed to fetch topics in college portal:', err);
@@ -62,7 +62,13 @@ export function CollegeTopicsTab() {
 
   useEffect(() => {
     loadData();
-  }, [loadData, timeTick]);
+    const unsubTopics = festService.subscribeToTopicsChanges(() => {
+      loadData(false, true);
+    });
+    return () => {
+      unsubTopics();
+    };
+  }, [loadData, refreshKey]);
 
   // Copy topic text to clipboard
   const handleCopyTopic = (topic: Topic) => {

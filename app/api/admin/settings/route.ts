@@ -13,6 +13,7 @@ const ALLOWED_COLUMNS = new Set([
   'rulebook_url',
   'volunteer_reg_locked',
   'hall_ticket_download_enabled',
+  'hall_ticket_mode',
   'replacement_fee',
   'replacement_locked',
   'replacement_locked_onstage',
@@ -46,7 +47,14 @@ export async function POST(req: NextRequest) {
     const cleanPayload: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(payload)) {
       if (ALLOWED_COLUMNS.has(key)) {
-        cleanPayload[key] = val;
+        if (key === 'hall_ticket_mode') {
+          const mode = String(val ?? '').trim().toLowerCase();
+          if (mode === 'offstage' || mode === 'onstage' || mode === 'both') {
+            cleanPayload[key] = mode;
+          }
+        } else {
+          cleanPayload[key] = val;
+        }
       }
     }
 

@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import { Announcement, NoticePriority } from '@/lib/types/fest';
-import { createClient } from '@/lib/supabase/client';
 import {
   AlertTriangle,
   AlertCircle,
@@ -128,45 +127,11 @@ export function ImportantNoticeModal() {
     };
     window.addEventListener('wsf_open_notices', handleOpenFromHeader);
 
-    // 4. Supabase Realtime WebSocket Channel
-    let unsubRealtime: (() => void) | null = null;
-    const supabase = createClient();
-    if (supabase) {
-      const channel = supabase
-        .channel(`announcements_live_${Math.random().toString(36).substring(2, 7)}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'announcements' },
-          () => {
-            syncNotices();
-          }
-        )
-        .on(
-          'broadcast',
-          { event: 'announcement_change' },
-          () => {
-            syncNotices();
-          }
-        )
-        .subscribe();
-
-      unsubRealtime = () => {
-        supabase.removeChannel(channel);
-      };
-    }
-
-    // 5. Active Heartbeat (every 3s)
-    const heartbeat = setInterval(() => {
-      syncNotices();
-    }, 3000);
-
     return () => {
       bc?.close();
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('wsf_announcements_change', handleCustomChange);
       window.removeEventListener('wsf_open_notices', handleOpenFromHeader);
-      unsubRealtime?.();
-      clearInterval(heartbeat);
     };
   }, [refreshKey, syncNotices]);
 

@@ -8,7 +8,7 @@ const envPath = path.resolve(__dirname, '..', '.env.local');
 const envConfig = dotenv.parse(fs.readFileSync(envPath, 'utf8'));
 
 const supabaseUrl = envConfig.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = envConfig.SUPABASE_SERVICE_ROLE_KEY || envConfig.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseKey = envConfig.SUPABASE_SERVICE_ROLE_KEY || envConfig.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('Error: Supabase URL or Key missing in .env.local');
