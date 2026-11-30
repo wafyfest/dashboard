@@ -6,7 +6,8 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { StageStatusBadge, ItemModeBadge } from '@/components/ui/badge';
 import { Schedule, Registration, isSubmissionEvent, isScreeningEvent } from '@/lib/types/fest';
 import { formatIstDisplay } from '@/lib/utils/istDate';
-import { Calendar } from 'lucide-react';
+import { Calendar, Lock } from 'lucide-react';
+import { useFest } from '@/lib/context/FestContext';
 
 interface CollegeScheduleTabProps {
   schedules: Schedule[];
@@ -14,8 +15,31 @@ interface CollegeScheduleTabProps {
 }
 
 export function CollegeScheduleTab({ schedules, registrations }: CollegeScheduleTabProps) {
+  const { festSettings, currentRole } = useFest();
+  const isScheduleLocked = festSettings?.schedule_locked !== false && currentRole !== 'admin';
+
   const registeredItemIds = new Set(registrations.map(r => r.item_id));
   const filteredSchedules = schedules.filter(sch => registeredItemIds.has(sch.item_id));
+
+  if (isScheduleLocked) {
+    return (
+      <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)]">
+        <CardContent className="py-16 text-center">
+          <div className="max-w-md mx-auto space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 mx-auto flex items-center justify-center border border-amber-500/25">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-heading font-bold text-[var(--text-primary)]">
+              Stage Schedules Are Currently Locked
+            </h3>
+            <p className="text-xs font-sans text-[var(--text-muted)]">
+              The fest administration has not unlocked stage schedules for colleges yet. Please check back later.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)]">

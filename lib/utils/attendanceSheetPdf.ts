@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { College, Item, Registration, Student } from '../types/fest';
+import { College, Item, Registration, Student, isSubmissionEvent } from '../types/fest';
 import { findStudentByIdentifier, getCanonicalChestNo } from './studentIdentity';
 
 export interface AttendanceSheetOptions {
@@ -50,9 +50,72 @@ function resolvePhaseBucket(rawPhase?: string | null): AttendanceRow['phaseBucke
   return 'General';
 }
 
-function isOffstageItem(item?: Item | null, reg?: Registration): boolean {
+function isAttendanceEligibleItem(item?: Item | null, reg?: Registration): boolean {
+  const code = (item?.item_code || reg?.item?.item_code || '').toUpperCase().trim();
+  // Explicitly include AN061 (Mock Interview / Aptitude Test) even though it is an on-stage event
+  if (code === 'AN061') return true;
+
+  // Exclude submission events (is_submission = true)
+  if (item && (item.is_submission || isSubmissionEvent(item))) return false;
+  if (reg?.item && (reg.item.is_submission || isSubmissionEvent(reg.item))) return false;
+
+  // Otherwise include only off-stage events
   const m = (item?.mode || reg?.item?.mode || (reg as any)?.mode || '').toLowerCase().trim();
   return m !== 'onstage' && m !== 'on_stage' && m !== 'on stage';
+}
+
+function hasNonLatinChars(text: string): boolean {
+  return /[^\u0000-\u024F]/.test(text);
+}
+
+/**
+ * Renders Unicode/Malayalam text to a high-DPI transparent PNG for jsPDF cells.
+ */
+function renderUnicodeCellImage(text: string, widthMm: number, heightMm: number): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const pxPerMm = 11.8;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(widthMm * pxPerMm);
+    canvas.height = Math.round(heightMm * pxPerMm);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#111827';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    const fontPx = Math.round(3.1 * pxPerMm); // ~8.2pt equivalent
+    ctx.font = `500 ${fontPx}px "Noto Sans Malayalam", "Nirmala UI", "Kartika", "Mokoko", sans-serif`;
+
+    // Wrap into at most 2 lines if needed
+    const maxW = canvas.width - 4;
+    const words = text.split(' ');
+    const lines: string[] = [];
+    let current = '';
+    for (const w of words) {
+      const test = current ? `${current} ${w}` : w;
+      if (ctx.measureText(test).width <= maxW) {
+        current = test;
+      } else {
+        if (current) lines.push(current);
+        current = w;
+      }
+    }
+    if (current) lines.push(current);
+
+    const drawLines = lines.slice(0, 2);
+    const lineH = fontPx * 1.25;
+    const startY = canvas.height / 2 - ((drawLines.length - 1) * lineH) / 2;
+    drawLines.forEach((line, idx) => {
+      ctx.fillText(line, 0, startY + idx * lineH);
+    });
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
 }
 
 export async function generateCollegeAttendanceSheetPdf({
@@ -115,11 +178,15 @@ export async function generateCollegeAttendanceSheetPdf({
 
   for (const reg of collegeRegs) {
     const item = itemMap.get(Number(reg.item_id)) || reg.item;
-    if (!isOffstageItem(item, reg)) continue;
+    if (!isAttendanceEligibleItem(item, reg)) continue;
 
-    const eventLabel = item?.item_code
-      ? `${item.item_code} - ${item.name_eng || `Event #${reg.item_id}`}`
-      : item?.name_eng || `Event #${reg.item_id}`;
+    const code = (item?.item_code || '').toUpperCase().trim();
+    const eventLabel =
+      code === 'AN061'
+        ? 'AN061 - മോക്ക് ഇന്റർവ്യൂ (Aptitude Test)'
+        : item?.item_code
+        ? `${item.item_code} - ${item.name_eng || `Event #${reg.item_id}`}`
+        : item?.name_eng || `Event #${reg.item_id}`;
 
     const participants =
       Array.isArray(reg.participants) && reg.participants.length > 0 ? reg.participants : null;
@@ -277,9 +344,18 @@ export async function generateCollegeAttendanceSheetPdf({
 
       // Event Name
       const evtX = nameX + cols[2].width;
-      const wrappedEvt = doc.splitTextToSize(row.eventName, cols[3].width - 4);
-      const evtY = wrappedEvt.length > 1 ? cursorY + 4.8 : textBaseline;
-      doc.text(wrappedEvt.slice(0, 2), evtX + 2, evtY);
+      if (hasNonLatinChars(row.eventName)) {
+        const imgData = renderUnicodeCellImage(row.eventName, cols[3].width - 4, rowH - 2);
+        if (imgData) {
+          doc.addImage(imgData, 'PNG', evtX + 2, cursorY + 1, cols[3].width - 4, rowH - 2);
+        } else {
+          doc.text('AN061 - Mock Interview (Aptitude Test)', evtX + 2, textBaseline);
+        }
+      } else {
+        const wrappedEvt = doc.splitTextToSize(row.eventName, cols[3].width - 4);
+        const evtY = wrappedEvt.length > 1 ? cursorY + 4.8 : textBaseline;
+        doc.text(wrappedEvt.slice(0, 2), evtX + 2, evtY);
+      }
 
       // Sign & Additional Sheet columns left blank for physical signatures/entries
       cursorY += rowH;

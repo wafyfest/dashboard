@@ -35,6 +35,7 @@ export function FestSettingsTab() {
   const [togglingLock, setTogglingLock] = useState<
     | 'hall_ticket'
     | 'hall_ticket_mode'
+    | 'schedule_lock'
     | 'volunteer'
     | 'fine_payment'
     | 'rep_global'
@@ -53,6 +54,7 @@ export function FestSettingsTab() {
   const hallTicketMode = (settings.hall_ticket_mode === 'onstage' || settings.hall_ticket_mode === 'both')
     ? settings.hall_ticket_mode
     : 'offstage';
+  const isScheduleLocked = settings.schedule_locked !== false;
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
   const isFinePaymentBlocked = Boolean(settings.fine_payment_blocked);
   const isReplacementLockedGlobal = Boolean(settings.replacement_locked);
@@ -135,6 +137,34 @@ export function FestSettingsTab() {
       });
     } catch (err) {
       console.error('Failed to update hall ticket mode:', err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+  const handleToggleScheduleLock = async () => {
+    const nextState = !isScheduleLocked;
+    const msg = nextState
+      ? 'Lock Stage Schedules? Only Admins will be able to view schedules.'
+      : 'Unlock Stage Schedules for all colleges and visitors?';
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextState ? 'Lock Stage Schedules' : 'Unlock Stage Schedules',
+      message: msg,
+      type: nextState ? 'warning' : 'info',
+      confirmText: nextState ? 'Lock' : 'Unlock',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    try {
+      setTogglingLock('schedule_lock');
+      await festService.updateFestSettings({ schedule_locked: nextState });
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error('Failed to toggle schedule lock:', err);
     } finally {
       setTogglingLock(null);
     }
@@ -451,6 +481,48 @@ export function FestSettingsTab() {
               <Unlock className="w-3.5 h-3.5 mr-1.5" />
             )}
             <span>{isHallTicketUnlocked ? 'Lock Downloads' : 'Unlock Downloads'}</span>
+          </Button>
+        </Card>
+
+        {/* Stage Schedule Lock Switch */}
+        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 rounded-2xl flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-heading font-bold text-[var(--text-primary)]">
+                  Stage Schedules
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
+                    !isScheduleLocked
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+                  }`}
+                >
+                  {!isScheduleLocked ? 'Unlocked' : 'Locked'}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                When locked, only admins can view schedules; colleges &amp; visitors cannot.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            variant={!isScheduleLocked ? 'destructive' : 'saffron'}
+            size="sm"
+            disabled={togglingLock === 'schedule_lock'}
+            onClick={handleToggleScheduleLock}
+            className="w-full font-heading font-bold text-xs"
+          >
+            {togglingLock === 'schedule_lock' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+            ) : !isScheduleLocked ? (
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+            ) : (
+              <Unlock className="w-3.5 h-3.5 mr-1.5" />
+            )}
+            <span>{!isScheduleLocked ? 'Lock Schedules' : 'Unlock Schedules'}</span>
           </Button>
         </Card>
 

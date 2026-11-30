@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { StageStatusBadge, ScreeningBadge, ScreeningStatusBadge } from '@/components/ui/badge';
-import { Calendar, GraduationCap, Clock, MapPin, Radio } from 'lucide-react';
+import { Calendar, GraduationCap, Clock, MapPin, Radio, Lock } from 'lucide-react';
 import { Student, Schedule, Registration, isScreeningEvent, isSubmissionEvent, getEffectiveStageMode } from '@/lib/types/fest';
+import { useFest } from '@/lib/context/FestContext';
 
 interface StudentScheduleTabProps {
   loggedInStudent: any;
@@ -21,6 +22,24 @@ export function StudentScheduleTab({
   studentSchedules,
   studentRegistrations,
 }: StudentScheduleTabProps) {
+  const { festSettings, currentRole } = useFest();
+  const isScheduleLocked = festSettings?.schedule_locked !== false && currentRole !== 'admin';
+
+  if (isScheduleLocked) {
+    return (
+      <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] backdrop-blur-xl p-8 text-center space-y-4 max-w-xl mx-auto shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl">
+        <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 mx-auto flex items-center justify-center border border-amber-500/25">
+          <Lock className="w-7 h-7" />
+        </div>
+        <div className="space-y-1">
+          <h3 className="text-base font-heading font-bold text-[var(--text-primary)]">Stage Schedules Are Locked</h3>
+          <p className="text-xs font-sans text-[var(--text-muted)] max-w-sm mx-auto">
+            Stage schedules are currently hidden by the fest administration and will appear here once unlocked.
+          </p>
+        </div>
+      </Card>
+    );
+  }
   if (!loggedInStudent || !targetStu) {
     return (
       <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] backdrop-blur-xl p-8 text-center space-y-4 max-w-xl mx-auto shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl">

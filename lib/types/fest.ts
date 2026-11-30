@@ -966,6 +966,7 @@ export interface FestSettings {
   volunteer_reg_locked?: boolean;
   hall_ticket_download_enabled?: boolean;
   hall_ticket_mode?: HallTicketMode;
+  schedule_locked?: boolean;
   replacement_fee?: number;
   replacement_locked?: boolean;
   replacement_locked_onstage?: boolean;

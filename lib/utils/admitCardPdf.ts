@@ -679,6 +679,13 @@ export async function generateAdmitCardPdf({
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const year = now.getFullYear();
   const downloadDate = `${day}/${month}/${year}`;
+  let hr = now.getHours();
+  const ampm = hr >= 12 ? 'PM' : 'AM';
+  hr = hr % 12 || 12;
+  const hrStr = String(hr).padStart(2, '0');
+  const minStr = String(now.getMinutes()).padStart(2, '0');
+  const secStr = String(now.getSeconds()).padStart(2, '0');
+  const issuedTimestamp = `${downloadDate} ${hrStr}:${minStr}:${secStr} ${ampm}`;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -719,6 +726,12 @@ export async function generateAdmitCardPdf({
   doc.setLineWidth(0.3);
   doc.line(rightCenterX - committeeWidth / 2, sigLineY, rightCenterX + committeeWidth / 2, sigLineY);
   doc.text(committeeText, rightCenterX, sigLineY + 5, { align: 'center' });
+
+  // Issued on timestamp underneath the hall ticket
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(75, 85, 99);
+  doc.text(`Issued on: ${issuedTimestamp}`, centerX, Math.min(286, sigLineY + 14), { align: 'center' });
 
   return doc;
 }

@@ -14,6 +14,7 @@ const ALLOWED_COLUMNS = new Set([
   'volunteer_reg_locked',
   'hall_ticket_download_enabled',
   'hall_ticket_mode',
+  'schedule_locked',
   'replacement_fee',
   'replacement_locked',
   'replacement_locked_onstage',

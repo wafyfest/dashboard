@@ -1160,6 +1160,7 @@ class FestService {
       volunteer_reg_locked: false,
       hall_ticket_download_enabled: false,
       hall_ticket_mode: 'offstage',
+      schedule_locked: true,
       replacement_fee: 100,
       replacement_locked: false,
       replacement_locked_onstage: false,
@@ -1281,6 +1282,14 @@ class FestService {
 
   public async setHallTicketMode(mode: 'offstage' | 'onstage' | 'both'): Promise<FestSettings> {
     return this.updateFestSettings({ hall_ticket_mode: mode });
+  }
+
+  public isScheduleLocked(): boolean {
+    return this.getFestSettings().schedule_locked !== false;
+  }
+
+  public async setScheduleLocked(locked: boolean): Promise<FestSettings> {
+    return this.updateFestSettings({ schedule_locked: locked });
   }
 
   public isFinePaymentBlocked(): boolean {
