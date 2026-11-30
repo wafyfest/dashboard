@@ -49,14 +49,22 @@ export async function GET(req: NextRequest) {
     }
 
     // Filter by college affiliation if requested or if caller is a college role
+    const getRepAffl = (r: any) =>
+      Number(
+        r.registration?.college_affl_no ??
+        r.original_student?.college_affl_no ??
+        r.replacement_student?.college_affl_no ??
+        r.college_affl_no
+      );
+
     let result = data || [];
     if (auth.role === 'college') {
       if (!auth.collegeAfflNo) {
         return NextResponse.json({ error: 'College affiliation missing on session.' }, { status: 403 });
       }
-      result = result.filter(r => Number((r.registration as any)?.college_affl_no) === Number(auth.collegeAfflNo));
+      result = result.filter(r => getRepAffl(r) === Number(auth.collegeAfflNo));
     } else if (requestedAffl) {
-      result = result.filter(r => Number((r.registration as any)?.college_affl_no) === Number(requestedAffl));
+      result = result.filter(r => getRepAffl(r) === Number(requestedAffl));
     }
 
     return NextResponse.json({ replacements: result });

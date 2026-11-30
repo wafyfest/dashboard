@@ -142,6 +142,7 @@ export function CollegePaymentModal({
         reasonCode === 'REPLACE' ? 'replacement' :
         reasonCode === 'LATE' ? 'late_fine' :
         reasonCode === 'SUPER' ? 'super_fine' :
+        reasonCode === 'ALL' ? 'all' :
         reasonCode === 'APPEAL' ? 'appeal' : 'general';
 
       const res = await festService.submitCollegePayment({

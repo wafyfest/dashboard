@@ -73,6 +73,7 @@ export async function POST(req: NextRequest) {
       rawReason === 'late' || rawReason === 'late_fine' ? 'late_fine' :
       rawReason === 'super' || rawReason === 'super_fine' ? 'super_fine' :
       rawReason === 'manual' || rawReason === 'admin' || rawReason === 'manual_fine' ? 'manual_fine' :
+      rawReason === 'all' || rawReason === 'wsf_all' ? 'all' :
       rawReason === 'appeal' ? 'appeal' :
       rawReason === 'wsf_fund' ? 'wsf_fund' : 'general';
 
@@ -117,12 +118,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Check if a payment with this razorpayPaymentId already exists
+    // Check if a payment with this razorpayPaymentId already exists (case-insensitive)
     if (razorpayPaymentId) {
       const { data: existingPay } = await auth.db
         .from('college_payments')
         .select('*')
-        .eq('razorpay_payment_id', razorpayPaymentId)
+        .ilike('razorpay_payment_id', razorpayPaymentId)
         .maybeSingle();
 
       if (existingPay) {
@@ -249,49 +250,34 @@ export async function PATCH(req: NextRequest) {
       const afflNo = Number(body?.collegeAfflNo || existingPay.college_affl_no);
       let targetItemId = body?.itemId != null && Number(body.itemId) > 0 ? Number(body.itemId) : (existingPay.allocated_to_item_id || existingPay.item_id || null);
 
-      // Settle late fine registrations if applicable
-      const isLateFineReason = ['late_fine', 'super_fine', 'fine', 'appeal'].includes(existingPay.payment_reason);
+      const normalizedPayReason = (existingPay.payment_reason || '').toLowerCase();
+      // Settle late fine registrations if applicable (including bulk 'all'/'general' payments)
+      const isLateFineReason = ['late_fine', 'super_fine', 'fine', 'appeal', 'all', 'general', 'late', 'super'].includes(normalizedPayReason);
+      const isBulkSettlement = ['all', 'general'].includes(normalizedPayReason) && !(body?.itemId != null && Number(body.itemId) > 0) && !existingPay.allocated_to_item_id && !existingPay.item_id;
 
       if (isLateFineReason && afflNo) {
-        // If targetItemId is not yet determined, find the earliest unpaid late registration for this college
-        if (!targetItemId) {
-          const { data: pendingLate } = await auth.db
+        if (isBulkSettlement) {
+          // Settle unpaid late_registrations up to the paid amount (or all if amount covers them)
+          const { data: unpaidLates } = await auth.db
             .from('late_registrations')
-            .select('id, item_id')
+            .select('id, fine_amount')
             .eq('college_affl_no', afflNo)
             .eq('is_waived', false)
             .eq('is_paid', false)
-            .order('created_at', { ascending: true })
-            .limit(1);
+            .order('created_at', { ascending: true });
 
-          if (pendingLate && pendingLate.length > 0) {
-            targetItemId = Number(pendingLate[0].item_id);
+          let remainingCredit = Number(existingPay.amount) || 0;
+          const idsToMarkPaid: string[] = [];
+          for (const lr of (unpaidLates || [])) {
+            const amt = Number(lr.fine_amount) || 0;
+            if (remainingCredit >= amt || idsToMarkPaid.length === 0) {
+              idsToMarkPaid.push(lr.id);
+              remainingCredit = Math.max(0, remainingCredit - amt);
+            }
+            if (remainingCredit <= 0) break;
           }
-        }
 
-        // Mark the late registration(s) as paid
-        if (targetItemId) {
-          await auth.db
-            .from('late_registrations')
-            .update({
-              is_paid: true,
-              paid_at: new Date().toISOString(),
-              payment_id: paymentId,
-            })
-            .eq('college_affl_no', afflNo)
-            .eq('item_id', targetItemId);
-        } else {
-          // If still no specific item, mark the earliest unpaid registration for this college
-          const { data: earliestLate } = await auth.db
-            .from('late_registrations')
-            .select('id')
-            .eq('college_affl_no', afflNo)
-            .eq('is_waived', false)
-            .eq('is_paid', false)
-            .order('created_at', { ascending: true })
-            .limit(1);
-
-          if (earliestLate && earliestLate.length > 0) {
+          if (idsToMarkPaid.length > 0) {
             await auth.db
               .from('late_registrations')
               .update({
@@ -299,7 +285,70 @@ export async function PATCH(req: NextRequest) {
                 paid_at: new Date().toISOString(),
                 payment_id: paymentId,
               })
-              .eq('id', earliestLate[0].id);
+              .in('id', idsToMarkPaid);
+          }
+
+          // Deduct any remaining credit from manual_fine_amount if present
+          if (remainingCredit > 0) {
+            const { data: colManual } = await auth.db
+              .from('colleges')
+              .select('manual_fine_amount')
+              .eq('affl_no', afflNo)
+              .maybeSingle();
+            if (colManual && Number(colManual.manual_fine_amount) > 0) {
+              const newManual = Math.max(0, Number(colManual.manual_fine_amount) - remainingCredit);
+              await auth.db.from('colleges').update({ manual_fine_amount: newManual }).eq('affl_no', afflNo);
+            }
+          }
+        } else {
+          // If targetItemId is not yet determined, find the earliest unpaid late registration for this college
+          if (!targetItemId) {
+            const { data: pendingLate } = await auth.db
+              .from('late_registrations')
+              .select('id, item_id')
+              .eq('college_affl_no', afflNo)
+              .eq('is_waived', false)
+              .eq('is_paid', false)
+              .order('created_at', { ascending: true })
+              .limit(1);
+
+            if (pendingLate && pendingLate.length > 0) {
+              targetItemId = Number(pendingLate[0].item_id);
+            }
+          }
+
+          // Mark the late registration(s) as paid
+          if (targetItemId) {
+            await auth.db
+              .from('late_registrations')
+              .update({
+                is_paid: true,
+                paid_at: new Date().toISOString(),
+                payment_id: paymentId,
+              })
+              .eq('college_affl_no', afflNo)
+              .eq('item_id', targetItemId);
+          } else {
+            // If still no specific item, mark the earliest unpaid registration for this college
+            const { data: earliestLate } = await auth.db
+              .from('late_registrations')
+              .select('id')
+              .eq('college_affl_no', afflNo)
+              .eq('is_waived', false)
+              .eq('is_paid', false)
+              .order('created_at', { ascending: true })
+              .limit(1);
+
+            if (earliestLate && earliestLate.length > 0) {
+              await auth.db
+                .from('late_registrations')
+                .update({
+                  is_paid: true,
+                  paid_at: new Date().toISOString(),
+                  payment_id: paymentId,
+                })
+                .eq('id', earliestLate[0].id);
+            }
           }
         }
 

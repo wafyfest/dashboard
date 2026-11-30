@@ -59,7 +59,8 @@ export default function LoginPage() {
     student: '/student',
     stage_controller: '/stage-controller',
     result_entry: '/result-entry',
-    convenor: '/convenor'
+    convenor: '/convenor',
+    supervisor: '/supervisor'
   };
 
   const handleSignIn = async (e: React.FormEvent) => {

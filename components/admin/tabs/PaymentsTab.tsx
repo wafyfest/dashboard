@@ -200,7 +200,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
       }
 
       // If still not linked, check if this college has late registrations matching this payment
-      if (!itm && ['late_fine', 'super_fine', 'fine'].includes(pay.payment_reason)) {
+      if (!itm && ['late_fine', 'super_fine', 'fine', 'all', 'general', 'late', 'super'].includes((pay.payment_reason || '').toLowerCase())) {
         const collegeLates = lateRegistrations.filter(l => Number(l.college_affl_no) === afflNo);
         const linkedLate =
           collegeLates.find(l => l.payment_id === pay.id) ||
@@ -344,7 +344,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
     return allSubmittedPayments.filter(p => {
       // Category filter
       if (activeCategory === 'fines') {
-        if (!['late_fine', 'super_fine', 'fine', 'manual_fine'].includes(p.paymentReason)) {
+        if (!['late_fine', 'super_fine', 'fine', 'manual_fine', 'all', 'general', 'late', 'super'].includes((p.paymentReason || '').toLowerCase())) {
           return false;
         }
       } else if (activeCategory === 'replacements') {

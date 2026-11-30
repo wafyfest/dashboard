@@ -250,7 +250,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (role === 'admin' || role === 'convenor' || role === 'stage_controller' || role === 'result_entry') {
+    if (role === 'admin' || role === 'convenor' || role === 'stage_controller' || role === 'result_entry' || role === 'supervisor') {
       setCurrentRoleState(role);
       currentCollegeAfflNoRef.current = 0;
       setIsAuthenticated(true);
