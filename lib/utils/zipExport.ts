@@ -8,7 +8,7 @@ import { ensureFilenameTimestamp } from './csvExport';
 
 export interface ZipFileEntry {
   name: string;
-  content: string;
+  content: string | Uint8Array;
 }
 
 // Precomputed CRC-32 table
@@ -57,7 +57,8 @@ export function createZipArchive(files: ZipFileEntry[]): Uint8Array {
 
   for (const file of files) {
     const nameBytes = encoder.encode(file.name);
-    const dataBytes = encoder.encode(file.content);
+    const dataBytes =
+      typeof file.content === 'string' ? encoder.encode(file.content) : file.content;
     const crc = calculateCrc32(dataBytes);
     prepared.push({
       nameBytes,

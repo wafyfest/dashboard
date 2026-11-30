@@ -29,7 +29,9 @@ import {
   AlertCircle,
   Filter,
   DollarSign,
-  FileText
+  FileText,
+  ChevronDown,
+  Loader2
 } from 'lucide-react';
 import {
   Item,
@@ -61,6 +63,8 @@ import {
 import { formatIstDisplay, evaluateEventDeadlineSetting, formatDurationCompact } from '@/lib/utils/istDate';
 import { getEventKind } from '@/lib/types/fest';
 import { formatPdfItemMode, generateParticipantsListPdf, ParticipantPdfRow } from '@/lib/utils/participantsListPdf';
+import { generateCollegeAttendanceSheetPdf } from '@/lib/utils/attendanceSheetPdf';
+import { createZipArchive } from '@/lib/utils/zipExport';
 import { downloadCsv, getFilenameTimestamp } from '@/lib/utils/csvExport';
 import { ExportModal } from '../ExportModal';
 
@@ -182,6 +186,89 @@ export function CollegeRegistrationsTab({
   // Fetch Supabase data for the college
   const [isLoadingCollegeData, setIsLoadingCollegeData] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isAttendanceMenuOpen, setIsAttendanceMenuOpen] = useState(false);
+  const [isGeneratingAttendance, setIsGeneratingAttendance] = useState(false);
+  const attendanceMenuRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isAttendanceMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (attendanceMenuRef.current && !attendanceMenuRef.current.contains(e.target as Node)) {
+        setIsAttendanceMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isAttendanceMenuOpen]);
+
+  const sortedColleges = useMemo(
+    () => [...colleges].sort((a, b) => Number(a.affl_no) - Number(b.affl_no)),
+    [colleges]
+  );
+
+  const handleDownloadSingleAttendance = async (col: College) => {
+    setIsAttendanceMenuOpen(false);
+    setIsGeneratingAttendance(true);
+    try {
+      const [colStudents, colRegs] = await Promise.all([
+        festService.fetchStudentsForCollege(col.affl_no).catch(() => students),
+        festService.fetchRegistrationsForCollege(col.affl_no).catch(() => registrations),
+      ]);
+      const doc = await generateCollegeAttendanceSheetPdf({
+        college: col,
+        registrations: colRegs.length > 0 ? colRegs : registrations,
+        students: colStudents.length > 0 ? colStudents : students,
+        items,
+      });
+      const safeName = (col.short_name || col.name || 'College').replace(/[^a-zA-Z0-9_-]/g, '_');
+      doc.save(`Attendance_Sheet_${col.affl_no}_${safeName}_${getFilenameTimestamp()}.pdf`);
+    } catch (err) {
+      console.error('Failed to generate attendance sheet:', err);
+    } finally {
+      setIsGeneratingAttendance(false);
+    }
+  };
+
+  const handleDownloadAllAttendanceZip = async () => {
+    setIsAttendanceMenuOpen(false);
+    if (sortedColleges.length === 0) return;
+    setIsGeneratingAttendance(true);
+    try {
+      const allRegs = await festService.fetchRegistrationsForCollege().catch(() => registrations);
+      const allStudents = festService.getStudents();
+      const entries: Array<{ name: string; content: Uint8Array }> = [];
+
+      for (const col of sortedColleges) {
+        const doc = await generateCollegeAttendanceSheetPdf({
+          college: col,
+          registrations: allRegs.length > 0 ? allRegs : registrations,
+          students: allStudents.length > 0 ? allStudents : students,
+          items,
+        });
+        const safeName = (col.short_name || col.name || 'College').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const pdfBytes = new Uint8Array(doc.output('arraybuffer'));
+        entries.push({
+          name: `${col.affl_no}_${safeName}_Attendance_Sheet.pdf`,
+          content: pdfBytes,
+        });
+      }
+
+      const zipBytes = createZipArchive(entries);
+      const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Attendance_Sheets_All_Colleges_${getFilenameTimestamp()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to generate all attendance sheets ZIP:', err);
+    } finally {
+      setIsGeneratingAttendance(false);
+    }
+  };
   useEffect(() => {
     let isMounted = true;
     const affl = activeCollegeAffl;
@@ -682,7 +769,7 @@ export function CollegeRegistrationsTab({
       )}
 
       {/* 2. COMPACT INSTITUTION PROFILE, SWITCHER & QUICK ACTIONS */}
-      <Card className="p-4 sm:p-5 border-l-4 border-l-[var(--f-saffron)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl shadow-xs">
+      <Card className="relative z-30 overflow-visible p-4 sm:p-5 border-l-4 border-l-[var(--f-saffron)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Identity & Metadata */}
           <div className="space-y-1">
@@ -797,16 +884,57 @@ export function CollegeRegistrationsTab({
                 <span>Download PDF</span>
               </Button>
 
-              <Button
-                size="xs"
-                variant="saffron"
-                onClick={() => setIsExportModalOpen(true)}
-                className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs"
-                title="Open Export Center to download CSV/PDF rosters or screening links"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export...</span>
-              </Button>
+              <div className="relative" ref={attendanceMenuRef}>
+                <Button
+                  size="xs"
+                  variant="saffron"
+                  disabled={isGeneratingAttendance}
+                  onClick={() => setIsAttendanceMenuOpen(prev => !prev)}
+                  className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs"
+                  title="Download Off-Stage Attendance Sheet PDF for a college or all colleges (ZIP)"
+                >
+                  {isGeneratingAttendance ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ClipboardList className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isGeneratingAttendance ? 'Generating...' : 'Attendance Card'}</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </Button>
+
+                {isAttendanceMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-72 max-h-80 overflow-y-auto rounded-xl bg-[var(--bg-surface)] border border-[var(--border-medium)] shadow-2xl z-[100] py-1.5">
+                    <button
+                      type="button"
+                      onClick={handleDownloadAllAttendanceZip}
+                      className="w-full text-left px-3 py-2 text-xs font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 border-b border-[var(--border-subtle)]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>All Colleges (ZIP)</span>
+                      </span>
+                      <span className="text-[10px] font-mono opacity-80">{sortedColleges.length} PDFs</span>
+                    </button>
+
+                    <div className="py-1">
+                      {sortedColleges.map(col => (
+                        <button
+                          key={col.affl_no}
+                          type="button"
+                          onClick={() => handleDownloadSingleAttendance(col)}
+                          className="w-full text-left px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 truncate"
+                          title={`${col.affl_no} - ${col.name}`}
+                        >
+                          <span className="font-mono font-bold text-[11px] text-[var(--text-muted)] shrink-0">
+                            {col.affl_no}
+                          </span>
+                          <span className="truncate">{col.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
