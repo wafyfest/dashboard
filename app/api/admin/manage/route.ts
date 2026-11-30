@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
         'college',
         'stage_controller',
         'result_entry',
+        'supervisor',
       ]);
       if (!auth.ok) return auth.response;
 

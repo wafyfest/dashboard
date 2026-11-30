@@ -59,7 +59,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
 
   // Filter & Search State
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'released' | 'scheduled' | 'hidden'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'released' | 'scheduled' | 'expired' | 'hidden'>('all');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
 
   // Modal State
@@ -69,6 +69,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   // Form State
   const [formItemId, setFormItemId] = useState<string>('');
   const [formOutingTime, setFormOutingTime] = useState<string>('');
+  const [formClosingTime, setFormClosingTime] = useState<string>('');
   const [formHide, setFormHide] = useState<boolean>(false);
   const [formTopic, setFormTopic] = useState<string>('');
   const [itemSearchQuery, setItemSearchQuery] = useState<string>('');
@@ -108,6 +109,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     setFormOutingTime(now.toISOString().slice(0, 16));
+    setFormClosingTime('');
     setFormHide(false);
     setFormTopic('');
     setItemSearchQuery('');
@@ -126,6 +128,17 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
       setFormOutingTime(d.toISOString().slice(0, 16));
     } catch {
       setFormOutingTime('');
+    }
+    if (topic.closing_time) {
+      try {
+        const c = new Date(topic.closing_time);
+        c.setMinutes(c.getMinutes() - c.getTimezoneOffset());
+        setFormClosingTime(c.toISOString().slice(0, 16));
+      } catch {
+        setFormClosingTime('');
+      }
+    } else {
+      setFormClosingTime('');
     }
     setFormHide(Boolean(topic.hide));
     setFormTopic(topic.topic || '');
@@ -155,11 +168,35 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
       };
     }
     if (outing.getTime() <= now.getTime()) {
+      if (topic.closing_time) {
+        const closing = new Date(topic.closing_time);
+        if (!isNaN(closing.getTime())) {
+          if (now.getTime() >= closing.getTime()) {
+            return {
+              label: 'Expired',
+              variant: 'destructive' as const,
+              icon: Clock,
+              description: 'Closing time passed — hidden from portals'
+            };
+          }
+          const leftMs = closing.getTime() - now.getTime();
+          const leftMins = Math.floor(leftMs / 60000);
+          const leftHours = Math.floor(leftMins / 60);
+          const remMins = leftMins % 60;
+          const leftText = leftHours > 0 ? `${leftHours}h ${remMins}m` : `${leftMins}m`;
+          return {
+            label: `Active (${leftText} left)`,
+            variant: 'success' as const,
+            icon: CheckCircle2,
+            description: `Closes automatically in ${leftText}`
+          };
+        }
+      }
       return {
         label: 'Released',
         variant: 'success' as const,
         icon: CheckCircle2,
-        description: 'Live & visible in college portal'
+        description: 'Live & visible in portals'
       };
     }
     // Calculate remaining time
@@ -201,11 +238,28 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         return;
       }
 
+      let closingIso: string | null = null;
+      if (formClosingTime) {
+        const closingDate = new Date(formClosingTime);
+        if (isNaN(closingDate.getTime())) {
+          setFormError('Invalid closing date/time selected.');
+          setIsSubmitting(false);
+          return;
+        }
+        if (closingDate.getTime() <= outingDate.getTime()) {
+          setFormError('Closing time must be after outing time.');
+          setIsSubmitting(false);
+          return;
+        }
+        closingIso = closingDate.toISOString();
+      }
+
       if (editingTopic) {
         // Update existing
         const res = await festService.updateTopic(editingTopic.id, {
           item_id: itemIdNum,
           outing_time: outingDate.toISOString(),
+          closing_time: closingIso,
           hide: formHide,
           topic: formTopic.trim() || null
         });
@@ -219,6 +273,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         const res = await festService.createTopic({
           item_id: itemIdNum,
           outing_time: outingDate.toISOString(),
+          closing_time: closingIso,
           hide: formHide,
           topic: formTopic.trim() || null
         });
@@ -351,9 +406,15 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
       // Status filter
       if (statusFilter !== 'all') {
         const isOuted = isTopicOuted(t, currentTime);
+        const isExpired =
+          !t.hide &&
+          Boolean(t.closing_time) &&
+          !isNaN(new Date(t.closing_time!).getTime()) &&
+          currentTime.getTime() >= new Date(t.closing_time!).getTime();
         if (statusFilter === 'hidden' && !t.hide) return false;
+        if (statusFilter === 'expired' && !isExpired) return false;
         if (statusFilter === 'released' && (!isOuted || t.hide)) return false;
-        if (statusFilter === 'scheduled' && (isOuted || t.hide)) return false;
+        if (statusFilter === 'scheduled' && (isOuted || t.hide || isExpired)) return false;
       }
 
       return true;
@@ -364,17 +425,24 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const metrics = useMemo(() => {
     let released = 0;
     let scheduled = 0;
+    let expired = 0;
     let hidden = 0;
     topics.forEach(t => {
       if (t.hide) {
         hidden++;
       } else if (isTopicOuted(t, currentTime)) {
         released++;
+      } else if (
+        t.closing_time &&
+        !isNaN(new Date(t.closing_time).getTime()) &&
+        currentTime.getTime() >= new Date(t.closing_time).getTime()
+      ) {
+        expired++;
       } else {
         scheduled++;
       }
     });
-    return { total: topics.length, released, scheduled, hidden };
+    return { total: topics.length, released, scheduled, expired, hidden };
   }, [topics, currentTime]);
 
   return (
@@ -515,6 +583,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                 <option value="all">All Statuses ({topics.length})</option>
                 <option value="released">Released ({metrics.released})</option>
                 <option value="scheduled">Scheduled ({metrics.scheduled})</option>
+                <option value="expired">Expired ({metrics.expired})</option>
                 <option value="hidden">Hidden ({metrics.hidden})</option>
               </select>
             </div>
@@ -640,6 +709,12 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                             <Calendar className="w-3.5 h-3.5 text-[var(--f-saffron)] shrink-0" />
                             {formatIstDisplay(topic.outing_time, { includeTzLabel: false })}
                           </div>
+                          {topic.closing_time && (
+                            <div className="text-[11px] font-mono text-[var(--text-secondary)] flex items-center gap-1.5">
+                              <Clock className="w-3 h-3 text-rose-500 shrink-0" />
+                              <span>Until {formatIstDisplay(topic.closing_time, { includeTzLabel: false })}</span>
+                            </div>
+                          )}
                           <div className="text-[11px] text-[var(--text-muted)]">
                             {status.description}
                           </div>
@@ -821,6 +896,56 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                 >
                   Tomorrow 9:00 AM
                 </button>
+              </div>
+            </div>
+
+            {/* Closing / Expiry Time (Optional) */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center justify-between">
+                <span>Closing / Expiry Time (Optional)</span>
+                <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                  Auto-hides topic after this time
+                </span>
+              </label>
+              <input
+                type="datetime-local"
+                value={formClosingTime}
+                onChange={e => setFormClosingTime(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] font-mono"
+              />
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                <span className="text-[10px] text-[var(--text-muted)]">Window from Outing:</span>
+                {[
+                  { label: '+30 Mins', mins: 30 },
+                  { label: '+1 Hour', mins: 60 },
+                  { label: '+2 Hours', mins: 120 },
+                  { label: '+4 Hours', mins: 240 },
+                ].map(preset => (
+                  <button
+                    key={preset.mins}
+                    type="button"
+                    onClick={() => {
+                      const base = formOutingTime ? new Date(formOutingTime) : new Date();
+                      if (!isNaN(base.getTime())) {
+                        const target = new Date(base.getTime() + preset.mins * 60_000);
+                        target.setMinutes(target.getMinutes() - target.getTimezoneOffset());
+                        setFormClosingTime(target.toISOString().slice(0, 16));
+                      }
+                    }}
+                    className="px-2 py-0.5 rounded text-[10px] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+                {formClosingTime && (
+                  <button
+                    type="button"
+                    onClick={() => setFormClosingTime('')}
+                    className="px-2 py-0.5 rounded text-[10px] bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-600 dark:text-rose-400"
+                  >
+                    Clear (No Expiry)
+                  </button>
+                )}
               </div>
             </div>
 

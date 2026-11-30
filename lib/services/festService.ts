@@ -4931,13 +4931,15 @@ class FestService {
 
     if (!collegeAfflNoOrId) return list;
     const col = this.getCollege(collegeAfflNoOrId);
-    return col
-      ? list.filter(r => {
-        const origAffl = r.original_student?.college_affl_no;
-        const repAffl = r.replacement_student?.college_affl_no;
-        return origAffl === col.affl_no || repAffl === col.affl_no || (r as any).college_affl_no === col.affl_no || (r.registration as any)?.college_affl_no === col.affl_no;
-      })
-      : list;
+    const targetAffl = col ? Number(col.affl_no) : Number(collegeAfflNoOrId);
+    if (Number.isNaN(targetAffl)) return list;
+    return list.filter(r => {
+      const origAffl = Number(r.original_student?.college_affl_no);
+      const repAffl = Number(r.replacement_student?.college_affl_no);
+      const directAffl = Number((r as any).college_affl_no);
+      const regAffl = Number((r.registration as any)?.college_affl_no);
+      return origAffl === targetAffl || repAffl === targetAffl || directAffl === targetAffl || regAffl === targetAffl;
+    });
   }
 
   public async fetchReplacements(afflNo?: number, force = false): Promise<Replacement[]> {
@@ -4951,10 +4953,14 @@ class FestService {
           const rawReplacements: any[] = json.replacements || [];
           const students = this.getStudents();
           const registrations = this.getRegistrations();
+          const items = this.getItems();
           const enrichedReplacements: Replacement[] = rawReplacements.map((r: any) => {
             const orig = r.original_student || findStudentByIdentifier(students, r.original_student_id);
             const rep = r.replacement_student || findStudentByIdentifier(students, r.replacement_student_id);
-            const reg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
+            const matchedReg = registrations.find(reg => reg.id === r.registration_id) || r.registration;
+            const regWithItem = matchedReg && !matchedReg.item && matchedReg.item_id
+              ? { ...matchedReg, item: items.find(i => Number(i.item_id || i.id) === Number(matchedReg.item_id)) }
+              : matchedReg;
             return {
               ...r,
               id: r.id,
@@ -4967,25 +4973,31 @@ class FestService {
               fee_amount: r.fee_amount !== undefined && r.fee_amount !== null ? Math.min(Number(r.fee_amount), 100) : 100,
               payment_id: r.payment_id || undefined,
               razorpay_payment_id: r.razorpay_payment_id || undefined,
+              receipt_url: r.receipt_url || undefined,
               payment_status: r.payment_status || (r.status === 'Approved' ? 'verified' : 'unpaid'),
               admin_remarks: r.admin_remarks || undefined,
-              registration: reg,
+              registration: regWithItem,
               original_student: orig,
               replacement_student: rep
             };
           });
 
-          const stored = this.getStorage<Replacement[]>('replacements', []);
-          const merged = [...stored];
-          enrichedReplacements.forEach(newR => {
-            const idx = merged.findIndex(m => m.id === newR.id);
-            if (idx >= 0) {
-              merged[idx] = newR;
-            } else {
-              merged.push(newR);
-            }
-          });
-          this.setStorage('replacements', merged);
+          if (!afflNo) {
+            this.setStorage('replacements', enrichedReplacements);
+          } else {
+            const numAffl = Number(afflNo);
+            const stored = this.getStorage<Replacement[]>('replacements', []);
+            const others = stored.filter(r => {
+              const rAffl = Number(
+                r.registration?.college_affl_no ??
+                r.original_student?.college_affl_no ??
+                r.replacement_student?.college_affl_no ??
+                (r as any).college_affl_no
+              );
+              return rAffl !== numAffl;
+            });
+            this.setStorage('replacements', [...enrichedReplacements, ...others]);
+          }
           return this.getReplacements(afflNo);
         }
       } catch (err) {
@@ -5068,11 +5080,17 @@ class FestService {
       return { success: false, error: err.message };
     }
 
+    const matchedReg = registrations.find(r => r.id === data.registration_id);
+    const items = this.getItems();
+    const regWithItem = matchedReg && !matchedReg.item && matchedReg.item_id
+      ? { ...matchedReg, item: items.find(i => Number(i.item_id || i.id) === Number(matchedReg.item_id)) }
+      : matchedReg;
+
     const fullRep: Replacement = {
       ...data,
       original_student: orig,
       replacement_student: rep,
-      registration: registrations.find(r => r.id === data.registration_id)
+      registration: regWithItem
     };
     list.unshift(fullRep);
     this.setStorage('replacements', list);
@@ -6515,6 +6533,7 @@ class FestService {
   public async createTopic(data: {
     item_id: number;
     outing_time: string;
+    closing_time?: string | null;
     hide?: boolean;
     topic?: string | null;
     description?: string | null;
@@ -6542,6 +6561,7 @@ class FestService {
     data: {
       item_id?: number;
       outing_time?: string;
+      closing_time?: string | null;
       hide?: boolean;
       topic?: string | null;
       description?: string | null;

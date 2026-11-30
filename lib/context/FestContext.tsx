@@ -109,7 +109,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
   const [festSettings, setFestSettings] = useState<FestSettings>(() => festService.getFestSettings());
   const [timeTick, setTimeTick] = useState<number>(() => Date.now());
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
-  const [theme, setThemeState] = useState<'light' | 'dark'>('dark');
+  const [theme, setThemeState] = useState<'light' | 'dark'>('light');
 
   const isAuthenticatedRef = React.useRef<boolean>(false);
   const currentCollegeAfflNoRef = React.useRef<number>(currentCollegeAfflNo);
@@ -250,7 +250,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (role === 'admin' || role === 'convenor' || role === 'stage_controller' || role === 'result_entry') {
+    if (role === 'admin' || role === 'convenor' || role === 'stage_controller' || role === 'result_entry' || role === 'supervisor') {
       setCurrentRoleState(role);
       currentCollegeAfflNoRef.current = 0;
       setIsAuthenticated(true);
@@ -463,15 +463,9 @@ export function FestProvider({ children }: { children: ReactNode }) {
     // Theme init
     if (typeof window !== 'undefined') {
       const savedTheme = localStorage.getItem('arts_fest_theme') as 'light' | 'dark' | null;
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        setThemeState(savedTheme);
-        applyThemeClass(savedTheme);
-      } else {
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const initial = prefersDark ? 'dark' : 'light';
-        setThemeState(initial);
-        applyThemeClass(initial);
-      }
+      const initial: 'light' | 'dark' = savedTheme === 'dark' ? 'dark' : 'light';
+      setThemeState(initial);
+      applyThemeClass(initial);
     }
 
     return () => {

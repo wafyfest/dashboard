@@ -668,6 +668,7 @@ export default function CollegePortalPage() {
 
   const handleOpenReplacementModal = () => {
     setIsReplacementModalOpen(true);
+    setReplacementPaymentError('');
     if (configuredReplacementFee === 0) {
       setReplacementPaymentVerified(true);
       setReplacementPaymentRefId('FEE_EXEMPT');
@@ -676,8 +677,8 @@ export default function CollegePortalPage() {
       setReplacementPaymentVerified(false);
       setReplacementPaymentRefId('');
       setReplacementPaymentRecordId('');
+      void handleAutoDetectReplacementPayment();
     }
-    setReplacementPaymentError('');
   };
 
   const handleAutoDetectReplacementPayment = async () => {
@@ -691,18 +692,26 @@ export default function CollegePortalPage() {
     setIsVerifyingReplacementPayment(true);
     setReplacementPaymentError('');
     try {
-      const payments = await festService.fetchCollegePayments(Number(affl));
-      const replacementsList = festService.getReplacements();
-      const usedPaymentIds = new Set(
-        replacementsList
-          .map(r => r.payment_id || r.razorpay_payment_id)
-          .filter(Boolean)
-      );
+      const [payments, replacementsList] = await Promise.all([
+        festService.fetchCollegePayments(Number(affl), true),
+        festService.fetchReplacements(Number(affl), true),
+      ]);
+      // Only count real DB replacement records, not synthesized direct-fee-submission placeholders
+      const usedPaymentIds = new Set<string>();
+      replacementsList
+        .filter(r => !(r as any).is_direct_fee_submission)
+        .forEach(r => {
+          if (r.payment_id) usedPaymentIds.add(String(r.payment_id));
+          if (r.razorpay_payment_id) usedPaymentIds.add(String(r.razorpay_payment_id).trim());
+        });
 
       const matched = payments.find(p => {
         if (p.status === 'rejected') return false;
         if (Number(p.amount) < configuredReplacementFee) return false;
-        if (usedPaymentIds.has(p.id) || (p.razorpay_payment_id && usedPaymentIds.has(p.razorpay_payment_id))) {
+        if (
+          usedPaymentIds.has(String(p.id)) ||
+          (p.razorpay_payment_id && usedPaymentIds.has(String(p.razorpay_payment_id).trim()))
+        ) {
           return false;
         }
         const reason = (p.payment_reason || '').toLowerCase();
@@ -785,6 +794,13 @@ export default function CollegePortalPage() {
     setReplacementPaymentVerified(false);
     setReplacementPaymentRefId('');
     setReplacementPaymentRecordId('');
+    const affl = Number(currentCollegeAfflNo || college?.affl_no);
+    if (affl) {
+      await Promise.all([
+        festService.fetchReplacements(affl, true),
+        festService.fetchCollegePayments(affl, true),
+      ]).catch(() => null);
+    }
     triggerRefresh();
     alert(`Participant replacement request ${configuredReplacementFee > 0 ? `(with verified ₹${configuredReplacementFee} fee)` : ''} submitted for Admin verification.`);
   };
@@ -1762,6 +1778,16 @@ export default function CollegePortalPage() {
                       >
                         <CreditCard className="w-3.5 h-3.5 mr-1.5" /> Pay ₹{configuredReplacementFee} via Razorpay
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isVerifyingReplacementPayment || replacementLockInfo.isLocked}
+                        onClick={() => void handleAutoDetectReplacementPayment()}
+                        className="text-xs font-semibold cursor-pointer w-full sm:w-auto"
+                      >
+                        {isVerifyingReplacementPayment ? 'Checking...' : 'Verify Existing Payment'}
+                      </Button>
                       {(!replacementForm.registrationId || !replacementForm.originalStudentId || !replacementForm.replacementStudentId) && (
                         <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
                           Select the event and both students above first.
@@ -1850,7 +1876,7 @@ export default function CollegePortalPage() {
               itemCode={selectedReplacementItem?.item_code || selectedReplacementItem?.code}
               itemName={selectedReplacementItem?.name_eng || selectedReplacementItem?.name}
               onPaymentSuccess={() => {
-                festService.fetchCollegePayments(Number(currentCollegeAfflNo || college.affl_no)).then(() => {
+                festService.fetchCollegePayments(Number(currentCollegeAfflNo || college.affl_no), true).then(() => {
                   handleAutoDetectReplacementPayment();
                 });
               }}

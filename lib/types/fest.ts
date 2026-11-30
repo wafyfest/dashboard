@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor';
+export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor' | 'supervisor';
 
 export type CollegeType = 'wafy' | 'prof';
 
@@ -585,6 +585,7 @@ export interface Topic {
   created_at?: string;
   item_id: number;
   outing_time: string;
+  closing_time?: string | null;
   hide: boolean;
   topic?: string | null;
   description?: string | null;
@@ -595,7 +596,14 @@ export function isTopicOuted(topic?: Topic | null, referenceTime: Date = new Dat
   if (!topic || topic.hide) return false;
   if (!topic.outing_time) return false;
   const outing = new Date(topic.outing_time);
-  return !isNaN(outing.getTime()) && outing.getTime() <= referenceTime.getTime();
+  if (isNaN(outing.getTime()) || outing.getTime() > referenceTime.getTime()) return false;
+  if (topic.closing_time) {
+    const closing = new Date(topic.closing_time);
+    if (!isNaN(closing.getTime()) && referenceTime.getTime() >= closing.getTime()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export interface MaxParticipation {

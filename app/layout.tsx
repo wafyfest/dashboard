@@ -66,7 +66,7 @@ export default function RootLayout({
               (function() {
                 try {
                   var saved = localStorage.getItem('arts_fest_theme');
-                  var isDark = saved ? (saved === 'dark') : window.matchMedia('(prefers-color-scheme: dark)').matches;
+                  var isDark = saved === 'dark';
                   if (isDark) {
                     document.documentElement.classList.add('dark');
                   } else {
