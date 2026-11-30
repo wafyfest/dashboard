@@ -31,7 +31,9 @@ import {
   SlidersHorizontal,
   ChevronDown,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 
 interface PrintScheduleModalProps {
@@ -49,9 +51,56 @@ export function PrintScheduleModal({
   stages,
   schedules
 }: PrintScheduleModalProps) {
+  // Unique available phases across items
+  const availablePhases = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach(i => {
+      const p = (i.phase || i.category || '').trim();
+      if (p) set.add(p);
+    });
+    return Array.from(set).sort();
+  }, [items]);
+
+  // Selected phases checkboxes state (all selected by default)
+  const [selectedPhases, setSelectedPhases] = useState<string[]>(() => {
+    const set = new Set<string>();
+    items.forEach(i => {
+      const p = (i.phase || i.category || '').trim();
+      if (p) set.add(p);
+    });
+    return Array.from(set).sort();
+  });
+
+  const hasInitializedPhasesRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!hasInitializedPhasesRef.current && availablePhases.length > 0) {
+      hasInitializedPhasesRef.current = true;
+      setSelectedPhases([...availablePhases]);
+    }
+  }, [availablePhases]);
+
+  const handleTogglePhase = (phase: string) => {
+    setSelectedPhases(prev => {
+      if (prev.includes(phase)) {
+        return prev.filter(p => p !== phase);
+      } else {
+        return [...prev, phase];
+      }
+    });
+  };
+
+  const handleSelectAllPhases = () => {
+    setSelectedPhases([...availablePhases]);
+  };
+
+  const handleDeselectAllPhases = () => {
+    setSelectedPhases([]);
+  };
+
   // Filter States
-  const [selectedPhase, setSelectedPhase] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedSubmission, setSelectedSubmission] = useState<'all' | 'submission_only' | 'non_submission_only'>('all');
+  const [includeUnscheduled, setIncludeUnscheduled] = useState<boolean>(false);
   const [selectedStage, setSelectedStage] = useState<string>('all');
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [selectedItemType, setSelectedItemType] = useState<string>('all');
@@ -59,6 +108,7 @@ export function PrintScheduleModal({
   const [selectedDate, setSelectedDate] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'time' | 'stage' | 'code' | 'category'>('time');
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [includeDraftWatermark, setIncludeDraftWatermark] = useState<boolean>(true);
 
   // Generation loading state
   const [isGenerating, setIsGenerating] = useState(false);
@@ -120,13 +170,20 @@ export function PrintScheduleModal({
       const itmId = Number(item.item_id || item.id);
       const sch = scheduleByItemId.get(itmId);
 
-      // Phase
-      if (selectedPhase !== 'all') {
-        const p = (item.phase || '').toLowerCase().trim();
-        if (p !== selectedPhase.toLowerCase().trim()) continue;
+      // Phase Checkboxes Filter
+      if (selectedPhases.length === 0) {
+        continue;
       }
+      const itemPhaseOrCat = (item.phase || item.category || '').toLowerCase().trim();
+      const matchesPhase = selectedPhases.some(p => {
+        const pLower = p.toLowerCase().trim();
+        return itemPhaseOrCat === pLower ||
+               itemPhaseOrCat.includes(pLower) ||
+               pLower.includes(itemPhaseOrCat);
+      });
+      if (!matchesPhase) continue;
 
-      // Category
+      // Category (fine-grained)
       if (selectedCategory !== 'all') {
         const c = (item.category || item.phase || '').toLowerCase().trim();
         if (c !== selectedCategory.toLowerCase().trim()) continue;
@@ -142,6 +199,19 @@ export function PrintScheduleModal({
         if (selectedMode === 'offstage' && effMode !== 'offstage') continue;
         if (selectedMode === 'submission' && !isSub) continue;
         if (selectedMode === 'screening' && !isScr) continue;
+      }
+
+      // Submission filter
+      if (selectedSubmission !== 'all') {
+        const isSub = isSubmissionEvent(item);
+        if (selectedSubmission === 'submission_only' && !isSub) continue;
+        if (selectedSubmission === 'non_submission_only' && isSub) continue;
+      }
+
+      // Scheduled vs Unscheduled check
+      const hasSchedule = Boolean(sch?.starting && !isNaN(new Date(sch.starting).getTime()));
+      if (!includeUnscheduled && !hasSchedule) {
+        continue;
       }
 
       // Type
@@ -180,16 +250,18 @@ export function PrintScheduleModal({
       }
 
       matchTotal++;
-      if (sch?.starting) matchScheduled++;
+      if (hasSchedule) matchScheduled++;
     }
 
     return { matchTotal, matchScheduled };
-  }, [items, scheduleByItemId, selectedPhase, selectedCategory, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
+  }, [items, scheduleByItemId, selectedPhases, selectedCategory, selectedSubmission, includeUnscheduled, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
 
   // Reset filters
   const handleResetFilters = () => {
-    setSelectedPhase('all');
+    setSelectedPhases([...availablePhases]);
     setSelectedCategory('all');
+    setSelectedSubmission('all');
+    setIncludeUnscheduled(false);
     setSelectedStage('all');
     setSelectedMode('all');
     setSelectedItemType('all');
@@ -197,19 +269,23 @@ export function PrintScheduleModal({
     setSelectedDate('all');
     setSortBy('time');
     setOrientation('landscape');
+    setIncludeDraftWatermark(true);
   };
 
   // Build filter options object
   const buildFilterOptions = (): SchedulePdfFilterOptions => ({
-    phase: selectedPhase,
+    phases: selectedPhases,
     category: selectedCategory,
+    submissionFilter: selectedSubmission,
+    includeUnscheduled,
     stageNumber: selectedStage,
     mode: selectedMode,
     itemType: selectedItemType,
     status: selectedStatus,
     date: selectedDate,
     sortBy,
-    orientation
+    orientation,
+    includeDraftWatermark
   });
 
   // Handle PDF Generation (Download or Direct Print)
@@ -228,7 +304,9 @@ export function PrintScheduleModal({
 
       const timestamp = getFilenameTimestamp();
       let filterTag = 'All';
-      if (selectedStage !== 'all') {
+      if (selectedPhases.length > 0 && selectedPhases.length < availablePhases.length) {
+        filterTag = selectedPhases.map(p => p.replace(/[^a-zA-Z0-9_-]/g, '')).join('_').slice(0, 30);
+      } else if (selectedStage !== 'all') {
         filterTag = selectedStage === 'offstage' ? 'Offstage' : `Stage_${selectedStage}`;
       } else if (selectedCategory !== 'all') {
         filterTag = selectedCategory.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -236,7 +314,8 @@ export function PrintScheduleModal({
         filterTag = selectedDate;
       }
 
-      const filename = `Wafy_Fest_Schedule_${filterTag}_${timestamp}.pdf`;
+      const draftTag = includeDraftWatermark ? '_DRAFT' : '';
+      const filename = `Wafy_Fest_Schedule_${filterTag}${draftTag}_${timestamp}.pdf`;
 
       if (type === 'download') {
         doc.save(filename);
@@ -294,13 +373,92 @@ export function PrintScheduleModal({
           </button>
         </div>
 
+        {/* Phase Checking Section (Multi-Select) */}
+        <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[var(--f-saffron)]" />
+              <span className="font-heading font-bold text-xs text-[var(--text-primary)]">
+                Include Phases in Schedule
+              </span>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                {selectedPhases.length} of {availablePhases.length} selected
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={handleSelectAllPhases}
+                className="text-[11px] font-heading font-semibold text-[var(--f-saffron-text)] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>Select All</span>
+              </button>
+              <span className="text-[var(--border-subtle)]">|</span>
+              <button
+                type="button"
+                onClick={handleDeselectAllPhases}
+                className="text-[11px] font-heading font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+              >
+                <Square className="w-3 h-3" />
+                <span>Clear All</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {availablePhases.map(phase => {
+              const isChecked = selectedPhases.includes(phase);
+              const phaseItemCount = items.filter(i => {
+                const p = (i.phase || i.category || '').toLowerCase().trim();
+                const target = phase.toLowerCase().trim();
+                return p === target || p.includes(target) || target.includes(p);
+              }).length;
+
+              return (
+                <label
+                  key={phase}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer select-none ${
+                    isChecked
+                      ? 'bg-[var(--bg-surface)] border-[var(--f-saffron)] text-[var(--text-primary)] [box-shadow:0_0_0_1px_rgba(245,158,11,0.25)]'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-medium)] opacity-70'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => handleTogglePhase(phase)}
+                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-[var(--border-subtle)] cursor-pointer accent-amber-500"
+                  />
+                  <div className="min-w-0 flex-1 flex items-center justify-between gap-1">
+                    <span className="text-xs font-heading font-semibold truncate">
+                      {phase.replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                      ({phaseItemCount})
+                    </span>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+
+          {selectedPhases.length === 0 && (
+            <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>Please check at least one phase to include in the schedule.</span>
+            </div>
+          )}
+        </div>
+
         {/* Filter Controls Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          {/* 1. Category / Phase */}
+          {/* 1. Category Sub-Filter */}
           <div>
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-              Category / Phase
+              <Filter className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+              Category Sub-Filter
             </label>
             <select
               value={selectedCategory}
@@ -338,11 +496,28 @@ export function PrintScheduleModal({
             </select>
           </div>
 
-          {/* 3. Event Mode */}
+          {/* 3. Submission / Non-Submission Filter */}
           <div>
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Event Mode
+              Submission Type
+            </label>
+            <select
+              value={selectedSubmission}
+              onChange={e => setSelectedSubmission(e.target.value as any)}
+              className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
+            >
+              <option value="all">All Events (Submission &amp; Live)</option>
+              <option value="submission_only">Submission Events Only (Digital / Uploads)</option>
+              <option value="non_submission_only">Non-Submission Events Only (Live / Stage)</option>
+            </select>
+          </div>
+
+          {/* 4. Event Mode */}
+          <div>
+            <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              Event Mode (Stage / Off-Stage)
             </label>
             <select
               value={selectedMode}
@@ -467,6 +642,66 @@ export function PrintScheduleModal({
           </div>
         </div>
 
+        {/* Watermark & Unscheduled Marking Options */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Watermark Option */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between transition-colors">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="draft-watermark-checkbox"
+                checked={includeDraftWatermark}
+                onChange={e => setIncludeDraftWatermark(e.target.checked)}
+                className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-[var(--border-subtle)] cursor-pointer accent-rose-600"
+              />
+              <label htmlFor="draft-watermark-checkbox" className="cursor-pointer select-none">
+                <span className="block font-heading font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                  Add DRAFT Watermark
+                </span>
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
+                  Overlays diagonal watermark with 70% transparency
+                </span>
+              </label>
+            </div>
+            {includeDraftWatermark && (
+              <Badge variant="outline" className="text-[10px] font-mono border-rose-500/40 text-rose-400 bg-rose-500/10 shrink-0">
+                70% Transp.
+              </Badge>
+            )}
+          </div>
+
+          {/* Show / Hide Events Without Schedule */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between transition-colors">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="include-unscheduled-checkbox"
+                checked={includeUnscheduled}
+                onChange={e => setIncludeUnscheduled(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-[var(--border-subtle)] cursor-pointer accent-amber-500"
+              />
+              <label htmlFor="include-unscheduled-checkbox" className="cursor-pointer select-none">
+                <span className="block font-heading font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                  Include Unscheduled (TBD)
+                </span>
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
+                  {includeUnscheduled ? 'Showing all events (including TBD)' : 'Hiding events without schedule'}
+                </span>
+              </label>
+            </div>
+            <Badge
+              variant="outline"
+              className={`text-[10px] font-mono shrink-0 ${
+                includeUnscheduled
+                  ? 'border-amber-500/40 text-amber-400 bg-amber-500/10'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+              }`}
+            >
+              {includeUnscheduled ? 'Show TBD' : 'Scheduled Only'}
+            </Badge>
+          </div>
+        </div>
+
         {/* Informative Note */}
         <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 font-sans flex items-start gap-2">
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -493,7 +728,7 @@ export function PrintScheduleModal({
             variant="outline"
             size="sm"
             onClick={() => handleProceed('print')}
-            disabled={isGenerating || matchingStats.matchTotal === 0}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
             className="text-xs font-semibold gap-1.5 cursor-pointer border-[var(--border-subtle)] text-[var(--text-primary)]"
             title="Open in new window for direct physical printing"
           >
@@ -505,7 +740,7 @@ export function PrintScheduleModal({
             type="button"
             size="sm"
             onClick={() => handleProceed('download')}
-            disabled={isGenerating || matchingStats.matchTotal === 0}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
             className="text-xs font-semibold gap-1.5 cursor-pointer bg-[var(--f-saffron)] text-black hover:opacity-90"
             title="Download PDF file"
           >
