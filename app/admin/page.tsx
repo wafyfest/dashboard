@@ -20,7 +20,8 @@ import {
   Users,
   FileText,
   SlidersHorizontal,
-  Receipt
+  Receipt,
+  CalendarClock
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { AdminView, AdminTab } from '@/components/roles/AdminView';
@@ -29,6 +30,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 const VALID_ADMIN_TABS = new Set<string>([
   'overview',
   'schedule',
+  'schedule_clash',
   'locks_matrix',
   'settings',
   'fest_settings',
@@ -73,6 +75,7 @@ const navItems: NavItem[] = [
 
   // Live Festival Operations
   { id: 'schedule', label: 'Stages & Schedules', icon: Calendar, group: 'Live Stage' },
+  { id: 'schedule_clash', label: 'Schedule Clash Check', icon: CalendarClock, group: 'Live Stage' },
   { id: 'topics', label: 'Item Topics', icon: FileText, group: 'Live Stage' },
   { id: 'results', label: 'Results & Points', icon: Trophy, group: 'Live Stage' },
   { id: 'announcements', label: 'Broadcast Alerts', icon: BellRing, group: 'Live Stage' },

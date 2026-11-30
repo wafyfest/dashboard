@@ -54,10 +54,12 @@ import { PaymentsTab } from '../admin/tabs/PaymentsTab';
 import { ResultsTab } from '../admin/tabs/ResultsTab';
 import { TopicsTab } from '../admin/tabs/TopicsTab';
 import { FestSettingsTab } from '../admin/tabs/FestSettingsTab';
+import { ScheduleClashCheckTab } from '../admin/tabs/ScheduleClashCheckTab';
 
 export type AdminTab =
   | 'overview'
   | 'schedule'
+  | 'schedule_clash'
   | 'locks_matrix'
   | 'settings'
   | 'fest_settings'
@@ -322,6 +324,20 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
           items={items}
           stages={festService.getStages()}
           schedules={schedules}
+          onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
+        />
+      )}
+
+      {/* 1.15. SCHEDULE CLASH CHECK TAB */}
+      {activeTab === 'schedule_clash' && (
+        <ScheduleClashCheckTab
+          items={items}
+          stages={festService.getStages()}
+          schedules={schedules}
+          registrations={registrations}
+          colleges={colleges}
+          students={students}
+          onNavigateTab={(tab) => setActiveTab(tab as AdminTab)}
         />
       )}
 

@@ -20,16 +20,18 @@ import {
   Radio,
   SlidersHorizontal,
   ChevronDown,
-  Sparkles
+  Sparkles,
+  CalendarClock
 } from 'lucide-react';
 
 interface EventsScheduleTabProps {
   items: Item[];
   stages: Stage[];
   schedules: Schedule[];
+  onNavigateTab?: (tab: string) => void;
 }
 
-export function EventsScheduleTab({ items, stages, schedules }: EventsScheduleTabProps) {
+export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: EventsScheduleTabProps) {
   const { triggerRefresh } = useFest();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -287,6 +289,18 @@ export function EventsScheduleTab({ items, stages, schedules }: EventsScheduleTa
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {onNavigateTab && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onNavigateTab('schedule_clash')}
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer border-rose-500/30 text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/60"
+                title="Run schedule clash check for shared students"
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-rose-400" />
+                <span>Schedule Clash Check</span>
+              </Button>
+            )}
             <div className="px-3.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] font-sans">
               Scheduled: <strong className="text-[var(--f-saffron-text-strong)] font-mono tabular-nums font-bold">{schedules.length}</strong> / <span className="font-mono tabular-nums">{items.length}</span> Events
             </div>
