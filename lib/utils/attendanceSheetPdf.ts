@@ -183,7 +183,7 @@ export async function generateCollegeAttendanceSheetPdf({
     const code = (item?.item_code || '').toUpperCase().trim();
     const eventLabel =
       code === 'AN061'
-        ? 'AN061 - മോക്ക് ഇന്റർവ്യൂ (Aptitude Test)'
+        ? 'AN061 - Mock Interview (Aptitude Test)'
         : item?.item_code
         ? `${item.item_code} - ${item.name_eng || `Event #${reg.item_id}`}`
         : item?.name_eng || `Event #${reg.item_id}`;
