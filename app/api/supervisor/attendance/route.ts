@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
         .select('item_id, item_code, name_eng, name_mal, phase, category, mode, is_submission, is_screening'),
       auth.db
         .from('students')
-        .select('id, name, cic_no, chest_no')
+        .select('id, name, cic_no')
         .eq('college_affl_no', collegeAfflNo),
       auth.db
         .from('supervisor_attendance')
@@ -62,13 +62,9 @@ export async function GET(req: NextRequest) {
     });
 
     const studentByCic = new Map<string, any>();
-    const studentByChest = new Map<string, any>();
     (studentsData || []).forEach(st => {
       if (st.cic_no !== null && st.cic_no !== undefined) {
         studentByCic.set(String(st.cic_no).trim(), st);
-      }
-      if (st.chest_no) {
-        studentByChest.set(String(st.chest_no).trim().toUpperCase(), st);
       }
     });
 
@@ -82,16 +78,13 @@ export async function GET(req: NextRequest) {
       .map(reg => {
         const ev = eventMap.get(Number(reg.item_id));
         const cicKey = reg.cic_no !== null && reg.cic_no !== undefined ? String(reg.cic_no).trim() : '';
-        const chestKey = reg.chest_no ? String(reg.chest_no).trim().toUpperCase() : '';
-        const student =
-          (cicKey ? studentByCic.get(cicKey) : undefined) ||
-          (chestKey ? studentByChest.get(chestKey) : undefined);
+        const student = cicKey ? studentByCic.get(cicKey) : undefined;
         const att = attendanceByRegId.get(String(reg.id));
 
         return {
           registration_id: String(reg.id),
           item_id: Number(reg.item_id),
-          chest_no: reg.chest_no || student?.chest_no || null,
+          chest_no: reg.chest_no || null,
           cic_no: reg.cic_no ?? student?.cic_no ?? null,
           student_name: student?.name || (reg.chest_no ? `Chest #${reg.chest_no}` : 'Participant'),
           is_present: Boolean(att?.is_present),
