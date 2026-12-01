@@ -7,6 +7,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { StageStatusBadge, ScreeningBadge, ScreeningStatusBadge } from '@/components/ui/badge';
 import { Calendar, GraduationCap, Clock, MapPin, Radio, Lock } from 'lucide-react';
 import { Student, Schedule, Registration, isScreeningEvent, isSubmissionEvent, getEffectiveStageMode } from '@/lib/types/fest';
+import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { useFest } from '@/lib/context/FestContext';
 
 interface StudentScheduleTabProps {
@@ -23,6 +24,7 @@ export function StudentScheduleTab({
   studentRegistrations,
 }: StudentScheduleTabProps) {
   const { festSettings, currentRole } = useFest();
+  const nowMs = useCurrentTimeMs();
   const isScheduleLocked = festSettings?.schedule_locked !== false && currentRole !== 'admin';
 
   if (isScheduleLocked) {
@@ -65,8 +67,8 @@ export function StudentScheduleTab({
     );
   }
 
-  const liveCount = studentSchedules.filter(s => s.status === 'On_Going').length;
-  const completedCount = studentSchedules.filter(s => s.status === 'Ended').length;
+  const liveCount = studentSchedules.filter(s => getEffectiveScheduleStatus(s, nowMs) === 'On_Going').length;
+  const completedCount = studentSchedules.filter(s => getEffectiveScheduleStatus(s, nowMs) === 'Ended').length;
   const upcomingCount = Math.max(0, studentSchedules.length - liveCount - completedCount);
 
   return (
@@ -114,7 +116,7 @@ export function StudentScheduleTab({
                       {sch.item?.item_code || sch.item?.code}
                     </div>
                   </div>
-                  <StageStatusBadge status={sch.status} />
+                  <StageStatusBadge status={getEffectiveScheduleStatus(sch, nowMs)} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
@@ -222,7 +224,7 @@ export function StudentScheduleTab({
                       )}
                     </TableCell>
                     <TableCell>
-                      <StageStatusBadge status={sch.status} />
+                      <StageStatusBadge status={getEffectiveScheduleStatus(sch, nowMs)} />
                     </TableCell>
                   </TableRow>
                 );

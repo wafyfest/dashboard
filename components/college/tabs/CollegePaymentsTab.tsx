@@ -833,7 +833,7 @@ export function CollegePaymentsTab({
                                       amount: fineAmt,
                                       reasonCode: reg.fine_tier === 'super_fine' ? 'SUPER' : 'LATE',
                                       reasonLabel: reg.fine_tier === 'super_fine' ? 'Super Fine' : 'Late Registration Fine',
-                                      itemId: Number(reg.item_id),
+                                      itemId: reg.item_id != null && Number(reg.item_id) > 0 ? Number(reg.item_id) : undefined,
                                       itemCode,
                                       itemName,
                                     })}

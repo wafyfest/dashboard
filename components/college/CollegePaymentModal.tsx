@@ -149,7 +149,7 @@ export function CollegePaymentModal({
         amount,
         razorpayPaymentId: cleanId,
         paymentReason: normalizedReason,
-        itemId,
+        itemId: itemId != null && Number(itemId) > 0 ? Number(itemId) : undefined,
         eventCode: itemCode,
         trackingToken: token,
         receiptUrl: cleanReceiptUrl,

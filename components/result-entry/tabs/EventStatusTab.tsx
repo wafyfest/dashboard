@@ -6,6 +6,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { CategoryBadge, ScreeningBadge } from '@/components/ui/badge';
 import { Radio } from 'lucide-react';
 import { Item, StageStatus, Schedule, Stage, isScreeningEvent } from '@/lib/types/fest';
+import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 
 interface EventStatusItem {
   item: Item;
@@ -16,7 +17,7 @@ interface EventStatusItem {
 
 interface EventStatusTabProps {
   events: EventStatusItem[];
-  onUpdateStatus: (itemId: number, status: StageStatus) => void;
+  onUpdateStatus: (itemId: number, value: string) => void;
   formatDate: (dateStr?: string | null) => string;
   formatTime: (dateStr?: string | null) => string;
 }
@@ -27,6 +28,7 @@ export function EventStatusTab({
   formatDate,
   formatTime,
 }: EventStatusTabProps) {
+  const nowMs = useCurrentTimeMs();
   return (
     <Card>
       <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
@@ -97,18 +99,24 @@ export function EventStatusTab({
                     {formatTime(schedule?.starting)} - {formatTime(schedule?.ending)}
                   </TableCell>
                   <TableCell>
-                    <select
-                      value={status}
-                      onChange={e => onUpdateStatus(Number(item.item_id), e.target.value as StageStatus)}
-                      aria-label={`Status for ${item.name_eng || item.name}`}
-                      className="text-xs font-bold rounded-lg px-2.5 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
-                    >
-                      <option value="Upcoming">Upcoming</option>
-                      <option value="Starting_Soon">Starting Soon</option>
-                      <option value="Next_Item">Next Event</option>
-                      <option value="On_Going">On Going (Live)</option>
-                      <option value="Ended">Ended</option>
-                    </select>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={getEffectiveScheduleStatus(schedule, nowMs)}
+                        onChange={e => onUpdateStatus(Number(item.item_id), e.target.value)}
+                        aria-label={`Status for ${item.name_eng || item.name}`}
+                        className="text-xs font-bold rounded-lg px-2.5 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                      >
+                        {schedule?.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
+                        <option value="Upcoming">Upcoming</option>
+                        <option value="Starting_Soon">Starting Soon</option>
+                        <option value="Next_Item">Next Event</option>
+                        <option value="On_Going">On Going (Live)</option>
+                        <option value="Ended">Ended</option>
+                      </select>
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${schedule?.status_override ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25' : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'}`}>
+                        {schedule?.status_override ? 'Manual' : 'Auto'}
+                      </span>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))

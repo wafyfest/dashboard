@@ -54,6 +54,7 @@ export async function POST(req: NextRequest) {
       }
 
       const statusVal = body?.status || 'Upcoming';
+      const statusOverride = body?.status_override !== undefined ? Boolean(body.status_override) : true;
       const nowIso = new Date().toISOString();
 
       const { data: existingRows, error: selErr } = await auth.db
@@ -64,19 +65,35 @@ export async function POST(req: NextRequest) {
       if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
 
       if (existingRows && existingRows.length > 0) {
-        const { error } = await auth.db
+        let { error } = await auth.db
           .from('schedules')
-          .update({ status: statusVal, updated_at: nowIso })
+          .update({ status: statusVal, status_override: statusOverride, updated_at: nowIso })
           .eq('item_id', itemId);
+        if (error && error.message?.includes('status_override')) {
+          ({ error } = await auth.db
+            .from('schedules')
+            .update({ status: statusVal, updated_at: nowIso })
+            .eq('item_id', itemId));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       } else {
-        const { error } = await auth.db.from('schedules').insert({
+        let { error } = await auth.db.from('schedules').insert({
           item_id: itemId,
           status: statusVal,
+          status_override: statusOverride,
           starting: nowIso,
           stage_number: null,
           updated_at: nowIso
         });
+        if (error && error.message?.includes('status_override')) {
+          ({ error } = await auth.db.from('schedules').insert({
+            item_id: itemId,
+            status: statusVal,
+            starting: nowIso,
+            stage_number: null,
+            updated_at: nowIso
+          }));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
 
@@ -121,6 +138,7 @@ export async function POST(req: NextRequest) {
         starting: schedulePayload.starting,
         ending: schedulePayload.ending ?? null,
         status: schedulePayload.status ?? 'Upcoming',
+        status_override: Boolean(schedulePayload.status_override),
       };
 
       const { data: existingRows, error: selErr } = await auth.db
@@ -130,16 +148,30 @@ export async function POST(req: NextRequest) {
       if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
 
       if (existingRows && existingRows.length > 0) {
-        const { error } = await auth.db
+        let { error } = await auth.db
           .from('schedules')
           .update({ ...cleanSchedule, updated_at: new Date().toISOString() })
           .eq('item_id', itemId);
+        if (error && error.message?.includes('status_override')) {
+          const { status_override: _ignored, ...fallbackSchedule } = cleanSchedule;
+          ({ error } = await auth.db
+            .from('schedules')
+            .update({ ...fallbackSchedule, updated_at: new Date().toISOString() })
+            .eq('item_id', itemId));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       } else {
-        const { error } = await auth.db.from('schedules').insert({
+        let { error } = await auth.db.from('schedules').insert({
           item_id: itemId,
           ...cleanSchedule,
         });
+        if (error && error.message?.includes('status_override')) {
+          const { status_override: _ignored, ...fallbackSchedule } = cleanSchedule;
+          ({ error } = await auth.db.from('schedules').insert({
+            item_id: itemId,
+            ...fallbackSchedule,
+          }));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
 

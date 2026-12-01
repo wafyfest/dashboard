@@ -9,6 +9,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Badge, CategoryBadge, ItemModeBadge, ScreeningStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StageStatus, isScreeningEvent, isSubmissionEvent, requiresPreFestSubmission } from '@/lib/types/fest';
+import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { getCanonicalChestNo, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { TilePattern } from '@/components/fest/FestPattern';
 import {
@@ -228,11 +229,21 @@ export function StageControllerResultView({
   };
 
   // Update schedule status by stage controller
-  const handleStatusChange = async (itemId: number, newStatus: StageStatus) => {
+  const nowMs = useCurrentTimeMs();
+
+  const handleStatusChange = async (itemId: number, value: string) => {
     setIsProcessing(true);
     try {
-      await festService.updateScheduleStatus(itemId, newStatus);
-      showTemporaryMessage(`Event status updated to "${newStatus.replace(/_/g, ' ')}"`);
+      if (value === '__AUTO__') {
+        const sch = schedules.find(s => Number(s.item_id) === itemId);
+        const autoStatus = computeAutoScheduleStatus(sch?.starting, sch?.ending, Date.now());
+        await festService.updateScheduleStatus(itemId, autoStatus, { statusOverride: false });
+        showTemporaryMessage(`Event status reset to Auto (${autoStatus.replace(/_/g, ' ')})`);
+      } else {
+        const newStatus = value as StageStatus;
+        await festService.updateScheduleStatus(itemId, newStatus, { statusOverride: true });
+        showTemporaryMessage(`Manual override: "${newStatus.replace(/_/g, ' ')}"`);
+      }
       triggerRefresh();
     } catch (err: any) {
       alert(err.message || 'Error updating event status');
@@ -402,18 +413,24 @@ export function StageControllerResultView({
                             </div>
                           </TableCell>
                           <TableCell onClick={e => e.stopPropagation()}>
-                            <select
-                              value={sch.status || 'Upcoming'}
-                              onChange={(e) => handleStatusChange(Number(sch.item_id), e.target.value as StageStatus)}
-                              disabled={isProcessing}
-                              className="text-xs font-heading font-semibold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none shadow-2xs"
-                            >
-                              <option value="Upcoming">Upcoming</option>
-                              <option value="Starting_Soon">Starting Soon</option>
-                              <option value="Next_Item">Next Event</option>
-                              <option value="On_Going">On Going (Live)</option>
-                              <option value="Ended">Ended</option>
-                            </select>
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={getEffectiveScheduleStatus(sch, nowMs)}
+                                onChange={(e) => handleStatusChange(Number(sch.item_id), e.target.value)}
+                                disabled={isProcessing}
+                                className="text-xs font-heading font-semibold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none shadow-2xs"
+                              >
+                                {sch.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
+                                <option value="Upcoming">Upcoming</option>
+                                <option value="Starting_Soon">Starting Soon</option>
+                                <option value="Next_Item">Next Event</option>
+                                <option value="On_Going">On Going (Live)</option>
+                                <option value="Ended">Ended</option>
+                              </select>
+                              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${sch.status_override ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25' : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'}`}>
+                                {sch.status_override ? 'Manual' : 'Auto'}
+                              </span>
+                            </div>
                           </TableCell>
                           <TableCell className="text-center">
                             {sch.registrationsCount === 0 ? (
@@ -546,11 +563,12 @@ export function StageControllerResultView({
                   <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block mb-1">Stage Status</span>
                   <div className="flex items-center gap-2">
                     <select
-                      value={selectedSchedule?.status || 'Upcoming'}
-                      onChange={(e) => handleStatusChange(Number(selectedItem.item_id), e.target.value as StageStatus)}
+                      value={getEffectiveScheduleStatus(selectedSchedule, nowMs)}
+                      onChange={(e) => handleStatusChange(Number(selectedItem.item_id), e.target.value)}
                       disabled={isProcessing}
                       className="text-xs font-heading font-bold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer shadow-2xs focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none"
                     >
+                      {selectedSchedule?.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
                       <option value="Upcoming">Upcoming</option>
                       <option value="Starting_Soon">Starting Soon</option>
                       <option value="Next_Item">Next Event</option>

@@ -76,7 +76,8 @@ export async function POST(req: NextRequest) {
       rawReason === 'appeal' ? 'appeal' :
       rawReason === 'wsf_fund' ? 'wsf_fund' : 'general';
 
-    const itemId = body?.itemId != null ? Number(body.itemId) : null;
+    const rawItemId = body?.itemId != null && body?.itemId !== '' ? Number(body.itemId) : NaN;
+    let itemId: number | null = Number.isInteger(rawItemId) && rawItemId > 0 ? rawItemId : null;
     const eventCode = body?.eventCode ? String(body.eventCode).trim() : null;
     const notes = body?.notes ? String(body.notes).trim() : null;
     const receiptUrl = body?.receiptUrl ? String(body.receiptUrl).trim() : null;
@@ -144,6 +145,17 @@ export async function POST(req: NextRequest) {
     }
 
     const trackingToken = body?.trackingToken ? String(body.trackingToken).trim() : null;
+
+    if (itemId !== null) {
+      const { data: eventExists } = await auth.db
+        .from('events')
+        .select('item_id')
+        .eq('item_id', itemId)
+        .maybeSingle();
+      if (!eventExists) {
+        itemId = null;
+      }
+    }
 
     const { data, error } = await auth.db
       .from('college_payments')

@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { festService } from '@/lib/services/festService';
 import { StageStatus } from '@/lib/types/fest';
+import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { Radio, Clock, MapPin, Sparkles, ArrowRight, CheckCircle2 } from 'lucide-react';
 
 interface LiveStageProgressWidgetProps {
@@ -12,6 +13,7 @@ interface LiveStageProgressWidgetProps {
 }
 
 export function LiveStageProgressWidget({ refreshKey }: LiveStageProgressWidgetProps) {
+  const nowMs = useCurrentTimeMs();
   const stages = useMemo(() => festService.getStages(), [refreshKey]);
   const schedules = useMemo(() => festService.getSchedules(), [refreshKey]);
 
@@ -19,9 +21,9 @@ export function LiveStageProgressWidget({ refreshKey }: LiveStageProgressWidgetP
   const stageStatuses = useMemo(() => {
     return stages.map(stage => {
       // Find all schedules assigned to this stage
-      const stageScheds = schedules.filter(
-        s => s.stage_number === stage.stage_number || s.stage_id === stage.id
-      );
+      const stageScheds = schedules
+        .filter(s => s.stage_number === stage.stage_number || s.stage_id === stage.id)
+        .map(s => ({ ...s, status: getEffectiveScheduleStatus(s, nowMs) }));
 
       // On_Going item takes priority
       const onGoing = stageScheds.find(s => s.status === 'On_Going');
@@ -57,7 +59,7 @@ export function LiveStageProgressWidget({ refreshKey }: LiveStageProgressWidgetP
         nextItem
       };
     });
-  }, [stages, schedules]);
+  }, [stages, schedules, nowMs]);
 
   const activeRunningCount = stageStatuses.filter(s => s.overallStatus === 'On_Going').length;
 

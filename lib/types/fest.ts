@@ -802,6 +802,7 @@ export interface Schedule {
   scheduled_start?: string; // alias
   ending?: string | null;
   status: StageStatus;
+  status_override?: boolean;
   updated_at?: string;
   item?: Item;
   stage?: Stage;

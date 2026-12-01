@@ -20,6 +20,7 @@ import {
   Award
 } from 'lucide-react';
 import { StageStatus, isScreeningEvent, isSubmissionEvent, getEffectiveStageMode } from '@/lib/types/fest';
+import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { TilePattern } from '@/components/fest/FestPattern';
 
 export type StageControllerTab = 'relay' | 'blind_allotment' | 'all_schedules';
@@ -79,11 +80,13 @@ export function StageControllerView({ activeTab: controlledTab, onTabChange }: S
     alert(`Randomized blind judging codes (A-${shuffledLetters[activeRegistrations.length - 1]}) assigned!`);
   };
 
-  const handleUpdateStatus = (status: StageStatus) => {
+  const handleUpdateStatus = (status: StageStatus, statusOverride: boolean = true) => {
     if (!activeSchedule) return;
-    festService.updateScheduleStatus(activeSchedule.id, status);
+    festService.updateScheduleStatus(activeSchedule.id, status, { statusOverride });
     triggerRefresh();
   };
+
+  const nowMs = useCurrentTimeMs();
 
   return (
     <div className="space-y-6">
@@ -163,7 +166,7 @@ export function StageControllerView({ activeTab: controlledTab, onTabChange }: S
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-mono text-xs text-[var(--text-muted)] font-bold">{sch.item?.code}</span>
-                          <StageStatusBadge status={sch.status} />
+                          <StageStatusBadge status={getEffectiveScheduleStatus(sch, nowMs)} />
                         </div>
                         <h4 className="font-bold text-sm text-[var(--text-primary)] mt-1 font-heading">{sch.item?.name}</h4>
                         <div className="flex items-center justify-between text-xs text-[var(--text-muted)] mt-2">
@@ -181,49 +184,69 @@ export function StageControllerView({ activeTab: controlledTab, onTabChange }: S
             </Card>
 
             {/* Quick Stage Status Updater for Selected Item */}
-            {activeSchedule && (
+            {activeSchedule && (() => {
+              const effectiveStatus = getEffectiveScheduleStatus(activeSchedule, nowMs);
+              const isOverride = Boolean(activeSchedule.status_override);
+              return (
               <Card>
                 <CardHeader>
-                  <div>
-                    <CardTitle>Change Stage Status</CardTitle>
-                    <CardDescription>Instant broadcast to public screens</CardDescription>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <CardTitle>Change Stage Status</CardTitle>
+                      <CardDescription>
+                        {isOverride ? 'Manual override active' : 'Auto (follows scheduled time)'}
+                      </CardDescription>
+                    </div>
+                    {isOverride && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => handleUpdateStatus(
+                          computeAutoScheduleStatus(activeSchedule.starting, activeSchedule.ending, nowMs),
+                          false
+                        )}
+                      >
+                        Reset to Auto
+                      </Button>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       size="sm"
-                      variant={activeSchedule.status === 'Next_Item' ? 'primary' : 'outline'}
-                      onClick={() => handleUpdateStatus('Next_Item')}
+                      variant={effectiveStatus === 'Next_Item' ? 'primary' : 'outline'}
+                      onClick={() => handleUpdateStatus('Next_Item', true)}
                     >
                       Next in Queue
                     </Button>
                     <Button
                       size="sm"
-                      variant={activeSchedule.status === 'Starting_Soon' ? 'primary' : 'outline'}
-                      onClick={() => handleUpdateStatus('Starting_Soon')}
+                      variant={effectiveStatus === 'Starting_Soon' ? 'primary' : 'outline'}
+                      onClick={() => handleUpdateStatus('Starting_Soon', true)}
                     >
                       Starting Soon
                     </Button>
                     <Button
                       size="sm"
-                      variant={activeSchedule.status === 'On_Going' ? 'success' : 'outline'}
-                      className={activeSchedule.status === 'On_Going' ? 'ring-2 ring-emerald-500 animate-pulse' : ''}
-                      onClick={() => handleUpdateStatus('On_Going')}
+                      variant={effectiveStatus === 'On_Going' ? 'success' : 'outline'}
+                      className={effectiveStatus === 'On_Going' ? 'ring-2 ring-emerald-500 animate-pulse' : ''}
+                      onClick={() => handleUpdateStatus('On_Going', true)}
                     >
                       <Play className="w-3.5 h-3.5 mr-1" /> ON STAGE (LIVE)
                     </Button>
                     <Button
                       size="sm"
-                      variant={activeSchedule.status === 'Ended' ? 'secondary' : 'outline'}
-                      onClick={() => handleUpdateStatus('Ended')}
+                      variant={effectiveStatus === 'Ended' ? 'secondary' : 'outline'}
+                      onClick={() => handleUpdateStatus('Ended', true)}
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Mark Ended
                     </Button>
                   </div>
                 </CardContent>
               </Card>
-            )}
+              );
+            })()}
           </div>
 
           {/* Right Columns (2 cols): Blind Judging Allotment & Call Sheet */}

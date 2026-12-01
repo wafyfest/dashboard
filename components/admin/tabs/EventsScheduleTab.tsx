@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/modal';
 import { Item, Stage, Schedule, StageStatus, isScreeningEvent, getEffectiveStageMode, isSubmissionEvent, isStageVenueApplicable } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
+import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import {
   Calendar,
   Clock,
@@ -22,7 +23,8 @@ import {
   ChevronDown,
   Sparkles,
   CalendarClock,
-  Printer
+  Printer,
+  RotateCcw
 } from 'lucide-react';
 import { PrintScheduleModal } from '../PrintScheduleModal';
 
@@ -35,6 +37,7 @@ interface EventsScheduleTabProps {
 
 export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: EventsScheduleTabProps) {
   const { triggerRefresh } = useFest();
+  const nowMs = useCurrentTimeMs();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('all');
@@ -51,13 +54,15 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
     endDate: string;
     endTime: string;
     status: StageStatus;
+    statusOverride: boolean;
   }>({
     stageNumber: 1,
     startDate: '',
     startTime: '09:30',
     endDate: '',
     endTime: '10:15',
-    status: 'Upcoming'
+    status: 'Upcoming',
+    statusOverride: false
   });
 
   const [isSaving, setIsSaving] = useState(false);
@@ -131,7 +136,7 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
 
       // Status filter
       if (selectedStatusFilter !== 'all') {
-        const schStatus = sch?.status || 'Upcoming';
+        const schStatus = getEffectiveScheduleStatus(sch, nowMs);
         if (schStatus !== selectedStatusFilter) {
           return false;
         }
@@ -139,7 +144,7 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
 
       return true;
     });
-  }, [items, scheduleByItemId, searchQuery, selectedStageFilter, selectedPhaseFilter, selectedStatusFilter]);
+  }, [items, scheduleByItemId, searchQuery, selectedStageFilter, selectedPhaseFilter, selectedStatusFilter, nowMs]);
 
   // Open modal to edit an item's schedule
   const handleOpenEditModal = (item: Item) => {
@@ -153,12 +158,14 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
     let endTimeStr = '10:15';
     let stageNum: number | null = isStageApplicable ? (stages[0]?.stage_number || 1) : null;
     let currentStatus: StageStatus = 'Upcoming';
+    let statusOverride = false;
 
     if (sch) {
       if (isStageApplicable) {
         stageNum = sch.stage_number || stageNum;
       }
-      currentStatus = (sch.status as StageStatus) || 'Upcoming';
+      statusOverride = Boolean(sch.status_override);
+      currentStatus = getEffectiveScheduleStatus(sch, nowMs);
 
       if (sch.starting) {
         const sDate = new Date(sch.starting);
@@ -186,7 +193,8 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
       startTime: startTimeStr,
       endDate: endDateStr,
       endTime: endTimeStr,
-      status: currentStatus
+      status: currentStatus,
+      statusOverride
     });
   };
 
@@ -208,12 +216,17 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
         ? new Date(`${editForm.endDate}T${editForm.endTime}:00`).toISOString()
         : undefined;
 
+      const resolvedStatus = editForm.statusOverride
+        ? editForm.status
+        : computeAutoScheduleStatus(startingIso, endingIso || null, Date.now());
+
       const res = await festService.saveSchedule({
         item_id: Number(editingItem.item_id || editingItem.id),
         stage_number: resolvedStageNumber,
         starting: startingIso,
         ending: endingIso,
-        status: editForm.status
+        status: resolvedStatus,
+        status_override: editForm.statusOverride
       });
 
       if (res.success) {
@@ -231,13 +244,33 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
   };
 
   // Inline quick status updater with optimistic state
-  const [optimisticStatusMap, setOptimisticStatusMap] = useState<Map<number, StageStatus>>(() => new Map());
+  const [optimisticStatusMap, setOptimisticStatusMap] = useState<Map<number, { status: StageStatus; status_override: boolean }>>(() => new Map());
 
-  const handleQuickStatusChange = async (itemId: number, newStatus: StageStatus) => {
-    setOptimisticStatusMap(prev => new Map(prev).set(itemId, newStatus));
+  const handleQuickStatusChange = async (itemId: number, value: string) => {
+    const sch = scheduleByItemId.get(itemId);
+    if (value === '__AUTO__') {
+      const autoStatus = computeAutoScheduleStatus(sch?.starting, sch?.ending, Date.now());
+      setOptimisticStatusMap(prev => new Map(prev).set(itemId, { status: autoStatus, status_override: false }));
+      try {
+        await festService.updateScheduleStatus(itemId, autoStatus, { statusOverride: false });
+        showToast(`Status reset to Auto (${autoStatus.replace(/_/g, ' ')})`);
+        triggerRefresh();
+      } catch (err: any) {
+        setOptimisticStatusMap(prev => {
+          const next = new Map(prev);
+          next.delete(itemId);
+          return next;
+        });
+        alert(err.message || 'Error resetting status to Auto');
+      }
+      return;
+    }
+
+    const newStatus = value as StageStatus;
+    setOptimisticStatusMap(prev => new Map(prev).set(itemId, { status: newStatus, status_override: true }));
     try {
-      await festService.updateScheduleStatus(itemId, newStatus);
-      showToast(`Status updated to ${newStatus.replace(/_/g, ' ')}`);
+      await festService.updateScheduleStatus(itemId, newStatus, { statusOverride: true });
+      showToast(`Manual override: ${newStatus.replace(/_/g, ' ')}`);
       triggerRefresh();
     } catch (err: any) {
       setOptimisticStatusMap(prev => {
@@ -420,7 +453,11 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
                   const itemIdNum = Number(item.item_id || item.id);
                   const sch = scheduleByItemId.get(itemIdNum);
                   const stageObj = stages.find(st => st.stage_number === sch?.stage_number);
-                  const currentStatus = optimisticStatusMap.get(itemIdNum) || (sch?.status as StageStatus) || 'Upcoming';
+                  const optimisticEntry = optimisticStatusMap.get(itemIdNum);
+                  const isOverride = optimisticEntry ? optimisticEntry.status_override : Boolean(sch?.status_override);
+                  const currentStatus = optimisticEntry
+                    ? optimisticEntry.status
+                    : getEffectiveScheduleStatus(sch, nowMs);
 
                   return (
                     <TableRow key={item.id} className="hover:bg-[var(--bg-hover)] border-b border-[var(--border-subtle)] transition-colors">
@@ -471,18 +508,35 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
                         {sch?.ending ? `${formatDate(sch.ending)} · ${formatTime(sch.ending)}` : 'TBD'}
                       </TableCell>
                       <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1">
+                        <div className="flex flex-col items-center justify-center gap-1">
                           <select
                             value={currentStatus}
-                            onChange={e => handleQuickStatusChange(Number(item.item_id || item.id), e.target.value as StageStatus)}
+                            onChange={e => handleQuickStatusChange(Number(item.item_id || item.id), e.target.value)}
                             className="text-[11px] font-sans font-semibold py-1 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--f-saffron)]/40 focus:border-[var(--f-saffron)] transition-all"
                           >
+                            {isOverride && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
                             <option value="Upcoming">Upcoming</option>
                             <option value="Starting_Soon">Starting Soon</option>
                             <option value="Next_Item">Next Item</option>
                             <option value="On_Going">Live / On Going</option>
                             <option value="Ended">Ended</option>
                           </select>
+                          {isOverride ? (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusChange(itemIdNum, '__AUTO__')}
+                              title="Click to reset to automatic time-based status"
+                              className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              <span>Manual</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                              <Clock className="w-2.5 h-2.5" />
+                              <span>Auto</span>
+                            </span>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
@@ -606,22 +660,70 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
               </div>
             </div>
 
-            {/* Stage Status */}
-            <div>
-              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-                Operational Stage Status
-              </label>
-              <select
-                value={editForm.status}
-                onChange={e => setEditForm({ ...editForm, status: e.target.value as StageStatus })}
-                className="w-full px-3 py-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-medium)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--f-saffron)]/40 focus:border-[var(--f-saffron)] font-medium transition-all"
-              >
-                <option value="Upcoming">Upcoming</option>
-                <option value="Starting_Soon">Starting Soon</option>
-                <option value="Next_Item">Next Event</option>
-                <option value="On_Going">Live / On Going</option>
-                <option value="Ended">Ended</option>
-              </select>
+            {/* Stage Status (Auto vs Manual Override) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                  Operational Stage Status
+                </label>
+                <div className="inline-flex rounded-lg p-0.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                  <button
+                    type="button"
+                    onClick={() => setEditForm({ ...editForm, statusOverride: false })}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                      !editForm.statusOverride
+                        ? 'bg-[var(--bg-surface)] text-sky-600 dark:text-sky-400 shadow-xs border border-[var(--border-subtle)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Auto (Time)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditForm({ ...editForm, statusOverride: true })}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                      editForm.statusOverride
+                        ? 'bg-[var(--bg-surface)] text-amber-600 dark:text-amber-400 shadow-xs border border-[var(--border-subtle)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Manual Override
+                  </button>
+                </div>
+              </div>
+
+              {!editForm.statusOverride ? (
+                <div className="p-3 rounded-xl bg-sky-500/5 border border-sky-500/20 flex items-center justify-between gap-3">
+                  <div className="text-[11px] text-[var(--text-secondary)] font-sans">
+                    Status updates automatically from start &amp; end times (Upcoming → Starting Soon 15m prior → On Going → Ended).
+                  </div>
+                  <StageStatusBadge
+                    status={
+                      editForm.startDate && editForm.startTime
+                        ? computeAutoScheduleStatus(
+                            new Date(`${editForm.startDate}T${editForm.startTime}:00`).toISOString(),
+                            editForm.endDate && editForm.endTime
+                              ? new Date(`${editForm.endDate}T${editForm.endTime}:00`).toISOString()
+                              : null,
+                            nowMs
+                          )
+                        : 'Upcoming'
+                    }
+                  />
+                </div>
+              ) : (
+                <select
+                  value={editForm.status}
+                  onChange={e => setEditForm({ ...editForm, status: e.target.value as StageStatus })}
+                  className="w-full px-3 py-2 text-xs bg-[var(--bg-surface)] border border-amber-500/40 rounded-xl text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--f-saffron)]/40 focus:border-[var(--f-saffron)] font-medium transition-all"
+                >
+                  <option value="Upcoming">Upcoming</option>
+                  <option value="Starting_Soon">Starting Soon</option>
+                  <option value="Next_Item">Next Event</option>
+                  <option value="On_Going">Live / On Going</option>
+                  <option value="Ended">Ended</option>
+                </select>
+              )}
             </div>
 
             {/* Modal Actions */}

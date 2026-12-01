@@ -6,6 +6,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { StageStatusBadge, ItemModeBadge } from '@/components/ui/badge';
 import { Schedule, Registration, isSubmissionEvent, isScreeningEvent } from '@/lib/types/fest';
 import { formatIstDisplay } from '@/lib/utils/istDate';
+import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { Calendar, Lock } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
@@ -16,6 +17,7 @@ interface CollegeScheduleTabProps {
 
 export function CollegeScheduleTab({ schedules, registrations }: CollegeScheduleTabProps) {
   const { festSettings, currentRole } = useFest();
+  const nowMs = useCurrentTimeMs();
   const isScheduleLocked = festSettings?.schedule_locked !== false && currentRole !== 'admin';
 
   const registeredItemIds = new Set(registrations.map(r => r.item_id));
@@ -113,7 +115,7 @@ export function CollegeScheduleTab({ schedules, registrations }: CollegeSchedule
                         : 'TBD'}
                     </TableCell>
                     <TableCell>
-                      <StageStatusBadge status={sch.status} />
+                      <StageStatusBadge status={getEffectiveScheduleStatus(sch, nowMs)} />
                     </TableCell>
                     <TableCell className="text-xs font-sans text-[var(--text-secondary)]">
                       {reg?.participants?.map(p => p.full_name || p.name).join(', ') || 'No roster'}

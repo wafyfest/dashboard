@@ -64,6 +64,7 @@ import {
 
 // Mock data removed
 import { supabase } from '../supabase/client';
+import { computeAutoScheduleStatus, getEffectiveScheduleStatus } from '../utils/scheduleStatus';
 import {
   evaluateEventDeadlineSetting,
   evaluateLinkSubmissionDeadline,
@@ -3703,8 +3704,11 @@ class FestService {
       const isApplicable = isStageVenueApplicable(item);
       const validStageNumber = isApplicable && s.stage_number ? s.stage_number : null;
       const matchedStage = validStageNumber ? stages.find(st => st.stage_number === validStageNumber) : undefined;
+      const statusOverride = Boolean(s.status_override);
       return {
         ...s,
+        status: getEffectiveScheduleStatus(s),
+        status_override: statusOverride,
         stage_number: validStageNumber,
         scheduled_start: s.starting,
         stage_id: matchedStage?.id || (validStageNumber ? `stg-${validStageNumber}` : undefined),
@@ -3714,7 +3718,12 @@ class FestService {
     });
   }
 
-  public async updateScheduleStatus(itemIdOrScheduleId: number | string, status: StageStatus): Promise<void> {
+  public async updateScheduleStatus(
+    itemIdOrScheduleId: number | string,
+    status: StageStatus,
+    options?: { statusOverride?: boolean }
+  ): Promise<void> {
+    const statusOverride = options?.statusOverride ?? true;
     const itm = this.getItem(itemIdOrScheduleId);
     const numItemId = itm ? Number(itm.item_id) : (!Number.isNaN(Number(itemIdOrScheduleId)) ? Number(itemIdOrScheduleId) : undefined);
     const schedules = this.getStorage<Schedule[]>('schedules', []);
@@ -3724,19 +3733,26 @@ class FestService {
 
     const nowIso = new Date().toISOString();
     let targetItemId = numItemId;
+    let resolvedStatus: StageStatus = status;
 
     if (idx >= 0) {
-      schedules[idx].status = status;
+      resolvedStatus = statusOverride
+        ? status
+        : computeAutoScheduleStatus(schedules[idx].starting, schedules[idx].ending);
+      schedules[idx].status = resolvedStatus;
+      schedules[idx].status_override = statusOverride;
       schedules[idx].updated_at = nowIso;
       targetItemId = schedules[idx].item_id;
       this.setStorage('schedules', schedules);
     } else if (numItemId) {
+      resolvedStatus = statusOverride ? status : computeAutoScheduleStatus(nowIso, null);
       const newSch: Schedule = {
         id: `sch-${Date.now()}-${numItemId}`,
         item_id: numItemId,
         stage_number: null,
         starting: nowIso,
-        status,
+        status: resolvedStatus,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       schedules.push(newSch);
@@ -3748,7 +3764,8 @@ class FestService {
         await this.postServerApi('/api/admin/manage', {
           action: 'update_schedule_status',
           itemId: targetItemId,
-          status,
+          status: resolvedStatus,
+          status_override: statusOverride,
         });
       } catch (err: any) {
         console.warn('Supabase updateScheduleStatus notice:', err.message);
@@ -3762,6 +3779,7 @@ class FestService {
     starting: string;
     ending?: string;
     status?: StageStatus;
+    status_override?: boolean;
   }): Promise<{ success: boolean; schedule?: Schedule; error?: string }> {
     const numItemId = Number(data.item_id);
     const item = this.getItem(numItemId);
@@ -3769,7 +3787,10 @@ class FestService {
     const numStage = isApplicable && data.stage_number !== null && data.stage_number !== undefined && !Number.isNaN(Number(data.stage_number))
       ? Number(data.stage_number)
       : null;
-    const statusVal = data.status || 'Upcoming';
+    const statusOverride = Boolean(data.status_override);
+    const statusVal = statusOverride
+      ? (data.status || 'Upcoming')
+      : computeAutoScheduleStatus(data.starting, data.ending || null);
     const nowIso = new Date().toISOString();
 
     const schedules = this.getStorage<Schedule[]>('schedules', []);
@@ -3784,6 +3805,7 @@ class FestService {
         ending: data.ending || null,
         scheduled_start: data.starting,
         status: statusVal,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       updatedSchedule = schedules[idx];
@@ -3796,6 +3818,7 @@ class FestService {
         ending: data.ending || null,
         scheduled_start: data.starting,
         status: statusVal,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       schedules.push(updatedSchedule);
@@ -3813,6 +3836,7 @@ class FestService {
             starting: data.starting,
             ending: data.ending || null,
             status: statusVal,
+            status_override: statusOverride,
           },
         });
       } catch (err: any) {
