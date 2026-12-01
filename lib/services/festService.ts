@@ -1661,6 +1661,41 @@ class FestService {
     return this.toggleCollegeLockOverride(afflNoOrId);
   }
 
+  public async setCollegeHallTicketLock(afflNoOrId: number | string, locked: boolean): Promise<boolean> {
+    const colleges = this.getColleges();
+    const college = this.getCollege(afflNoOrId);
+    if (!college) return false;
+
+    const idx = colleges.findIndex(c => c.affl_no === college.affl_no);
+    if (idx >= 0) {
+      colleges[idx] = { ...colleges[idx], hall_ticket_locked: locked };
+      this.setStorage('colleges', colleges);
+      this.broadcastGlobalSync('colleges', { afflNo: college.affl_no, hall_ticket_locked: locked });
+    }
+
+    if (supabase) {
+      await this.postServerApi('/api/admin/locks', {
+        action: 'set_college_hall_ticket_lock',
+        collegeAfflNo: college.affl_no,
+        locked,
+      });
+    }
+    return locked;
+  }
+
+  public async setAllCollegeHallTicketLocks(locked: boolean): Promise<void> {
+    const colleges = this.getColleges().map(c => ({ ...c, hall_ticket_locked: locked }));
+    this.setStorage('colleges', colleges);
+    this.broadcastGlobalSync('colleges', { all: true, hall_ticket_locked: locked });
+
+    if (supabase) {
+      await this.postServerApi('/api/admin/locks', {
+        action: 'set_all_college_hall_ticket_locks',
+        locked,
+      });
+    }
+  }
+
   public async toggleCollegeFine(afflNoOrId: number | string): Promise<boolean> {
     const college = this.getCollege(afflNoOrId);
     if (!college) return false;

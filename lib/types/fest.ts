@@ -82,6 +82,7 @@ export interface College {
   manual_fine_amount?: number;
   fine_reason?: string | null;
   manual_lock_override: boolean;
+  hall_ticket_locked?: boolean;
   created_at?: string;
 }
 

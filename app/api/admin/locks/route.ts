@@ -199,6 +199,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
+    // ─── Per-College Hall Ticket Locks ───────────────────────────────────────────
+
+    if (action === 'set_college_hall_ticket_lock') {
+      const collegeAfflNo = Number(body?.collegeAfflNo);
+      const locked = Boolean(body?.locked);
+
+      if (!collegeAfflNo || Number.isNaN(collegeAfflNo)) {
+        return NextResponse.json({ error: 'Valid collegeAfflNo is required.' }, { status: 400 });
+      }
+
+      const { error } = await auth.db
+        .from('colleges')
+        .update({ hall_ticket_locked: locked })
+        .eq('affl_no', collegeAfflNo);
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'set_all_college_hall_ticket_locks') {
+      const locked = Boolean(body?.locked);
+
+      const { error } = await auth.db
+        .from('colleges')
+        .update({ hall_ticket_locked: locked })
+        .gte('affl_no', 0);
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true });
+    }
+
     return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';
