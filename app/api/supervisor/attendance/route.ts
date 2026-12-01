@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
-import { getEffectiveStageMode } from '@/lib/types/fest';
+import { isSupervisorAllowedEvent } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
 
     const eventMap = new Map<number, any>();
     (eventsData || []).forEach(ev => {
-      if (getEffectiveStageMode(ev) === 'offstage') {
+      if (isSupervisorAllowedEvent(ev)) {
         eventMap.set(Number(ev.item_id), ev);
       }
     });

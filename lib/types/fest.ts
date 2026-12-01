@@ -500,6 +500,29 @@ export function getEffectiveStageMode(item?: { mode?: string | null } | null): '
   return 'offstage';
 }
 
+/**
+ * Exact set of 37 off-stage schedule event codes managed in the Supervisor Portal.
+ */
+export const SUPERVISOR_ALLOWED_EVENT_CODES = new Set<string>([
+  // Foundation (7)
+  'FF016', 'FF017', 'FF018', 'FF019', 'FF020', 'FF021', 'FF022',
+  // Thamheediyya (12)
+  'TF037', 'TF038', 'TF039', 'TF040', 'TF041', 'TF042',
+  'TF043', 'TF044', 'TF045', 'TF046', 'TF048', 'TF050',
+  // Aliya (18)
+  'AN061', 'AF067', 'AF068', 'AF069', 'AF070', 'AF071',
+  'AF072', 'AF073', 'AF074', 'AF075', 'AF076', 'AF077',
+  'AF078', 'AF080', 'AF081', 'AF082', 'AF083', 'AF087',
+]);
+
+export function isSupervisorAllowedEvent(
+  item?: { item_code?: string | null; code?: string | null } | null
+): boolean {
+  if (!item) return false;
+  const code = (item.item_code || item.code || '').trim().toUpperCase();
+  return SUPERVISOR_ALLOWED_EVENT_CODES.has(code);
+}
+
 export function isCategoryMatching(studentCatOrPhase?: string | null, itemCatOrPhase?: string | null): boolean {
   if (!itemCatOrPhase) return true;
   const itemKey = normalizeCategoryKey(itemCatOrPhase);

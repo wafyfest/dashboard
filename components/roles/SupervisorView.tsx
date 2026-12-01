@@ -55,7 +55,7 @@ import {
   isTopicOuted,
   isSubmissionEvent,
   isScreeningEvent,
-  getEffectiveStageMode,
+  isSupervisorAllowedEvent,
 } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { formatIstDisplay } from '@/lib/utils/istDate';
@@ -550,7 +550,7 @@ export function SupervisorView({
         t =>
           isTopicOuted(t, currentTime) &&
           t.item &&
-          getEffectiveStageMode(t.item) === 'offstage' &&
+          isSupervisorAllowedEvent(t.item) &&
           collegePresentItemIds.has(Number(t.item_id))
       )
       .map(t => ({
@@ -615,7 +615,7 @@ export function SupervisorView({
       .filter(
         sch =>
           sch.item &&
-          getEffectiveStageMode(sch.item) === 'offstage' &&
+          isSupervisorAllowedEvent(sch.item) &&
           collegeRegisteredItemIds.has(Number(sch.item_id))
       )
       .map(sch => ({

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { createClient as createServerSupabase } from '@/lib/server';
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
-import { getEffectiveStageMode } from '@/lib/types/fest';
+import { isSupervisorAllowedEvent } from '@/lib/types/fest';
 import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
 
 export const runtime = 'nodejs';
@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
       resolvedTopics = resolvedTopics.filter(
         t =>
           t.item &&
-          getEffectiveStageMode(t.item) === 'offstage' &&
+          isSupervisorAllowedEvent(t.item) &&
           presentItemIds.has(Number(t.item_id))
       );
     }
