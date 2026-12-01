@@ -41,6 +41,12 @@ import {
   Pause,
   LayoutGrid,
   Layers,
+  UserCheck,
+  ShieldCheck,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Building2,
 } from 'lucide-react';
 import {
   Topic,
@@ -55,7 +61,34 @@ import { festService } from '@/lib/services/festService';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 import { useFest } from '@/lib/context/FestContext';
 
-export type SupervisorTab = 'topics' | 'schedule';
+export type SupervisorTab = 'presence' | 'topics' | 'schedule';
+
+interface SupervisorVerifiedSession {
+  code: string;
+  cicNo: string;
+  supervisorName: string;
+  collegeAfflNo: number;
+  collegeName: string;
+}
+
+interface AttendanceEntry {
+  registration_id: string;
+  item_id: number;
+  chest_no: string | null;
+  cic_no: string | number | null;
+  student_name: string;
+  is_present: boolean;
+  marked_at: string | null;
+  item: {
+    item_id: number;
+    item_code: string;
+    name_eng: string;
+    name_mal?: string | null;
+    phase: string;
+    category: string;
+    mode: string;
+  };
+}
 
 interface SupervisorViewProps {
   activeTab?: SupervisorTab;
@@ -144,8 +177,8 @@ export function SupervisorView({
   activeTab: controlledTab,
   onTabChange,
 }: SupervisorViewProps = {}) {
-  const { refreshKey } = useFest();
-  const [internalTab, setInternalTab] = useState<SupervisorTab>('topics');
+  const { refreshKey, triggerRefresh } = useFest();
+  const [internalTab, setInternalTab] = useState<SupervisorTab>('presence');
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (tab: SupervisorTab) => {
     if (onTabChange) {
@@ -154,6 +187,19 @@ export function SupervisorView({
       setInternalTab(tab);
     }
   };
+
+  // Supervisor Code Verification State
+  const [isCheckingVerification, setIsCheckingVerification] = useState(true);
+  const [verifiedSession, setVerifiedSession] = useState<SupervisorVerifiedSession | null>(null);
+  const [verifyCodeInput, setVerifyCodeInput] = useState('');
+  const [verifyCicInput, setVerifyCicInput] = useState('');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  // Per-Student Attendance State
+  const [attendanceEntries, setAttendanceEntries] = useState<AttendanceEntry[]>([]);
+  const [isLoadingAttendance, setIsLoadingAttendance] = useState(false);
+  const [togglingRegIds, setTogglingRegIds] = useState<Set<string>>(new Set());
 
   const [topics, setTopics] = useState<Topic[]>(() => festService.getTopics());
   const [isSyncing, setIsSyncing] = useState(false);
@@ -195,15 +241,178 @@ export function SupervisorView({
     }
   }, []);
 
+  const loadAttendance = useCallback(async () => {
+    setIsLoadingAttendance(true);
+    try {
+      const res = await fetch('/api/supervisor/attendance', {
+        credentials: 'same-origin',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAttendanceEntries(data.entries || []);
+      }
+    } catch (err) {
+      console.warn('Failed to load attendance:', err);
+    } finally {
+      setIsLoadingAttendance(false);
+    }
+  }, []);
+
+  // Check existing verified supervisor session cookie on mount
   useEffect(() => {
-    loadTopics();
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/supervisor/verify', { credentials: 'same-origin' });
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data.verified) {
+            setVerifiedSession({
+              code: data.code,
+              cicNo: data.cicNo,
+              supervisorName: data.supervisorName,
+              collegeAfflNo: data.collegeAfflNo,
+              collegeName: data.collegeName,
+            });
+          }
+        }
+      } catch {
+        // Ignore
+      } finally {
+        if (active) setIsCheckingVerification(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const syncAllFromServer = useCallback(
+    async (showIndicator = false) => {
+      if (showIndicator) setIsSyncing(true);
+      try {
+        await Promise.all([
+          festService.syncWithSupabase(undefined, true),
+          loadTopics(false, true),
+          loadAttendance(),
+        ]);
+        triggerRefresh();
+      } catch (err) {
+        console.warn('Failed to sync supervisor data:', err);
+      } finally {
+        if (showIndicator) setIsSyncing(false);
+      }
+    },
+    [loadTopics, loadAttendance, triggerRefresh]
+  );
+
+  useEffect(() => {
+    if (!verifiedSession) return;
+    loadAttendance();
+    loadTopics(false, true);
+    festService
+      .syncWithSupabase(undefined, true)
+      .then(() => triggerRefresh())
+      .catch(() => {});
+
     const unsub = festService.subscribeToTopicsChanges(() => {
       loadTopics(false, true);
     });
+
+    const intervalId = setInterval(() => {
+      festService
+        .syncWithSupabase(undefined, true)
+        .then(() => triggerRefresh())
+        .catch(() => {});
+      loadTopics(false, true);
+    }, 30_000);
+
+    const handleFocus = () => {
+      festService
+        .syncWithSupabase(undefined, true)
+        .then(() => triggerRefresh())
+        .catch(() => {});
+      loadTopics(false, true);
+    };
+    window.addEventListener('focus', handleFocus);
+
     return () => {
       unsub();
+      clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
     };
-  }, [loadTopics, refreshKey]);
+  }, [verifiedSession, loadAttendance, loadTopics, triggerRefresh]);
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVerifyError(null);
+    setIsVerifying(true);
+    try {
+      const res = await fetch('/api/supervisor/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          code: verifyCodeInput.trim().toUpperCase(),
+          cicNo: verifyCicInput.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setVerifyError(data.error || 'Verification failed.');
+        return;
+      }
+      setVerifiedSession({
+        code: data.code,
+        cicNo: data.cicNo,
+        supervisorName: data.supervisorName,
+        collegeAfflNo: data.collegeAfflNo,
+        collegeName: data.collegeName,
+      });
+      setVerifyCodeInput('');
+      setVerifyCicInput('');
+    } catch (err: any) {
+      setVerifyError(err?.message || 'Network error during verification.');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleToggleStudentPresence = async (entry: AttendanceEntry) => {
+    const nextPresent = !entry.is_present;
+    setTogglingRegIds(prev => new Set(prev).add(entry.registration_id));
+    try {
+      const res = await fetch('/api/supervisor/attendance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          registration_id: entry.registration_id,
+          item_id: entry.item_id,
+          chest_no: entry.chest_no,
+          cic_no: entry.cic_no,
+          is_present: nextPresent,
+        }),
+      });
+      if (res.ok) {
+        setAttendanceEntries(prev =>
+          prev.map(item =>
+            item.registration_id === entry.registration_id
+              ? { ...item, is_present: nextPresent }
+              : item
+          )
+        );
+        loadTopics(false, true);
+      }
+    } finally {
+      setTogglingRegIds(prev => {
+        const next = new Set(prev);
+        next.delete(entry.registration_id);
+        return next;
+      });
+    }
+  };
 
   // Sync full-screen state with browser fullscreen API + Escape key
   useEffect(() => {
@@ -275,14 +484,74 @@ export function SupervisorView({
     return map;
   }, [schedules, stageMap]);
 
-  // Active time-bounded topics for off-stage events whose schedule has started (and not ended)
+  // Sets of item_ids registered by the verified college, and item_ids with >= 1 student marked present
+  const collegeRegisteredItemIds = useMemo(() => {
+    const set = new Set<number>();
+    attendanceEntries.forEach(e => set.add(Number(e.item_id)));
+    return set;
+  }, [attendanceEntries]);
+
+  const collegePresentItemIds = useMemo(() => {
+    const set = new Set<number>();
+    attendanceEntries.forEach(e => {
+      if (e.is_present) set.add(Number(e.item_id));
+    });
+    return set;
+  }, [attendanceEntries]);
+
+  // Group attendance entries by event (item_id) for the Confirm Presence tab
+  const attendanceByEvent = useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        item: AttendanceEntry['item'];
+        schedule: Schedule | null;
+        students: AttendanceEntry[];
+        presentCount: number;
+      }
+    >();
+    attendanceEntries.forEach(entry => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matches =
+          entry.student_name.toLowerCase().includes(q) ||
+          (entry.chest_no || '').toLowerCase().includes(q) ||
+          String(entry.cic_no || '').toLowerCase().includes(q) ||
+          entry.item.name_eng.toLowerCase().includes(q) ||
+          entry.item.item_code.toLowerCase().includes(q);
+        if (!matches) return;
+      }
+      if (selectedPhases.length > 0) {
+        const itemPhase = (entry.item.phase || '').toLowerCase();
+        if (!selectedPhases.some(p => p.toLowerCase() === itemPhase)) return;
+      }
+      let group = map.get(entry.item_id);
+      if (!group) {
+        group = {
+          item: entry.item,
+          schedule: scheduleByItemId.get(entry.item_id) || null,
+          students: [],
+          presentCount: 0,
+        };
+        map.set(entry.item_id, group);
+      }
+      group.students.push(entry);
+      if (entry.is_present) group.presentCount++;
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      a.item.item_code.localeCompare(b.item.item_code)
+    );
+  }, [attendanceEntries, searchQuery, selectedPhases, scheduleByItemId]);
+
+  // Active time-bounded topics for assigned college's present, off-stage, schedule-started events
   const activeTopics = useMemo(() => {
     return topics
       .filter(
         t =>
           isTopicOuted(t, currentTime) &&
           t.item &&
-          getEffectiveStageMode(t.item) === 'offstage'
+          getEffectiveStageMode(t.item) === 'offstage' &&
+          collegePresentItemIds.has(Number(t.item_id))
       )
       .map(t => ({
         topic: t,
@@ -293,7 +562,7 @@ export function SupervisorView({
         const timing = getScheduleTimingState(schedule, currentTime);
         return timing?.state === 'active' || schedule.status === 'On_Going';
       });
-  }, [topics, currentTime, scheduleByItemId]);
+  }, [topics, currentTime, scheduleByItemId, collegePresentItemIds]);
 
   const activeTopicByItemId = useMemo(() => {
     const map = new Map<number, Topic>();
@@ -343,7 +612,12 @@ export function SupervisorView({
 
   const filteredSchedules = useMemo(() => {
     return schedules
-      .filter(sch => sch.item && getEffectiveStageMode(sch.item) === 'offstage')
+      .filter(
+        sch =>
+          sch.item &&
+          getEffectiveStageMode(sch.item) === 'offstage' &&
+          collegeRegisteredItemIds.has(Number(sch.item_id))
+      )
       .map(sch => ({
         ...sch,
         stage:
@@ -435,6 +709,92 @@ export function SupervisorView({
     if (count <= 12) return 'text-lg sm:text-xl';
     return 'text-base sm:text-lg';
   }, [fsDisplayedTopics.length]);
+
+  if (isCheckingVerification) {
+    return (
+      <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)]">
+        <CardContent className="py-16 flex flex-col items-center justify-center gap-3 text-center">
+          <Loader2 className="w-7 h-7 animate-spin text-[var(--f-saffron)]" />
+          <p className="text-sm font-heading font-semibold text-[var(--text-secondary)]">
+            Checking supervisor verification...
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!verifiedSession) {
+    return (
+      <div className="max-w-md mx-auto py-8">
+        <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)] border-t-4 border-t-[var(--f-saffron)]">
+          <CardHeader className="flex flex-col items-center text-center gap-2 pb-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron)] flex items-center justify-center">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <CardTitle className="text-xl font-heading font-black">
+              Supervisor Verification
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Enter your assigned Supervisor Code and CIC No to unlock your college&apos;s off-stage attendance, topics, and schedule.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleVerifySubmit} className="space-y-4">
+              {verifyError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  {verifyError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-heading font-bold text-[var(--text-primary)]">
+                  Supervisor Code
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter supervisor code"
+                  value={verifyCodeInput}
+                  onChange={e => setVerifyCodeInput(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono font-bold uppercase rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-heading font-bold text-[var(--text-primary)]">
+                  CIC No
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter CIC number"
+                  value={verifyCicInput}
+                  onChange={e => setVerifyCicInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono font-bold rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full gap-2"
+                disabled={isVerifying}
+              >
+                {isVerifying ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    Verify &amp; Open Portal
+                  </>
+                )}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -728,9 +1088,13 @@ export function SupervisorView({
               <Badge variant="saffron" size="sm">
                 {activeTopics.length} Active Topics
               </Badge>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                <Building2 className="w-3 h-3" />
+                {verifiedSession.collegeName} ({verifiedSession.code})
+              </span>
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Time-bounded off-stage topics linked with presentation schedules, live IST clock, and full off-stage schedule.
+              Supervisor: <strong>{verifiedSession.supervisorName}</strong> • Confirm participant presence to unlock active off-stage topics.
             </p>
           </div>
         </div>
@@ -742,11 +1106,11 @@ export function SupervisorView({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => loadTopics(true, true)}
-            disabled={isSyncing}
+            onClick={() => syncAllFromServer(true)}
+            disabled={isSyncing || isLoadingAttendance}
             className="gap-1.5"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing || isLoadingAttendance ? 'animate-spin' : ''}`} />
             Sync
           </Button>
           <Button
@@ -828,6 +1192,126 @@ export function SupervisorView({
           </div>
         </CardContent>
       </Card>
+
+      {/* Tab Content: Confirm Presence (Per-Student Attendance) */}
+      {activeTab === 'presence' && (
+        <div className="space-y-4">
+          {isLoadingAttendance ? (
+            <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)]">
+              <CardContent className="py-12 flex flex-col items-center justify-center gap-2">
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--f-saffron)]" />
+                <p className="text-xs text-[var(--text-muted)]">Loading college participants...</p>
+              </CardContent>
+            </Card>
+          ) : attendanceByEvent.length === 0 ? (
+            <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)]">
+              <CardContent className="py-12 text-center space-y-2">
+                <UserCheck className="w-8 h-8 mx-auto opacity-40 text-[var(--text-muted)]" />
+                <p className="text-sm font-heading font-semibold text-[var(--text-secondary)]">
+                  No off-stage event registrations found for {verifiedSession.collegeName}.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            attendanceByEvent.map(({ item, schedule, students, presentCount }) => {
+              const presentationTime = formatPresentationWindow(schedule);
+              const isUnlocked = presentCount > 0;
+              return (
+                <Card
+                  key={item.item_id}
+                  className="[box-shadow:var(--shadow-card),var(--glass-highlight)] border-t-2 border-t-[var(--f-saffron)]/70"
+                >
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                          {item.item_code}
+                        </span>
+                        <CategoryBadge category={item.phase || item.category} size="sm" />
+                        {schedule?.status && <StageStatusBadge status={schedule.status} />}
+                      </div>
+                      <CardTitle className="text-base sm:text-lg font-heading font-bold">
+                        {item.name_eng}
+                      </CardTitle>
+                      {item.name_mal && (
+                        <CardDescription className="font-malayalam text-xs">
+                          {item.name_mal}
+                        </CardDescription>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap shrink-0">
+                      <div className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-xs text-[var(--text-secondary)]">
+                        {presentationTime}
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                          isUnlocked
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                        }`}
+                      >
+                        {isUnlocked ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        {presentCount}/{students.length} Present
+                      </span>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent>
+                    <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                      {students.map(st => {
+                        const isToggling = togglingRegIds.has(st.registration_id);
+                        return (
+                          <div
+                            key={st.registration_id}
+                            className="px-3.5 py-2.5 bg-[var(--bg-surface)] flex items-center justify-between gap-3 flex-wrap"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-heading font-bold text-sm text-[var(--text-primary)] truncate">
+                                {st.student_name}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
+                                {st.chest_no && <span>Chest: {st.chest_no}</span>}
+                                {st.cic_no && <span>CIC: {st.cic_no}</span>}
+                              </div>
+                            </div>
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={st.is_present ? 'primary' : 'outline'}
+                              disabled={isToggling}
+                              onClick={() => handleToggleStudentPresence(st)}
+                              className={`gap-1.5 min-w-[130px] ${
+                                st.is_present
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                                  : ''
+                              }`}
+                            >
+                              {isToggling ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : st.is_present ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <UserCheck className="w-3.5 h-3.5" />
+                              )}
+                              {st.is_present ? 'Present' : 'Mark Present'}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      )}
 
       {/* Tab Content: Active Topics */}
       {activeTab === 'topics' && (

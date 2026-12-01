@@ -599,7 +599,10 @@ class FestService {
 
           let regData = allRegData;
 
-          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
+          const isSupervisorRoute =
+            typeof window !== 'undefined' && window.location.pathname.startsWith('/supervisor');
+
+          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined' && !isSupervisorRoute) {
             try {
               const apiParam = collegeAfflNo ? `?collegeAfflNo=${collegeAfflNo}` : '';
               const res = await fetch(`/api/registrations${apiParam}`);

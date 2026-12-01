@@ -3,6 +3,7 @@ import { requireServerRole } from '@/lib/serverAuth';
 import { createClient as createServerSupabase } from '@/lib/server';
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
 import { getEffectiveStageMode } from '@/lib/types/fest';
+import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -115,8 +116,44 @@ export async function GET(req: NextRequest) {
     }));
 
     if (callerRole === 'supervisor') {
+      const supSession = verifySupervisorToken(
+        req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
+      );
+      if (!supSession) {
+        return NextResponse.json({
+          topics: [],
+          isAdmin: false,
+          requiresSupervisorCode: true,
+          serverTime: nowIso,
+        });
+      }
+
+      const [{ data: regsData }, { data: attData }] = await Promise.all([
+        adminDb
+          .from('registrations')
+          .select('item_id')
+          .eq('college_affl_no', supSession.college_affl_no),
+        adminDb
+          .from('supervisor_attendance')
+          .select('item_id')
+          .eq('college_affl_no', supSession.college_affl_no)
+          .eq('is_present', true),
+      ]);
+
+      const registeredItemIds = new Set<number>(
+        (regsData || []).map(r => Number(r.item_id))
+      );
+      const presentItemIds = new Set<number>(
+        (attData || [])
+          .map(a => Number(a.item_id))
+          .filter(id => registeredItemIds.has(id))
+      );
+
       resolvedTopics = resolvedTopics.filter(
-        t => t.item && getEffectiveStageMode(t.item) === 'offstage'
+        t =>
+          t.item &&
+          getEffectiveStageMode(t.item) === 'offstage' &&
+          presentItemIds.has(Number(t.item_id))
       );
     }
 

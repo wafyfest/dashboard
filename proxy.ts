@@ -8,6 +8,7 @@ const ROUTE_ROLE_MAP: Record<string, string[]> = {
   '/stage-controller': ['stage_controller', 'admin'],
   '/result-entry': ['result_entry', 'admin'],
   '/convenor': ['convenor', 'admin'],
+  '/supervisor': ['supervisor', 'admin'],
 };
 
 const PROTECTED_PREFIXES = Object.keys(ROUTE_ROLE_MAP);
@@ -117,6 +118,7 @@ export async function proxy(request: NextRequest) {
         stage_controller: '/stage-controller',
         result_entry: '/result-entry',
         convenor: '/convenor',
+        supervisor: '/supervisor',
       };
       const redirectPath = roleRouteMap[userRole] || '/login';
 
