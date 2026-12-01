@@ -7,14 +7,10 @@ import { Badge } from '@/components/ui/badge';
 import {
   Item,
   Stage,
-  Schedule,
-  StageStatus,
-  getEffectiveStageMode,
-  isSubmissionEvent,
-  isScreeningEvent,
-  isStageVenueApplicable
+  Schedule
 } from '@/lib/types/fest';
-import { generateSchedulePdf, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
+import { generateSchedulePdf, prepareScheduleRows, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
+import { downloadScheduleExcel } from '@/lib/utils/scheduleExcel';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 import { getFilenameTimestamp } from '@/lib/utils/csvExport';
 import {
@@ -28,6 +24,7 @@ import {
   RotateCcw,
   Sparkles,
   FileText,
+  FileSpreadsheet,
   SlidersHorizontal,
   ChevronDown,
   CheckCircle2,
@@ -112,27 +109,7 @@ export function PrintScheduleModal({
 
   // Generation loading state
   const [isGenerating, setIsGenerating] = useState(false);
-  const [actionType, setActionType] = useState<'download' | 'print' | null>(null);
-
-  // Fast maps
-  const scheduleByItemId = useMemo(() => {
-    const map = new Map<number, Schedule>();
-    for (const sch of schedules) {
-      if (sch && sch.item_id != null) {
-        map.set(Number(sch.item_id), sch);
-      }
-    }
-    return map;
-  }, [schedules]);
-
-  // Unique phase options
-  const phaseOptions = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach(i => {
-      if (i.phase) set.add(i.phase);
-    });
-    return Array.from(set).sort();
-  }, [items]);
+  const [actionType, setActionType] = useState<'download' | 'print' | 'excel' | null>(null);
 
   // Unique category options
   const categoryOptions = useMemo(() => {
@@ -161,100 +138,33 @@ export function PrintScheduleModal({
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [schedules]);
 
-  // Live matching preview count
+  // Live matching preview count (shares exact filter logic with PDF & Excel exporters)
   const matchingStats = useMemo(() => {
-    let matchTotal = 0;
-    let matchScheduled = 0;
-
-    for (const item of items) {
-      const itmId = Number(item.item_id || item.id);
-      const sch = scheduleByItemId.get(itmId);
-
-      // Phase Checkboxes Filter
-      if (selectedPhases.length === 0) {
-        continue;
-      }
-      const itemPhaseOrCat = (item.phase || item.category || '').toLowerCase().trim();
-      const matchesPhase = selectedPhases.some(p => {
-        const pLower = p.toLowerCase().trim();
-        return itemPhaseOrCat === pLower ||
-               itemPhaseOrCat.includes(pLower) ||
-               pLower.includes(itemPhaseOrCat);
-      });
-      if (!matchesPhase) continue;
-
-      // Category (fine-grained)
-      if (selectedCategory !== 'all') {
-        const c = (item.category || item.phase || '').toLowerCase().trim();
-        if (c !== selectedCategory.toLowerCase().trim()) continue;
-      }
-
-      // Mode
-      if (selectedMode !== 'all') {
-        const effMode = getEffectiveStageMode(item);
-        const isSub = isSubmissionEvent(item);
-        const isScr = isScreeningEvent(item);
-
-        if (selectedMode === 'onstage' && effMode !== 'onstage') continue;
-        if (selectedMode === 'offstage' && effMode !== 'offstage') continue;
-        if (selectedMode === 'submission' && !isSub) continue;
-        if (selectedMode === 'screening' && !isScr) continue;
-      }
-
-      // Submission filter
-      if (selectedSubmission !== 'all') {
-        const isSub = isSubmissionEvent(item);
-        if (selectedSubmission === 'submission_only' && !isSub) continue;
-        if (selectedSubmission === 'non_submission_only' && isSub) continue;
-      }
-
-      // Scheduled vs Unscheduled check
-      const hasSchedule = Boolean(sch?.starting && !isNaN(new Date(sch.starting).getTime()));
-      if (!includeUnscheduled && !hasSchedule) {
-        continue;
-      }
-
-      // Type
-      if (selectedItemType !== 'all') {
-        const isGroup = item.point_type === 'group' || item.item_type === 'Group';
-        if (selectedItemType === 'Group' && !isGroup) continue;
-        if (selectedItemType === 'Single' && isGroup) continue;
-      }
-
-      // Stage
-      if (selectedStage !== 'all') {
-        const isStageApp = isStageVenueApplicable(item);
-        if (selectedStage === 'offstage') {
-          if (isStageApp) continue;
-        } else if (selectedStage === 'unassigned') {
-          if (!isStageApp || (sch && sch.stage_number != null)) continue;
-        } else {
-          const targetNum = parseInt(selectedStage, 10);
-          if (!sch || sch.stage_number !== targetNum) continue;
-        }
-      }
-
-      // Status
-      if (selectedStatus !== 'all') {
-        const currentStatus = sch?.status || 'Upcoming';
-        if (currentStatus !== selectedStatus) continue;
-      }
-
-      // Date
-      if (selectedDate !== 'all') {
-        if (!sch?.starting) continue;
-        const s = new Date(sch.starting);
-        if (isNaN(s.getTime())) continue;
-        const key = s.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        if (key !== selectedDate) continue;
-      }
-
-      matchTotal++;
-      if (hasSchedule) matchScheduled++;
+    if (selectedPhases.length === 0) {
+      return { matchTotal: 0, matchScheduled: 0 };
     }
+    const matchedRows = prepareScheduleRows({
+      items,
+      stages,
+      schedules,
+      filters: {
+        phases: selectedPhases,
+        category: selectedCategory,
+        submissionFilter: selectedSubmission,
+        includeUnscheduled,
+        stageNumber: selectedStage,
+        mode: selectedMode,
+        itemType: selectedItemType,
+        status: selectedStatus,
+        date: selectedDate
+      }
+    });
 
-    return { matchTotal, matchScheduled };
-  }, [items, scheduleByItemId, selectedPhases, selectedCategory, selectedSubmission, includeUnscheduled, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
+    return {
+      matchTotal: matchedRows.length,
+      matchScheduled: matchedRows.filter(r => r.rawStart !== null).length
+    };
+  }, [items, stages, schedules, selectedPhases, selectedCategory, selectedSubmission, includeUnscheduled, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
 
   // Reset filters
   const handleResetFilters = () => {
@@ -288,13 +198,45 @@ export function PrintScheduleModal({
     includeDraftWatermark
   });
 
-  // Handle PDF Generation (Download or Direct Print)
-  const handleProceed = async (type: 'download' | 'print') => {
+  // Build shared export filename
+  const buildExportFilename = (ext: 'pdf' | 'xlsx'): string => {
+    const timestamp = getFilenameTimestamp();
+    let filterTag = 'All';
+    if (selectedPhases.length > 0 && selectedPhases.length < availablePhases.length) {
+      filterTag = selectedPhases.map(p => p.replace(/[^a-zA-Z0-9_-]/g, '')).join('_').slice(0, 30);
+    } else if (selectedStage !== 'all') {
+      filterTag = selectedStage === 'offstage' ? 'Offstage' : `Stage_${selectedStage}`;
+    } else if (selectedCategory !== 'all') {
+      filterTag = selectedCategory.replace(/[^a-zA-Z0-9_-]/g, '_');
+    } else if (selectedDate !== 'all') {
+      filterTag = selectedDate;
+    }
+
+    const draftTag = includeDraftWatermark ? '_DRAFT' : '';
+    return `Wafy_Fest_Schedule_${filterTag}${draftTag}_${timestamp}.${ext}`;
+  };
+
+  // Handle PDF or Excel Export (Download PDF, Direct Print PDF, or Excel .xlsx)
+  const handleProceed = async (type: 'download' | 'print' | 'excel') => {
     setIsGenerating(true);
     setActionType(type);
 
     try {
       const filters = buildFilterOptions();
+
+      if (type === 'excel') {
+        const excelFilename = buildExportFilename('xlsx');
+        downloadScheduleExcel({
+          items,
+          stages,
+          schedules,
+          filters,
+          filename: excelFilename
+        });
+        onClose();
+        return;
+      }
+
       const doc = await generateSchedulePdf({
         items,
         stages,
@@ -302,20 +244,7 @@ export function PrintScheduleModal({
         filters
       });
 
-      const timestamp = getFilenameTimestamp();
-      let filterTag = 'All';
-      if (selectedPhases.length > 0 && selectedPhases.length < availablePhases.length) {
-        filterTag = selectedPhases.map(p => p.replace(/[^a-zA-Z0-9_-]/g, '')).join('_').slice(0, 30);
-      } else if (selectedStage !== 'all') {
-        filterTag = selectedStage === 'offstage' ? 'Offstage' : `Stage_${selectedStage}`;
-      } else if (selectedCategory !== 'all') {
-        filterTag = selectedCategory.replace(/[^a-zA-Z0-9_-]/g, '_');
-      } else if (selectedDate !== 'all') {
-        filterTag = selectedDate;
-      }
-
-      const draftTag = includeDraftWatermark ? '_DRAFT' : '';
-      const filename = `Wafy_Fest_Schedule_${filterTag}${draftTag}_${timestamp}.pdf`;
+      const filename = buildExportFilename('pdf');
 
       if (type === 'download') {
         doc.save(filename);
@@ -334,8 +263,8 @@ export function PrintScheduleModal({
         onClose();
       }
     } catch (err: any) {
-      console.error('Failed to generate schedule PDF:', err);
-      alert(err.message || 'Error creating schedule PDF document.');
+      console.error('Failed to generate schedule export:', err);
+      alert(err.message || 'Error creating schedule export document.');
     } finally {
       setIsGenerating(false);
       setActionType(null);
@@ -346,8 +275,8 @@ export function PrintScheduleModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Print & Share Festival Schedule"
-      description="Select filters to generate an official formatted PDF schedule timetable for coordinators, stage controllers, and notice boards."
+      title="Print & Export Festival Schedule"
+      description="Select filters to generate an official formatted PDF timetable or an Excel (.xlsx) workbook for coordinators, stage controllers, and notice boards."
       maxWidth="2xl"
     >
       <div className="space-y-4 pt-2">
@@ -711,7 +640,7 @@ export function PrintScheduleModal({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
           <Button
             type="button"
             variant="outline"
@@ -721,6 +650,19 @@ export function PrintScheduleModal({
             className="text-xs font-semibold cursor-pointer"
           >
             Cancel
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => handleProceed('excel')}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
+            className="text-xs font-semibold gap-1.5 cursor-pointer border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/70"
+            title="Download filtered schedule as an Excel (.xlsx) spreadsheet"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{isGenerating && actionType === 'excel' ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}</span>
           </Button>
 
           <Button

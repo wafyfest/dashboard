@@ -31,6 +31,7 @@ export interface PreparedScheduleRow {
   index: number;
   itemCode: string;
   eventName: string;
+  phase: string;
   category: string;
   typeAndMode: string;
   stageName: string;
@@ -42,61 +43,48 @@ export interface PreparedScheduleRow {
   rawEnd: Date | null;
 }
 
-let cachedEmblemDataUrl: string | null = null;
-
-async function getEmblemDataUrl(): Promise<string> {
-  if (cachedEmblemDataUrl) return cachedEmblemDataUrl;
-  if (typeof window !== 'undefined') {
-    try {
-      const res = await fetch('/images/fest-emblem.png');
-      if (res.ok) {
-        const blob = await res.blob();
-        return await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            cachedEmblemDataUrl = reader.result as string;
-            resolve(cachedEmblemDataUrl);
-          };
-          reader.onerror = reject;
-          reader.readAsDataURL(blob);
-        });
-      }
-    } catch {
-      // ignore
-    }
+/**
+ * Formats active schedule filter options into a single concise summary string.
+ */
+export function formatScheduleFilterSummary(filters: SchedulePdfFilterOptions = {}): string {
+  const pieces: string[] = [];
+  if (filters.phases && filters.phases.length > 0) {
+    pieces.push(`Phases: ${filters.phases.join(', ')}`);
+  } else if (filters.phase && filters.phase !== 'all') {
+    pieces.push(`Phase: ${filters.phase}`);
   }
-  return '';
+  if (filters.submissionFilter && filters.submissionFilter !== 'all') {
+    pieces.push(filters.submissionFilter === 'submission_only' ? 'Submission Events Only' : 'Non-Submission Events Only');
+  }
+  if (filters.category && filters.category !== 'all') pieces.push(`Cat: ${filters.category}`);
+  if (filters.stageNumber && filters.stageNumber !== 'all') {
+    pieces.push(filters.stageNumber === 'offstage' ? 'Off-Stage' : `Stage ${filters.stageNumber}`);
+  }
+  if (filters.date && filters.date !== 'all') pieces.push(`Date: ${filters.date}`);
+  if (filters.mode && filters.mode !== 'all') pieces.push(`Mode: ${filters.mode}`);
+  if (filters.itemType && filters.itemType !== 'all') pieces.push(`Type: ${filters.itemType}`);
+  if (filters.status && filters.status !== 'all') pieces.push(`Status: ${filters.status}`);
+  if (filters.includeUnscheduled) pieces.push('Including Unscheduled');
+
+  return pieces.length > 0 ? pieces.join(' | ') : 'All Catalog Events';
 }
 
-export async function generateSchedulePdf({
+/**
+ * Applies all schedule filters and sort sequence consistently for PDF and Excel exports.
+ */
+export function prepareScheduleRows({
   items,
   stages,
   schedules,
-  filters = {},
-  festTitle = "Wafy Wafiyya / State Arts Fest'2026"
-}: GenerateSchedulePdfOptions): Promise<jsPDF> {
-  const orientation = filters.orientation || 'landscape';
-  const isLandscape = orientation === 'landscape';
-
-  const doc = new jsPDF({
-    orientation,
-    unit: 'mm',
-    format: 'a4'
-  });
-
-  const pageWidth = isLandscape ? 297 : 210;
-  const pageHeight = isLandscape ? 210 : 297;
-  const marginX = 12;
-  const marginTop = 12;
-  const marginBottom = 12;
-  const contentW = pageWidth - marginX * 2; // Landscape: 273mm, Portrait: 186mm
-  const maxY = pageHeight - marginBottom;
-
-  // 1. Build fast lookup maps
-  const itemMap = new Map<number, Item>(items.map(i => [Number(i.item_id || i.id), i]));
+  filters = {}
+}: {
+  items: Item[];
+  stages: Stage[];
+  schedules: Schedule[];
+  filters?: SchedulePdfFilterOptions;
+}): PreparedScheduleRow[] {
   const stageMap = new Map<number, Stage>(stages.map(s => [Number(s.stage_number), s]));
 
-  // 2. Prepare and filter schedule rows
   const scheduleByItemId = new Map<number, Schedule>();
   for (const s of schedules) {
     if (s && s.item_id != null) {
@@ -255,6 +243,7 @@ export async function generateSchedulePdf({
       index: 0,
       itemCode: item.item_code || item.code || `ITM-${item.item_id}`,
       eventName: item.name_eng || item.name || `Event ${item.item_id}`,
+      phase: item.phase || item.category || 'General',
       category: item.category || item.phase || 'General',
       typeAndMode,
       stageName,
@@ -267,7 +256,7 @@ export async function generateSchedulePdf({
     });
   }
 
-  // 3. Sorting
+  // Sorting
   const sortBy = filters.sortBy || 'time';
   rawRows.sort((a, b) => {
     if (sortBy === 'time') {
@@ -306,6 +295,62 @@ export async function generateSchedulePdf({
   rawRows.forEach((r, idx) => {
     r.index = idx + 1;
   });
+
+  return rawRows;
+}
+
+let cachedEmblemDataUrl: string | null = null;
+
+async function getEmblemDataUrl(): Promise<string> {
+  if (cachedEmblemDataUrl) return cachedEmblemDataUrl;
+  if (typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/images/fest-emblem.png');
+      if (res.ok) {
+        const blob = await res.blob();
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            cachedEmblemDataUrl = reader.result as string;
+            resolve(cachedEmblemDataUrl);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return '';
+}
+
+export async function generateSchedulePdf({
+  items,
+  stages,
+  schedules,
+  filters = {},
+  festTitle = "Wafy Wafiyya / State Arts Fest'2026"
+}: GenerateSchedulePdfOptions): Promise<jsPDF> {
+  const orientation = filters.orientation || 'landscape';
+  const isLandscape = orientation === 'landscape';
+
+  const doc = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = isLandscape ? 297 : 210;
+  const pageHeight = isLandscape ? 210 : 297;
+  const marginX = 12;
+  const marginTop = 12;
+  const marginBottom = 12;
+  const contentW = pageWidth - marginX * 2; // Landscape: 273mm, Portrait: 186mm
+  const maxY = pageHeight - marginBottom;
+
+  // 1. Prepare and filter schedule rows using shared helper
+  const rawRows = prepareScheduleRows({ items, stages, schedules, filters });
 
   // 4. Column Widths Definition - Strictly: #(sl.no), CODE, COMPETITION EVENT, DATE, TIMING
   // Landscape (Total width = 273mm)
@@ -381,24 +426,7 @@ export async function generateSchedulePdf({
     const printedAt = formatIstDisplay(new Date());
     doc.text(`Printed: ${printedAt}`, metaX, curY + 10.5, { align: 'right' });
 
-    const filterSummaryPieces: string[] = [];
-    if (filters.phases && filters.phases.length > 0) {
-      filterSummaryPieces.push(`Phases: ${filters.phases.join(', ')}`);
-    } else if (filters.phase && filters.phase !== 'all') {
-      filterSummaryPieces.push(`Phase: ${filters.phase}`);
-    }
-    if (filters.submissionFilter && filters.submissionFilter !== 'all') {
-      filterSummaryPieces.push(filters.submissionFilter === 'submission_only' ? 'Submission Events Only' : 'Non-Submission Events Only');
-    }
-    if (filters.category && filters.category !== 'all') filterSummaryPieces.push(`Cat: ${filters.category}`);
-    if (filters.stageNumber && filters.stageNumber !== 'all') {
-      filterSummaryPieces.push(filters.stageNumber === 'offstage' ? 'Off-Stage' : `Stage ${filters.stageNumber}`);
-    }
-    if (filters.date && filters.date !== 'all') filterSummaryPieces.push(`Date: ${filters.date}`);
-    if (filters.mode && filters.mode !== 'all') filterSummaryPieces.push(`Mode: ${filters.mode}`);
-    if (filters.includeUnscheduled) filterSummaryPieces.push('Including Unscheduled');
-
-    const filterText = filterSummaryPieces.length > 0 ? filterSummaryPieces.join(' | ') : 'All Catalog Events';
+    const filterText = formatScheduleFilterSummary(filters);
     doc.text(filterText, metaX, curY + 14.5, { align: 'right' });
 
     curY += 18;
