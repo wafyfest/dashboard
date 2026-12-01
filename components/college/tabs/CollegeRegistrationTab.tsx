@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   Item,
   Registration,
+  Replacement,
   Student,
   SubmissionEntry,
   getEffectiveStageMode,
@@ -91,6 +92,23 @@ export function CollegeRegistrationTab({
   const collegePayments = React.useMemo(() => {
     if (!currentCollege) return [];
     return festService.getCollegePayments(currentCollege.affl_no);
+  }, [currentCollege, timeTick]);
+
+  const substituteMap = React.useMemo(() => {
+    const map = new Map<string, Replacement>();
+    if (!currentCollege) return map;
+    const reps = festService.getReplacements(currentCollege.affl_no);
+    reps.filter(r => r.status === 'Approved').forEach(rep => {
+      const itmId = Number(rep.registration?.item_id || (rep.registration?.item as any)?.item_id || (rep as any).item_id || 0);
+      const repStu = rep.replacement_student;
+      if (repStu && itmId) {
+        [repStu.id, repStu.cic_no, repStu.chest_no, repStu.admission_no, rep.replacement_student_id]
+          .filter(Boolean)
+          .map(v => String(v).trim().toUpperCase())
+          .forEach(k => map.set(`${itmId}:${k}`, rep));
+      }
+    });
+    return map;
   }, [currentCollege, timeTick]);
 
   React.useEffect(() => {
@@ -461,16 +479,39 @@ export function CollegeRegistrationTab({
                             const idLabel = cicVal ? `CIC: ${cicVal}` : getCanonicalChestNo(p);
                             const matchedStudent = findStudentByIdentifier(students, cicVal || p.chest_no || p.id, currentCollegeAfflNo);
                             const isBlocked = Boolean(matchedStudent?.is_blocked || p.is_blocked);
+                            const itmId = Number(item.item_id || item.id || 0);
+                            const stuKeys = [p.id, matchedStudent?.id, cicVal, p.chest_no, matchedStudent?.cic_no, matchedStudent?.chest_no]
+                              .filter(Boolean)
+                              .map(v => String(v).trim().toUpperCase());
+                            let matchedSubRep: Replacement | undefined;
+                            for (const k of stuKeys) {
+                              if (substituteMap.has(`${itmId}:${k}`)) {
+                                matchedSubRep = substituteMap.get(`${itmId}:${k}`);
+                                break;
+                              }
+                            }
                             return (
                               <span
                                 key={p.id || pIdx}
+                                title={
+                                  matchedSubRep
+                                    ? `Emergency Substitute (Replaced: ${matchedSubRep.original_student?.name || matchedSubRep.original_student?.full_name || 'Original Student'})`
+                                    : undefined
+                                }
                                 className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium font-sans ${
                                   isBlocked
                                     ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300'
+                                    : matchedSubRep
+                                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
                                     : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                                 }`}
                               >
                                 {p.full_name || p.name} <span className="ml-1 text-[var(--text-muted)] font-mono text-[9.5px]">({idLabel})</span>
+                                {matchedSubRep && (
+                                  <Badge className="ml-1.5 text-[8.5px] py-0 px-1 font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                    Replaced
+                                  </Badge>
+                                )}
                                 {isBlocked && (
                                   <Badge variant="destructive" size="sm" className="ml-1.5 text-[8.5px] py-0 px-1 font-bold">
                                     Blocked

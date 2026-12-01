@@ -760,7 +760,12 @@ export async function POST(req: NextRequest) {
         if (originalStudentId) repUpdates.original_student_id = originalStudentId;
         if (replacementStudentId) repUpdates.replacement_student_id = replacementStudentId;
 
-        if (status === 'Approved' && currentRep.status !== 'Approved') {
+        if (
+          status === 'Approved' &&
+          (currentRep.status !== 'Approved' ||
+            (replacementStudentId && replacementStudentId !== currentRep.replacement_student_id) ||
+            (targetRegId && targetRegId !== currentRep.registration_id))
+        ) {
           await auth.db.from('replacements').update(repUpdates).eq('id', replacementId);
 
           const { error: rpcErr } = await auth.db.rpc('review_replacement_tx', {
