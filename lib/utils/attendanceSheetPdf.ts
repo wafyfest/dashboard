@@ -237,9 +237,9 @@ export async function generateCollegeAttendanceSheetPdf({
   // Table columns (total = 186 mm)
   const cols = [
     { label: 'Sl No', width: 12, align: 'center' as const },
+    { label: 'Event Name', width: 48, align: 'left' as const },
     { label: 'Chest No', width: 22, align: 'center' as const },
     { label: 'Name', width: 44, align: 'left' as const },
-    { label: 'Event Name', width: 48, align: 'left' as const },
     { label: 'Sign', width: 36, align: 'center' as const },
     { label: 'Additional Sheet', width: 24, align: 'center' as const },
   ];
@@ -331,31 +331,33 @@ export async function generateCollegeAttendanceSheetPdf({
       doc.setFont('helvetica', 'bold');
       doc.text(String(idx + 1), marginX + cols[0].width / 2, textBaseline, { align: 'center' });
 
-      // Chest No
-      const chestX = marginX + cols[0].width;
-      doc.text(row.chestNo, chestX + cols[1].width / 2, textBaseline, { align: 'center' });
-
-      // Name
-      doc.setFont('helvetica', 'normal');
-      const nameX = chestX + cols[1].width;
-      const wrappedName = doc.splitTextToSize(row.studentName.toUpperCase(), cols[2].width - 4);
-      const nameY = wrappedName.length > 1 ? cursorY + 4.8 : textBaseline;
-      doc.text(wrappedName.slice(0, 2), nameX + 2, nameY);
-
       // Event Name
-      const evtX = nameX + cols[2].width;
+      doc.setFont('helvetica', 'normal');
+      const evtX = marginX + cols[0].width;
       if (hasNonLatinChars(row.eventName)) {
-        const imgData = renderUnicodeCellImage(row.eventName, cols[3].width - 4, rowH - 2);
+        const imgData = renderUnicodeCellImage(row.eventName, cols[1].width - 4, rowH - 2);
         if (imgData) {
-          doc.addImage(imgData, 'PNG', evtX + 2, cursorY + 1, cols[3].width - 4, rowH - 2);
+          doc.addImage(imgData, 'PNG', evtX + 2, cursorY + 1, cols[1].width - 4, rowH - 2);
         } else {
           doc.text('AN061 - Mock Interview (Aptitude Test)', evtX + 2, textBaseline);
         }
       } else {
-        const wrappedEvt = doc.splitTextToSize(row.eventName, cols[3].width - 4);
+        const wrappedEvt = doc.splitTextToSize(row.eventName, cols[1].width - 4);
         const evtY = wrappedEvt.length > 1 ? cursorY + 4.8 : textBaseline;
         doc.text(wrappedEvt.slice(0, 2), evtX + 2, evtY);
       }
+
+      // Chest No
+      doc.setFont('helvetica', 'bold');
+      const chestX = evtX + cols[1].width;
+      doc.text(row.chestNo, chestX + cols[2].width / 2, textBaseline, { align: 'center' });
+
+      // Name
+      doc.setFont('helvetica', 'normal');
+      const nameX = chestX + cols[2].width;
+      const wrappedName = doc.splitTextToSize(row.studentName.toUpperCase(), cols[3].width - 4);
+      const nameY = wrappedName.length > 1 ? cursorY + 4.8 : textBaseline;
+      doc.text(wrappedName.slice(0, 2), nameX + 2, nameY);
 
       // Sign & Additional Sheet columns left blank for physical signatures/entries
       cursorY += rowH;
