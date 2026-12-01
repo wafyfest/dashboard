@@ -161,6 +161,11 @@ export function ScheduleClashCheckTab({
   const [dateFilter, setDateFilter] = useState<string>('all');
   const [selectedStudentKey, setSelectedStudentKey] = useState<string | null>(null);
 
+  // Manual Side-by-Side Comparable Events Clash Checker States
+  const [compareLeftItemId, setCompareLeftItemId] = useState<number | null>(null);
+  const [compareRightItemId, setCompareRightItemId] = useState<number | null>(null);
+  const [isCompareSectionExpanded, setIsCompareSectionExpanded] = useState<boolean>(true);
+
   // Quick Reschedule Modal State
   const [rescheduleItem, setRescheduleItem] = useState<Item | null>(null);
   const [rescheduleForm, setRescheduleForm] = useState<{
@@ -518,6 +523,232 @@ export function ScheduleClashCheckTab({
     }
     return set.size;
   }, [allConflictPairs]);
+
+  // Map for fast item lookup by ID
+  const itemByIdMap = useMemo(() => {
+    return new Map<number, Item>(items.map(i => [Number(i.item_id || i.id), i]));
+  }, [items]);
+
+  // Map for fast schedule lookup by item_id
+  const scheduleByItemIdMap = useMemo(() => {
+    const map = new Map<number, Schedule>();
+    for (const s of rawSchedules) {
+      if (s && s.item_id != null) {
+        map.set(Number(s.item_id), s);
+      }
+    }
+    return map;
+  }, [rawSchedules]);
+
+  // Selected Left Item and Right Item for manual comparable comparison
+  const leftItem = useMemo(() => {
+    if (!compareLeftItemId) return null;
+    return itemByIdMap.get(compareLeftItemId) || null;
+  }, [compareLeftItemId, itemByIdMap]);
+
+  // Normalized phase key helper
+  const getPhaseKey = (item: Item | null): string => {
+    if (!item) return '';
+    const p = (item.phase || item.category || '').toLowerCase().trim();
+    if (!p) return 'general';
+    if (p.includes('found') || p === 'fd') return 'foundation';
+    if (p.includes('thamheed') || p === 'th') return 'thamheediyya';
+    if (p.includes('aliya') || p === 'al') return 'aliya';
+    if (p.includes('pg')) return 'pg';
+    return p;
+  };
+
+  // Eligible Right Items: MUST be in the SAME PHASE as the left selected event
+  const eligibleRightItems = useMemo(() => {
+    if (!leftItem) return [];
+    const leftPhaseKey = getPhaseKey(leftItem);
+    const leftId = Number(leftItem.item_id || leftItem.id);
+
+    return items.filter(item => {
+      const itmId = Number(item.item_id || item.id);
+      if (itmId === leftId) return false; // exclude self
+      const rightPhaseKey = getPhaseKey(item);
+      return leftPhaseKey === rightPhaseKey;
+    }).sort((a, b) => {
+      const codeA = (a.item_code || a.code || '').localeCompare(b.item_code || b.code || '', undefined, { numeric: true });
+      if (codeA !== 0) return codeA;
+      return (a.name_eng || a.name || '').localeCompare(b.name_eng || b.name || '');
+    });
+  }, [leftItem, items]);
+
+  // Automatically reset right item if not in eligible list
+  useEffect(() => {
+    if (compareRightItemId && !eligibleRightItems.some(i => Number(i.item_id || i.id) === compareRightItemId)) {
+      setCompareRightItemId(null);
+    }
+  }, [eligibleRightItems, compareRightItemId]);
+
+  const rightItem = useMemo(() => {
+    if (!compareRightItemId) return null;
+    return itemByIdMap.get(compareRightItemId) || null;
+  }, [compareRightItemId, itemByIdMap]);
+
+  // Calculated Comparison Result between Left and Right items
+  const manualComparisonResult = useMemo(() => {
+    if (!leftItem || !rightItem) return null;
+
+    const leftId = Number(leftItem.item_id || leftItem.id);
+    const rightId = Number(rightItem.item_id || rightItem.id);
+
+    const schA = scheduleByItemIdMap.get(leftId);
+    const schB = scheduleByItemIdMap.get(rightId);
+
+    const studentsA = enrolledStudentsByItem.get(leftId);
+    const studentsB = enrolledStudentsByItem.get(rightId);
+
+    // Timing evaluation for Item A
+    let startA: Date | null = null;
+    let endA: Date | null = null;
+    let isScheduledA = false;
+    let stageNameA = 'Unassigned Venue';
+    if (schA?.starting) {
+      const s = new Date(schA.starting);
+      if (!isNaN(s.getTime())) {
+        startA = s;
+        isScheduledA = true;
+        if (schA.ending) {
+          const e = new Date(schA.ending);
+          if (!isNaN(e.getTime()) && e.getTime() > s.getTime()) {
+            endA = e;
+          } else {
+            endA = new Date(s.getTime() + defaultDurationMinutes * 60000);
+          }
+        } else {
+          endA = new Date(s.getTime() + defaultDurationMinutes * 60000);
+        }
+      }
+    }
+    const stageNumA = schA?.stage_number != null ? Number(schA.stage_number) : null;
+    if (stageNumA != null && stageMap.has(stageNumA)) {
+      stageNameA = stageMap.get(stageNumA)!.name || `Stage ${stageNumA}`;
+    } else if (schA?.stage?.name) {
+      stageNameA = schA.stage.name;
+    } else if (stageNumA != null) {
+      stageNameA = `Stage ${stageNumA}`;
+    } else if (!isStageVenueApplicable(leftItem)) {
+      stageNameA = 'Digital / Off-Stage';
+    }
+
+    // Timing evaluation for Item B
+    let startB: Date | null = null;
+    let endB: Date | null = null;
+    let isScheduledB = false;
+    let stageNameB = 'Unassigned Venue';
+    if (schB?.starting) {
+      const s = new Date(schB.starting);
+      if (!isNaN(s.getTime())) {
+        startB = s;
+        isScheduledB = true;
+        if (schB.ending) {
+          const e = new Date(schB.ending);
+          if (!isNaN(e.getTime()) && e.getTime() > s.getTime()) {
+            endB = e;
+          } else {
+            endB = new Date(s.getTime() + defaultDurationMinutes * 60000);
+          }
+        } else {
+          endB = new Date(s.getTime() + defaultDurationMinutes * 60000);
+        }
+      }
+    }
+    const stageNumB = schB?.stage_number != null ? Number(schB.stage_number) : null;
+    if (stageNumB != null && stageMap.has(stageNumB)) {
+      stageNameB = stageMap.get(stageNumB)!.name || `Stage ${stageNumB}`;
+    } else if (schB?.stage?.name) {
+      stageNameB = schB.stage.name;
+    } else if (stageNumB != null) {
+      stageNameB = `Stage ${stageNumB}`;
+    } else if (!isStageVenueApplicable(rightItem)) {
+      stageNameB = 'Digital / Off-Stage';
+    }
+
+    // Find shared students enrolled in both events
+    const commonStudents: ConflictedStudentInfo[] = [];
+    if (studentsA && studentsB) {
+      for (const [key, studentA] of studentsA.entries()) {
+        if (studentsB.has(key)) {
+          const studentB = studentsB.get(key)!;
+          commonStudents.push({
+            studentId: studentA.studentId || studentB.studentId,
+            chestNo: studentA.chestNo !== '—' ? studentA.chestNo : studentB.chestNo,
+            cicNo: studentA.cicNo || studentB.cicNo,
+            name: studentA.name || studentB.name,
+            collegeAfflNo: studentA.collegeAfflNo || studentB.collegeAfflNo,
+            collegeName: studentA.collegeName || studentB.collegeName,
+            eventARole: studentA.isGroup ? 'Group' : 'Single',
+            eventBRole: studentB.isGroup ? 'Group' : 'Single'
+          });
+        }
+      }
+    }
+
+    // Calculate time status
+    let isOverlap = false;
+    let isAdjacent = false;
+    let overlapMins = 0;
+    let gapMins = 0;
+    let isSameDay = false;
+    let isSameStage = stageNumA != null && stageNumB != null && stageNumA === stageNumB;
+
+    if (startA && endA && startB && endB) {
+      const sA = startA.getTime();
+      const eA = endA.getTime();
+      const sB = startB.getTime();
+      const eB = endB.getTime();
+
+      const dateA = startA.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const dateB = startB.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      isSameDay = dateA === dateB;
+
+      if (sA < eB && sB < eA) {
+        isOverlap = true;
+        const oStart = Math.max(sA, sB);
+        const oEnd = Math.min(eA, eB);
+        overlapMins = Math.max(1, Math.round((oEnd - oStart) / 60000));
+      } else {
+        if (eA <= sB) {
+          gapMins = Math.round((sB - eA) / 60000);
+        } else if (eB <= sA) {
+          gapMins = Math.round((sA - eB) / 60000);
+        } else {
+          gapMins = 0;
+        }
+
+        if (isSameDay && gapMins >= 0 && gapMins <= adjacencyBufferMinutes) {
+          isAdjacent = true;
+        }
+      }
+    }
+
+    return {
+      leftItem,
+      rightItem,
+      schA,
+      schB,
+      startA,
+      endA,
+      startB,
+      endB,
+      isScheduledA,
+      isScheduledB,
+      stageNameA,
+      stageNameB,
+      isSameStage,
+      isSameDay,
+      isOverlap,
+      isAdjacent,
+      overlapMins,
+      gapMins,
+      totalStudentsA: studentsA ? studentsA.size : 0,
+      totalStudentsB: studentsB ? studentsB.size : 0,
+      commonStudents
+    };
+  }, [leftItem, rightItem, scheduleByItemIdMap, enrolledStudentsByItem, defaultDurationMinutes, stageMap, adjacencyBufferMinutes]);
 
   // Filtered conflicts
   const filteredConflicts = useMemo(() => {
@@ -1024,6 +1255,429 @@ export function ScheduleClashCheckTab({
             )}
           </div>
         </div>
+      </Card>
+
+      {/* Interactive Side-by-Side Comparable Events Clash Checker */}
+      <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)] border border-indigo-500/40 bg-gradient-to-b from-indigo-500/[0.03] to-[var(--bg-surface)] rounded-2xl overflow-hidden">
+        <CardHeader className="pb-3 border-b border-[var(--border-subtle)]/60">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+                <ArrowRightLeft className="w-4 h-4" />
+              </div>
+              <div>
+                <CardTitle className="font-heading font-extrabold text-base text-[var(--text-primary)] flex items-center gap-2">
+                  <span>Interactive Event-to-Event Clash Checker</span>
+                  <Badge variant="outline" className="text-[10px] font-mono border-indigo-500/30 text-indigo-400 bg-indigo-500/10">
+                    Side-by-Side Comparison
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs text-[var(--text-muted)] font-sans mt-0.5">
+                  Select an event on the left, and choose from events in the exact same phase on the right to instantly check student clashes and timing overlap.
+                </CardDescription>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCompareSectionExpanded(prev => !prev)}
+              className="text-xs font-heading font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1 px-2.5 py-1 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer transition-colors"
+            >
+              <span>{isCompareSectionExpanded ? 'Collapse' : 'Expand'}</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isCompareSectionExpanded ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+        </CardHeader>
+
+        {isCompareSectionExpanded && (
+          <CardContent className="p-4 space-y-4">
+            {/* Event Selectors Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Left Event Selector */}
+              <div className="space-y-2 p-3.5 rounded-xl bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <span>Select Left Event (Base)</span>
+                  </label>
+                  {leftItem && (
+                    <CategoryBadge category={leftItem.phase || leftItem.category} />
+                  )}
+                </div>
+
+                <select
+                  value={compareLeftItemId || ''}
+                  onChange={e => {
+                    const val = e.target.value ? parseInt(e.target.value, 10) : null;
+                    setCompareLeftItemId(val);
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-rose-500/60 font-sans cursor-pointer"
+                >
+                  <option value="">-- Choose an Event to Inspect ({items.length} total) --</option>
+                  {items.map(item => {
+                    const itmId = Number(item.item_id || item.id);
+                    const code = item.item_code || item.code || `ITM-${itmId}`;
+                    const name = item.name_eng || item.name || '';
+                    const phase = item.phase || item.category || 'General';
+                    return (
+                      <option key={itmId} value={itmId}>
+                        [{phase}] {code} - {name}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {leftItem && (
+                  <div className="pt-2 text-xs text-[var(--text-secondary)] space-y-1">
+                    <div className="flex items-center justify-between font-mono">
+                      <span>Event Phase:</span>
+                      <strong className="text-[var(--text-primary)]">{leftItem.phase || leftItem.category || 'General'}</strong>
+                    </div>
+                    <div className="flex items-center justify-between font-mono">
+                      <span>Participation:</span>
+                      <span>{leftItem.point_type === 'group' || leftItem.item_type === 'Group' ? 'Group Team Event' : 'Single / Individual'}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Right Event Selector (Phase-Restricted) */}
+              <div className="space-y-2 p-3.5 rounded-xl bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)]">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
+                    <span>Select Right Event (Same Phase)</span>
+                  </label>
+                  {leftItem ? (
+                    <span className="text-[11px] font-mono text-indigo-400 font-semibold px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/20">
+                      Phase: {leftItem.phase || leftItem.category || 'General'} ({eligibleRightItems.length} available)
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                      Select Left Event First
+                    </span>
+                  )}
+                </div>
+
+                <select
+                  value={compareRightItemId || ''}
+                  onChange={e => {
+                    const val = e.target.value ? parseInt(e.target.value, 10) : null;
+                    setCompareRightItemId(val);
+                  }}
+                  disabled={!leftItem || eligibleRightItems.length === 0}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-indigo-500/60 font-sans cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {!leftItem
+                      ? '-- Select Left Event to Unlock Phase Options --'
+                      : eligibleRightItems.length === 0
+                      ? '-- No other events in this phase --'
+                      : `-- Choose Comparable Event (${eligibleRightItems.length} in this phase) --`}
+                  </option>
+                  {eligibleRightItems.map(item => {
+                    const itmId = Number(item.item_id || item.id);
+                    const code = item.item_code || item.code || `ITM-${itmId}`;
+                    const name = item.name_eng || item.name || '';
+                    return (
+                      <option key={itmId} value={itmId}>
+                        {code} - {name}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {rightItem && (
+                  <div className="pt-2 text-xs text-[var(--text-secondary)] space-y-1">
+                    <div className="flex items-center justify-between font-mono">
+                      <span>Event Phase:</span>
+                      <strong className="text-[var(--text-primary)]">{rightItem.phase || rightItem.category || 'General'}</strong>
+                    </div>
+                    <div className="flex items-center justify-between font-mono">
+                      <span>Participation:</span>
+                      <span>{rightItem.point_type === 'group' || rightItem.item_type === 'Group' ? 'Group Team Event' : 'Single / Individual'}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Comparison Verdict & Details */}
+            {manualComparisonResult ? (
+              <div className="space-y-4">
+                {/* Result Verdict Banner */}
+                {(() => {
+                  const res = manualComparisonResult;
+                  const hasCommonStudents = res.commonStudents.length > 0;
+                  const bothScheduled = res.isScheduledA && res.isScheduledB;
+
+                  if (hasCommonStudents && bothScheduled && res.isOverlap) {
+                    return (
+                      <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-rose-300">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-rose-500 text-white flex items-center justify-center font-bold shrink-0">
+                            <Flame className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-heading font-extrabold text-sm text-rose-400 uppercase tracking-wide flex items-center gap-2">
+                              <span>Direct Clash Detected!</span>
+                              <Badge className="bg-rose-500 text-white text-[10px] font-mono font-bold">Same Time Overlap</Badge>
+                            </div>
+                            <p className="text-xs font-sans mt-0.5">
+                              These events run simultaneously (overlap of ~{res.overlapMins} mins), and <strong>{res.commonStudents.length} student{res.commonStudents.length === 1 ? '' : 's'}</strong> are registered in both!
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs font-mono shrink-0">
+                          <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[var(--text-primary)] border border-rose-500/30">
+                            {res.isSameStage ? `Same Stage (${res.stageNameA})` : `Cross-Stage: ${res.stageNameA} vs ${res.stageNameB}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (hasCommonStudents && bothScheduled && res.isAdjacent) {
+                    return (
+                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-300">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-amber-500 text-black flex items-center justify-center font-bold shrink-0">
+                            <AlertTriangle className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-heading font-extrabold text-sm text-amber-400 uppercase tracking-wide flex items-center gap-2">
+                              <span>Tight Adjacency Warning</span>
+                              <Badge className="bg-amber-500 text-black text-[10px] font-mono font-bold">{res.gapMins}m Gap</Badge>
+                            </div>
+                            <p className="text-xs font-sans mt-0.5">
+                              Events have a tight transition ({res.gapMins} mins gap), and <strong>{res.commonStudents.length} student{res.commonStudents.length === 1 ? '' : 's'}</strong> are enrolled in both back-to-back.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 text-xs font-mono shrink-0">
+                          <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[var(--text-primary)] border border-amber-500/30">
+                            {res.isSameStage ? `Same Stage (${res.stageNameA})` : `Cross-Stage: ${res.stageNameA} ➔ ${res.stageNameB}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (hasCommonStudents && (!bothScheduled || (!res.isOverlap && !res.isAdjacent))) {
+                    return (
+                      <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-indigo-300">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold shrink-0">
+                            <Users className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="font-heading font-extrabold text-sm text-indigo-300 uppercase tracking-wide flex items-center gap-2">
+                              <span>Roster Overlap: {res.commonStudents.length} Shared Student{res.commonStudents.length === 1 ? '' : 's'}</span>
+                              <Badge variant="outline" className="border-indigo-500/30 text-indigo-300 text-[10px] font-mono">
+                                {!bothScheduled ? 'Timing Pending' : 'Non-Conflicting Timing'}
+                              </Badge>
+                            </div>
+                            <p className="text-xs font-sans mt-0.5 text-indigo-200/90">
+                              {!bothScheduled
+                                ? 'One or both events have not been scheduled with dates/times yet. Once scheduled, check if timings clash.'
+                                : 'These events run at different times with sufficient buffer, so no scheduling clash is currently present.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3 text-emerald-300">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold shrink-0">
+                          <ShieldCheck className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-heading font-extrabold text-sm text-emerald-400 uppercase tracking-wide flex items-center gap-2">
+                            <span>Completely Conflict-Free</span>
+                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono">
+                              0 Shared Students
+                            </Badge>
+                          </div>
+                          <p className="text-xs font-sans mt-0.5 text-emerald-200/80">
+                            No registered students share enrollment between {res.leftItem.item_code || res.leftItem.code} and {res.rightItem.item_code || res.rightItem.code}. They can be scheduled at any time without conflict.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Side-by-Side Timing Comparison Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Left Event Card */}
+                  <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-xs text-rose-400 block">
+                          {manualComparisonResult.leftItem.item_code || manualComparisonResult.leftItem.code}
+                        </span>
+                        <h5 className="font-heading font-bold text-sm text-[var(--text-primary)]">
+                          {manualComparisonResult.leftItem.name_eng || manualComparisonResult.leftItem.name}
+                        </h5>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenReschedule(manualComparisonResult.leftItem, manualComparisonResult.schA!)}
+                        className="h-7 text-[11px] font-semibold gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Edit className="w-3 h-3 text-rose-400" />
+                        <span>Reschedule</span>
+                      </Button>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-[var(--bg-subtle)] text-xs font-mono space-y-1">
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Date &amp; Time:</span>
+                        <strong className="text-[var(--text-primary)]">
+                          {manualComparisonResult.isScheduledA && manualComparisonResult.startA
+                            ? `${formatIstDisplay(manualComparisonResult.startA, { showDateOnly: true })}, ${formatIstDisplay(manualComparisonResult.startA, { showTimeOnly: true })} - ${manualComparisonResult.endA ? formatIstDisplay(manualComparisonResult.endA, { showTimeOnly: true }) : ''}`
+                            : 'Not Scheduled (TBD)'}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Auditorium:</span>
+                        <span className="text-[var(--text-primary)] font-semibold">{manualComparisonResult.stageNameA}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Registered Students:</span>
+                        <span className="text-[var(--text-primary)] font-bold">{manualComparisonResult.totalStudentsA}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Event Card */}
+                  <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-xs text-indigo-400 block">
+                          {manualComparisonResult.rightItem.item_code || manualComparisonResult.rightItem.code}
+                        </span>
+                        <h5 className="font-heading font-bold text-sm text-[var(--text-primary)]">
+                          {manualComparisonResult.rightItem.name_eng || manualComparisonResult.rightItem.name}
+                        </h5>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenReschedule(manualComparisonResult.rightItem, manualComparisonResult.schB!)}
+                        className="h-7 text-[11px] font-semibold gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Edit className="w-3 h-3 text-indigo-400" />
+                        <span>Reschedule</span>
+                      </Button>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-[var(--bg-subtle)] text-xs font-mono space-y-1">
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Date &amp; Time:</span>
+                        <strong className="text-[var(--text-primary)]">
+                          {manualComparisonResult.isScheduledB && manualComparisonResult.startB
+                            ? `${formatIstDisplay(manualComparisonResult.startB, { showDateOnly: true })}, ${formatIstDisplay(manualComparisonResult.startB, { showTimeOnly: true })} - ${manualComparisonResult.endB ? formatIstDisplay(manualComparisonResult.endB, { showTimeOnly: true }) : ''}`
+                            : 'Not Scheduled (TBD)'}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Auditorium:</span>
+                        <span className="text-[var(--text-primary)] font-semibold">{manualComparisonResult.stageNameB}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span>Registered Students:</span>
+                        <span className="text-[var(--text-primary)] font-bold">{manualComparisonResult.totalStudentsB}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Conflicted Shared Students Table */}
+                {manualComparisonResult.commonStudents.length > 0 && (
+                  <div className="border border-[var(--border-subtle)] rounded-xl overflow-hidden bg-[var(--bg-surface)]">
+                    <div className="px-3.5 py-2.5 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] flex items-center justify-between">
+                      <span className="font-heading font-bold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-rose-400" />
+                        Enrolled in Both Events ({manualComparisonResult.commonStudents.length} Students)
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                        Common Roster Breakdown
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <Table className="min-w-[600px] text-xs">
+                        <TableHeader className="bg-[var(--bg-subtle)]/50">
+                          <TableRow>
+                            <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Chest / CIC</TableHead>
+                            <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Student Name</TableHead>
+                            <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)]">Institution</TableHead>
+                            <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)] text-center">
+                              In {manualComparisonResult.leftItem.item_code || manualComparisonResult.leftItem.code}
+                            </TableHead>
+                            <TableHead className="font-heading font-bold text-[11px] text-[var(--text-secondary)] text-center">
+                              In {manualComparisonResult.rightItem.item_code || manualComparisonResult.rightItem.code}
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {manualComparisonResult.commonStudents.map((stu, sIdx) => (
+                            <TableRow key={sIdx} className="hover:bg-[var(--bg-hover)] transition-colors">
+                              <TableCell className="font-mono">
+                                <span className="font-bold text-[var(--text-primary)]">
+                                  {stu.chestNo !== '—' ? stu.chestNo : (stu.cicNo ? `Adm: ${stu.cicNo}` : '—')}
+                                </span>
+                                {stu.cicNo && stu.chestNo !== '—' && (
+                                  <span className="text-[10px] text-[var(--text-muted)] block">
+                                    Adm: {stu.cicNo}
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="font-heading font-semibold text-[var(--text-primary)]">
+                                {stu.name}
+                              </TableCell>
+                              <TableCell className="text-[var(--text-secondary)] font-sans">
+                                <div>{stu.collegeName || `College #${stu.collegeAfflNo}`}</div>
+                                <span className="text-[10px] font-mono text-[var(--text-muted)]">Affl #{stu.collegeAfflNo}</span>
+                              </TableCell>
+                              <TableCell className="text-center font-mono text-[11px]">
+                                <Badge variant="outline" className={stu.eventARole === 'Group' ? 'border-indigo-500/30 text-indigo-300' : 'border-slate-500/30'}>
+                                  {stu.eventARole}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-center font-mono text-[11px]">
+                                <Badge variant="outline" className={stu.eventBRole === 'Group' ? 'border-indigo-500/30 text-indigo-300' : 'border-slate-500/30'}>
+                                  {stu.eventBRole}
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="p-6 rounded-xl border border-dashed border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)] space-y-1">
+                <ArrowRightLeft className="w-5 h-5 mx-auto text-[var(--text-muted)] opacity-60" />
+                <p className="font-heading font-semibold text-[var(--text-secondary)]">
+                  Select both a Left Event and a Right Event above to run an instant comparison.
+                </p>
+                <p>
+                  The system will inspect timing overlaps and common participant registrations between them in real-time.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        )}
       </Card>
 
       {/* Main Content Area */}
