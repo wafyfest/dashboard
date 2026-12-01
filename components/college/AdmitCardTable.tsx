@@ -153,8 +153,13 @@ export function AdmitCardTable({
     });
   }, [registeredStudents, searchQuery]);
 
-  // Dynamic flag from FestSettings controlling Hall Ticket downloads
-  const isAdmitCardDownloadEnabled = Boolean(festSettings?.hall_ticket_download_enabled);
+  // Dynamic flags controlling Hall Ticket downloads (global FestSettings + per-college lock)
+  const isGlobalHallTicketEnabled = Boolean(festSettings?.hall_ticket_download_enabled);
+  const isCollegeHallTicketLocked = Boolean(college?.hall_ticket_locked);
+  const isAdmitCardDownloadEnabled = isGlobalHallTicketEnabled && !isCollegeHallTicketLocked;
+  const disabledReason = !isGlobalHallTicketEnabled
+    ? 'Official hall ticket PDF generation is temporarily disabled by fest administration.'
+    : 'Hall ticket downloads have been locked for your college by fest administration. Please contact the fest committee.';
 
   // Handle single student PDF download
   const handleDownload = async (student: Student, idx: number) => {
@@ -259,7 +264,7 @@ export function AdmitCardTable({
           <div className="flex items-center gap-2.5 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200">
             <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="font-sans">
-              <strong className="font-heading font-bold">Hall Ticket Downloads Disabled:</strong> Official hall ticket PDF generation is temporarily disabled by fest administration.
+              <strong className="font-heading font-bold">Hall Ticket Downloads Disabled:</strong> {disabledReason}
             </span>
           </div>
         )}

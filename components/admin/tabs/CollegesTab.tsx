@@ -413,7 +413,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }
         rawEntry.id || '',
         isWaived,
         afflNo,
-        rawEntry.item_id,
+        rawEntry.item_id ?? undefined,
         rawEntry.chest_no
       );
       await festService.fetchLateRegistrationsForCollege(afflNo);

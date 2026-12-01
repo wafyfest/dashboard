@@ -619,7 +619,7 @@ class FestService {
             const normalizedData = regData.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             if (collegeAfflNo) {
@@ -652,7 +652,7 @@ class FestService {
             const normalizedLate = lateData.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             if (collegeAfflNo) {
@@ -1661,6 +1661,41 @@ class FestService {
     return this.toggleCollegeLockOverride(afflNoOrId);
   }
 
+  public async setCollegeHallTicketLock(afflNoOrId: number | string, locked: boolean): Promise<boolean> {
+    const colleges = this.getColleges();
+    const college = this.getCollege(afflNoOrId);
+    if (!college) return false;
+
+    const idx = colleges.findIndex(c => c.affl_no === college.affl_no);
+    if (idx >= 0) {
+      colleges[idx] = { ...colleges[idx], hall_ticket_locked: locked };
+      this.setStorage('colleges', colleges);
+      this.broadcastGlobalSync('colleges', { afflNo: college.affl_no, hall_ticket_locked: locked });
+    }
+
+    if (supabase) {
+      await this.postServerApi('/api/admin/locks', {
+        action: 'set_college_hall_ticket_lock',
+        collegeAfflNo: college.affl_no,
+        locked,
+      });
+    }
+    return locked;
+  }
+
+  public async setAllCollegeHallTicketLocks(locked: boolean): Promise<void> {
+    const colleges = this.getColleges().map(c => ({ ...c, hall_ticket_locked: locked }));
+    this.setStorage('colleges', colleges);
+    this.broadcastGlobalSync('colleges', { all: true, hall_ticket_locked: locked });
+
+    if (supabase) {
+      await this.postServerApi('/api/admin/locks', {
+        action: 'set_all_college_hall_ticket_locks',
+        locked,
+      });
+    }
+  }
+
   public async toggleCollegeFine(afflNoOrId: number | string): Promise<boolean> {
     const college = this.getCollege(afflNoOrId);
     if (!college) return false;
@@ -2613,7 +2648,7 @@ class FestService {
             const normalizedData = json.registrations.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id),
+              item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
             this.setStorage('registrations', numAffl ? [...otherRegs, ...normalizedData] : normalizedData);
@@ -2704,7 +2739,7 @@ class FestService {
             const normalizedData = data.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: Number(r.item_id)
+              item_id: r.item_id != null ? Number(r.item_id) : null
             }));
             this.setStorage('late_registrations', afflNo ? [...otherLate, ...normalizedData] : normalizedData);
             return this.getLateRegistrations(afflNo);
@@ -2794,7 +2829,7 @@ class FestService {
         try {
           let url = '/api/payments';
           if (afflNo) url += `?afflNo=${afflNo}`;
-          const res = await fetch(url);
+          const res = await fetch(url, { cache: 'no-store' });
           if (res.ok) {
             const json = await res.json();
             const payments: CollegePayment[] = json.payments || [];
@@ -2803,6 +2838,8 @@ class FestService {
             const others = afflNo ? allStored.filter(p => Number(p.college_affl_no) !== numAffl) : [];
             this.setStorage('college_payments', afflNo ? [...others, ...payments] : payments);
             return this.getCollegePayments(afflNo);
+          } else {
+            console.warn('Notice: fetchCollegePayments non-ok:', res.status);
           }
         } catch (err) {
           console.warn('Notice: fetchCollegePayments error:', err);
@@ -2833,7 +2870,7 @@ class FestService {
       if (!res.ok) {
         return { success: false, error: data.error || 'Failed to submit payment.' };
       }
-      await this.fetchCollegePayments(payload.collegeAfflNo);
+      await this.fetchCollegePayments(payload.collegeAfflNo, true);
       return { success: true, payment: data.payment };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };

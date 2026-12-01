@@ -82,6 +82,7 @@ export interface College {
   manual_fine_amount?: number;
   fine_reason?: string | null;
   manual_lock_override: boolean;
+  hall_ticket_locked?: boolean;
   created_at?: string;
 }
 
@@ -636,7 +637,7 @@ export type FineTier = 'fine' | 'super_fine' | 'override';
 
 export interface LateRegistration {
   id: string;
-  item_id: number;
+  item_id: number | null;
   college_affl_no: number;
   cic_no?: number | string;
   chest_no: string;

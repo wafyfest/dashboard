@@ -586,30 +586,40 @@ export async function POST(req: NextRequest) {
               },
               { onConflict: 'item_id,chest_no' }
             );
+          }
+        }
 
-            // If link submission was submitted in late window, stamp into late_registrations
-            if (currentLinkEval && (currentLinkEval.tier === 'fine' || currentLinkEval.tier === 'super_fine')) {
-              const fineTier = currentLinkEval.tier;
-              const fineAmount = Number(currentLinkEval.fineAmount) || (fineTier === 'super_fine' ? 1000 : 500);
-              const lateReason = `Late Link Submission (₹${fineAmount}) — within link fine window`;
+        // If link submission was submitted in late window, stamp a single college-level fine per window tier
+        if (currentLinkEval && (currentLinkEval.tier === 'fine' || currentLinkEval.tier === 'super_fine')) {
+          const fineTier = currentLinkEval.tier;
+          const fineAmount = Number(currentLinkEval.fineAmount) || (fineTier === 'super_fine' ? 1000 : 500);
+          const chestKey = fineTier === 'super_fine' ? 'COLLEGE-LINK-SUPER' : 'COLLEGE-LINK-FINE';
+          const lateReason = fineTier === 'super_fine'
+            ? `College Link Submission Super Fine (₹${fineAmount}) — 1hr super fine window`
+            : `College Link Submission Fine (₹${fineAmount}) — 1hr fine window`;
 
-              await auth.db.from('late_registrations').upsert(
-                {
-                  item_id: eventItem.item_id,
-                  college_affl_no: reg.college_affl_no,
-                  chest_no: mainReg.chest_no,
-                  cic_no: mainReg.cic_no || null,
-                  late_reason: lateReason,
-                  fine_tier: fineTier,
-                  fine_amount: fineAmount,
-                  effective_deadline: activeDlSetting?.link_no_fine_deadline || null,
-                  registered_at: new Date().toISOString()
-                },
-                { onConflict: 'item_id,chest_no' }
-              );
+          const { data: existingCollegeFine } = await auth.db
+            .from('late_registrations')
+            .select('id, is_paid, is_waived')
+            .eq('college_affl_no', reg.college_affl_no)
+            .eq('fine_tier', fineTier)
+            .is('item_id', null)
+            .maybeSingle();
 
-              await auth.db.from('colleges').update({ fine_status: true }).eq('affl_no', reg.college_affl_no);
-            }
+          if (!existingCollegeFine) {
+            await auth.db.from('late_registrations').insert({
+              item_id: null,
+              college_affl_no: reg.college_affl_no,
+              chest_no: chestKey,
+              cic_no: null,
+              late_reason: lateReason,
+              fine_tier: fineTier,
+              fine_amount: fineAmount,
+              effective_deadline: activeDlSetting?.link_no_fine_deadline || null,
+              registered_at: new Date().toISOString()
+            });
+
+            await auth.db.from('colleges').update({ fine_status: true }).eq('affl_no', reg.college_affl_no);
           }
         }
       } catch (mirrorErr) {

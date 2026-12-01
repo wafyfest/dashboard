@@ -300,7 +300,7 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
               title="Print & export schedule timetable with custom filters"
             >
               <Printer className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-              <span>Print Schedule</span>
+              <span>Print / Export Schedule</span>
             </Button>
             {onNavigateTab && (
               <Button

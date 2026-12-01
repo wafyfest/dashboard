@@ -7,14 +7,10 @@ import { Badge } from '@/components/ui/badge';
 import {
   Item,
   Stage,
-  Schedule,
-  StageStatus,
-  getEffectiveStageMode,
-  isSubmissionEvent,
-  isScreeningEvent,
-  isStageVenueApplicable
+  Schedule
 } from '@/lib/types/fest';
-import { generateSchedulePdf, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
+import { generateSchedulePdf, prepareScheduleRows, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
+import { downloadScheduleExcel } from '@/lib/utils/scheduleExcel';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 import { getFilenameTimestamp } from '@/lib/utils/csvExport';
 import {
@@ -28,10 +24,13 @@ import {
   RotateCcw,
   Sparkles,
   FileText,
+  FileSpreadsheet,
   SlidersHorizontal,
   ChevronDown,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 
 interface PrintScheduleModalProps {
@@ -49,9 +48,56 @@ export function PrintScheduleModal({
   stages,
   schedules
 }: PrintScheduleModalProps) {
+  // Unique available phases across items
+  const availablePhases = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach(i => {
+      const p = (i.phase || i.category || '').trim();
+      if (p) set.add(p);
+    });
+    return Array.from(set).sort();
+  }, [items]);
+
+  // Selected phases checkboxes state (all selected by default)
+  const [selectedPhases, setSelectedPhases] = useState<string[]>(() => {
+    const set = new Set<string>();
+    items.forEach(i => {
+      const p = (i.phase || i.category || '').trim();
+      if (p) set.add(p);
+    });
+    return Array.from(set).sort();
+  });
+
+  const hasInitializedPhasesRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!hasInitializedPhasesRef.current && availablePhases.length > 0) {
+      hasInitializedPhasesRef.current = true;
+      setSelectedPhases([...availablePhases]);
+    }
+  }, [availablePhases]);
+
+  const handleTogglePhase = (phase: string) => {
+    setSelectedPhases(prev => {
+      if (prev.includes(phase)) {
+        return prev.filter(p => p !== phase);
+      } else {
+        return [...prev, phase];
+      }
+    });
+  };
+
+  const handleSelectAllPhases = () => {
+    setSelectedPhases([...availablePhases]);
+  };
+
+  const handleDeselectAllPhases = () => {
+    setSelectedPhases([]);
+  };
+
   // Filter States
-  const [selectedPhase, setSelectedPhase] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedSubmission, setSelectedSubmission] = useState<'all' | 'submission_only' | 'non_submission_only'>('all');
+  const [includeUnscheduled, setIncludeUnscheduled] = useState<boolean>(false);
   const [selectedStage, setSelectedStage] = useState<string>('all');
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [selectedItemType, setSelectedItemType] = useState<string>('all');
@@ -59,30 +105,11 @@ export function PrintScheduleModal({
   const [selectedDate, setSelectedDate] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'time' | 'stage' | 'code' | 'category'>('time');
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [includeDraftWatermark, setIncludeDraftWatermark] = useState<boolean>(true);
 
   // Generation loading state
   const [isGenerating, setIsGenerating] = useState(false);
-  const [actionType, setActionType] = useState<'download' | 'print' | null>(null);
-
-  // Fast maps
-  const scheduleByItemId = useMemo(() => {
-    const map = new Map<number, Schedule>();
-    for (const sch of schedules) {
-      if (sch && sch.item_id != null) {
-        map.set(Number(sch.item_id), sch);
-      }
-    }
-    return map;
-  }, [schedules]);
-
-  // Unique phase options
-  const phaseOptions = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach(i => {
-      if (i.phase) set.add(i.phase);
-    });
-    return Array.from(set).sort();
-  }, [items]);
+  const [actionType, setActionType] = useState<'download' | 'print' | 'excel' | null>(null);
 
   // Unique category options
   const categoryOptions = useMemo(() => {
@@ -111,85 +138,40 @@ export function PrintScheduleModal({
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [schedules]);
 
-  // Live matching preview count
+  // Live matching preview count (shares exact filter logic with PDF & Excel exporters)
   const matchingStats = useMemo(() => {
-    let matchTotal = 0;
-    let matchScheduled = 0;
-
-    for (const item of items) {
-      const itmId = Number(item.item_id || item.id);
-      const sch = scheduleByItemId.get(itmId);
-
-      // Phase
-      if (selectedPhase !== 'all') {
-        const p = (item.phase || '').toLowerCase().trim();
-        if (p !== selectedPhase.toLowerCase().trim()) continue;
-      }
-
-      // Category
-      if (selectedCategory !== 'all') {
-        const c = (item.category || item.phase || '').toLowerCase().trim();
-        if (c !== selectedCategory.toLowerCase().trim()) continue;
-      }
-
-      // Mode
-      if (selectedMode !== 'all') {
-        const effMode = getEffectiveStageMode(item);
-        const isSub = isSubmissionEvent(item);
-        const isScr = isScreeningEvent(item);
-
-        if (selectedMode === 'onstage' && effMode !== 'onstage') continue;
-        if (selectedMode === 'offstage' && effMode !== 'offstage') continue;
-        if (selectedMode === 'submission' && !isSub) continue;
-        if (selectedMode === 'screening' && !isScr) continue;
-      }
-
-      // Type
-      if (selectedItemType !== 'all') {
-        const isGroup = item.point_type === 'group' || item.item_type === 'Group';
-        if (selectedItemType === 'Group' && !isGroup) continue;
-        if (selectedItemType === 'Single' && isGroup) continue;
-      }
-
-      // Stage
-      if (selectedStage !== 'all') {
-        const isStageApp = isStageVenueApplicable(item);
-        if (selectedStage === 'offstage') {
-          if (isStageApp) continue;
-        } else if (selectedStage === 'unassigned') {
-          if (!isStageApp || (sch && sch.stage_number != null)) continue;
-        } else {
-          const targetNum = parseInt(selectedStage, 10);
-          if (!sch || sch.stage_number !== targetNum) continue;
-        }
-      }
-
-      // Status
-      if (selectedStatus !== 'all') {
-        const currentStatus = sch?.status || 'Upcoming';
-        if (currentStatus !== selectedStatus) continue;
-      }
-
-      // Date
-      if (selectedDate !== 'all') {
-        if (!sch?.starting) continue;
-        const s = new Date(sch.starting);
-        if (isNaN(s.getTime())) continue;
-        const key = s.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        if (key !== selectedDate) continue;
-      }
-
-      matchTotal++;
-      if (sch?.starting) matchScheduled++;
+    if (selectedPhases.length === 0) {
+      return { matchTotal: 0, matchScheduled: 0 };
     }
+    const matchedRows = prepareScheduleRows({
+      items,
+      stages,
+      schedules,
+      filters: {
+        phases: selectedPhases,
+        category: selectedCategory,
+        submissionFilter: selectedSubmission,
+        includeUnscheduled,
+        stageNumber: selectedStage,
+        mode: selectedMode,
+        itemType: selectedItemType,
+        status: selectedStatus,
+        date: selectedDate
+      }
+    });
 
-    return { matchTotal, matchScheduled };
-  }, [items, scheduleByItemId, selectedPhase, selectedCategory, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
+    return {
+      matchTotal: matchedRows.length,
+      matchScheduled: matchedRows.filter(r => r.rawStart !== null).length
+    };
+  }, [items, stages, schedules, selectedPhases, selectedCategory, selectedSubmission, includeUnscheduled, selectedStage, selectedMode, selectedItemType, selectedStatus, selectedDate]);
 
   // Reset filters
   const handleResetFilters = () => {
-    setSelectedPhase('all');
+    setSelectedPhases([...availablePhases]);
     setSelectedCategory('all');
+    setSelectedSubmission('all');
+    setIncludeUnscheduled(false);
     setSelectedStage('all');
     setSelectedMode('all');
     setSelectedItemType('all');
@@ -197,28 +179,64 @@ export function PrintScheduleModal({
     setSelectedDate('all');
     setSortBy('time');
     setOrientation('landscape');
+    setIncludeDraftWatermark(true);
   };
 
   // Build filter options object
   const buildFilterOptions = (): SchedulePdfFilterOptions => ({
-    phase: selectedPhase,
+    phases: selectedPhases,
     category: selectedCategory,
+    submissionFilter: selectedSubmission,
+    includeUnscheduled,
     stageNumber: selectedStage,
     mode: selectedMode,
     itemType: selectedItemType,
     status: selectedStatus,
     date: selectedDate,
     sortBy,
-    orientation
+    orientation,
+    includeDraftWatermark
   });
 
-  // Handle PDF Generation (Download or Direct Print)
-  const handleProceed = async (type: 'download' | 'print') => {
+  // Build shared export filename
+  const buildExportFilename = (ext: 'pdf' | 'xlsx'): string => {
+    const timestamp = getFilenameTimestamp();
+    let filterTag = 'All';
+    if (selectedPhases.length > 0 && selectedPhases.length < availablePhases.length) {
+      filterTag = selectedPhases.map(p => p.replace(/[^a-zA-Z0-9_-]/g, '')).join('_').slice(0, 30);
+    } else if (selectedStage !== 'all') {
+      filterTag = selectedStage === 'offstage' ? 'Offstage' : `Stage_${selectedStage}`;
+    } else if (selectedCategory !== 'all') {
+      filterTag = selectedCategory.replace(/[^a-zA-Z0-9_-]/g, '_');
+    } else if (selectedDate !== 'all') {
+      filterTag = selectedDate;
+    }
+
+    const draftTag = includeDraftWatermark ? '_DRAFT' : '';
+    return `Wafy_Fest_Schedule_${filterTag}${draftTag}_${timestamp}.${ext}`;
+  };
+
+  // Handle PDF or Excel Export (Download PDF, Direct Print PDF, or Excel .xlsx)
+  const handleProceed = async (type: 'download' | 'print' | 'excel') => {
     setIsGenerating(true);
     setActionType(type);
 
     try {
       const filters = buildFilterOptions();
+
+      if (type === 'excel') {
+        const excelFilename = buildExportFilename('xlsx');
+        downloadScheduleExcel({
+          items,
+          stages,
+          schedules,
+          filters,
+          filename: excelFilename
+        });
+        onClose();
+        return;
+      }
+
       const doc = await generateSchedulePdf({
         items,
         stages,
@@ -226,17 +244,7 @@ export function PrintScheduleModal({
         filters
       });
 
-      const timestamp = getFilenameTimestamp();
-      let filterTag = 'All';
-      if (selectedStage !== 'all') {
-        filterTag = selectedStage === 'offstage' ? 'Offstage' : `Stage_${selectedStage}`;
-      } else if (selectedCategory !== 'all') {
-        filterTag = selectedCategory.replace(/[^a-zA-Z0-9_-]/g, '_');
-      } else if (selectedDate !== 'all') {
-        filterTag = selectedDate;
-      }
-
-      const filename = `Wafy_Fest_Schedule_${filterTag}_${timestamp}.pdf`;
+      const filename = buildExportFilename('pdf');
 
       if (type === 'download') {
         doc.save(filename);
@@ -255,8 +263,8 @@ export function PrintScheduleModal({
         onClose();
       }
     } catch (err: any) {
-      console.error('Failed to generate schedule PDF:', err);
-      alert(err.message || 'Error creating schedule PDF document.');
+      console.error('Failed to generate schedule export:', err);
+      alert(err.message || 'Error creating schedule export document.');
     } finally {
       setIsGenerating(false);
       setActionType(null);
@@ -267,8 +275,8 @@ export function PrintScheduleModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Print & Share Festival Schedule"
-      description="Select filters to generate an official formatted PDF schedule timetable for coordinators, stage controllers, and notice boards."
+      title="Print & Export Festival Schedule"
+      description="Select filters to generate an official formatted PDF timetable or an Excel (.xlsx) workbook for coordinators, stage controllers, and notice boards."
       maxWidth="2xl"
     >
       <div className="space-y-4 pt-2">
@@ -294,13 +302,92 @@ export function PrintScheduleModal({
           </button>
         </div>
 
+        {/* Phase Checking Section (Multi-Select) */}
+        <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[var(--f-saffron)]" />
+              <span className="font-heading font-bold text-xs text-[var(--text-primary)]">
+                Include Phases in Schedule
+              </span>
+              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                {selectedPhases.length} of {availablePhases.length} selected
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={handleSelectAllPhases}
+                className="text-[11px] font-heading font-semibold text-[var(--f-saffron-text)] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>Select All</span>
+              </button>
+              <span className="text-[var(--border-subtle)]">|</span>
+              <button
+                type="button"
+                onClick={handleDeselectAllPhases}
+                className="text-[11px] font-heading font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+              >
+                <Square className="w-3 h-3" />
+                <span>Clear All</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {availablePhases.map(phase => {
+              const isChecked = selectedPhases.includes(phase);
+              const phaseItemCount = items.filter(i => {
+                const p = (i.phase || i.category || '').toLowerCase().trim();
+                const target = phase.toLowerCase().trim();
+                return p === target || p.includes(target) || target.includes(p);
+              }).length;
+
+              return (
+                <label
+                  key={phase}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition-all cursor-pointer select-none ${
+                    isChecked
+                      ? 'bg-[var(--bg-surface)] border-[var(--f-saffron)] text-[var(--text-primary)] [box-shadow:0_0_0_1px_rgba(245,158,11,0.25)]'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:border-[var(--border-medium)] opacity-70'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => handleTogglePhase(phase)}
+                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-[var(--border-subtle)] cursor-pointer accent-amber-500"
+                  />
+                  <div className="min-w-0 flex-1 flex items-center justify-between gap-1">
+                    <span className="text-xs font-heading font-semibold truncate">
+                      {phase.replace(/_/g, ' ')}
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                      ({phaseItemCount})
+                    </span>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+
+          {selectedPhases.length === 0 && (
+            <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>Please check at least one phase to include in the schedule.</span>
+            </div>
+          )}
+        </div>
+
         {/* Filter Controls Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          {/* 1. Category / Phase */}
+          {/* 1. Category Sub-Filter */}
           <div>
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-              Category / Phase
+              <Filter className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+              Category Sub-Filter
             </label>
             <select
               value={selectedCategory}
@@ -338,11 +425,28 @@ export function PrintScheduleModal({
             </select>
           </div>
 
-          {/* 3. Event Mode */}
+          {/* 3. Submission / Non-Submission Filter */}
           <div>
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Event Mode
+              Submission Type
+            </label>
+            <select
+              value={selectedSubmission}
+              onChange={e => setSelectedSubmission(e.target.value as any)}
+              className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
+            >
+              <option value="all">All Events (Submission &amp; Live)</option>
+              <option value="submission_only">Submission Events Only (Digital / Uploads)</option>
+              <option value="non_submission_only">Non-Submission Events Only (Live / Stage)</option>
+            </select>
+          </div>
+
+          {/* 4. Event Mode */}
+          <div>
+            <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              Event Mode (Stage / Off-Stage)
             </label>
             <select
               value={selectedMode}
@@ -467,6 +571,66 @@ export function PrintScheduleModal({
           </div>
         </div>
 
+        {/* Watermark & Unscheduled Marking Options */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {/* Watermark Option */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between transition-colors">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="draft-watermark-checkbox"
+                checked={includeDraftWatermark}
+                onChange={e => setIncludeDraftWatermark(e.target.checked)}
+                className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-[var(--border-subtle)] cursor-pointer accent-rose-600"
+              />
+              <label htmlFor="draft-watermark-checkbox" className="cursor-pointer select-none">
+                <span className="block font-heading font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                  Add DRAFT Watermark
+                </span>
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
+                  Overlays diagonal watermark with 70% transparency
+                </span>
+              </label>
+            </div>
+            {includeDraftWatermark && (
+              <Badge variant="outline" className="text-[10px] font-mono border-rose-500/40 text-rose-400 bg-rose-500/10 shrink-0">
+                70% Transp.
+              </Badge>
+            )}
+          </div>
+
+          {/* Show / Hide Events Without Schedule */}
+          <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between transition-colors">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="include-unscheduled-checkbox"
+                checked={includeUnscheduled}
+                onChange={e => setIncludeUnscheduled(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-[var(--border-subtle)] cursor-pointer accent-amber-500"
+              />
+              <label htmlFor="include-unscheduled-checkbox" className="cursor-pointer select-none">
+                <span className="block font-heading font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
+                  Include Unscheduled (TBD)
+                </span>
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
+                  {includeUnscheduled ? 'Showing all events (including TBD)' : 'Hiding events without schedule'}
+                </span>
+              </label>
+            </div>
+            <Badge
+              variant="outline"
+              className={`text-[10px] font-mono shrink-0 ${
+                includeUnscheduled
+                  ? 'border-amber-500/40 text-amber-400 bg-amber-500/10'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+              }`}
+            >
+              {includeUnscheduled ? 'Show TBD' : 'Scheduled Only'}
+            </Badge>
+          </div>
+        </div>
+
         {/* Informative Note */}
         <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 font-sans flex items-start gap-2">
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -476,7 +640,7 @@ export function PrintScheduleModal({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
           <Button
             type="button"
             variant="outline"
@@ -492,8 +656,21 @@ export function PrintScheduleModal({
             type="button"
             variant="outline"
             size="sm"
+            onClick={() => handleProceed('excel')}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
+            className="text-xs font-semibold gap-1.5 cursor-pointer border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 hover:border-emerald-500/70"
+            title="Download filtered schedule as an Excel (.xlsx) spreadsheet"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{isGenerating && actionType === 'excel' ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={() => handleProceed('print')}
-            disabled={isGenerating || matchingStats.matchTotal === 0}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
             className="text-xs font-semibold gap-1.5 cursor-pointer border-[var(--border-subtle)] text-[var(--text-primary)]"
             title="Open in new window for direct physical printing"
           >
@@ -505,7 +682,7 @@ export function PrintScheduleModal({
             type="button"
             size="sm"
             onClick={() => handleProceed('download')}
-            disabled={isGenerating || matchingStats.matchTotal === 0}
+            disabled={isGenerating || matchingStats.matchTotal === 0 || selectedPhases.length === 0}
             className="text-xs font-semibold gap-1.5 cursor-pointer bg-[var(--f-saffron)] text-black hover:opacity-90"
             title="Download PDF file"
           >

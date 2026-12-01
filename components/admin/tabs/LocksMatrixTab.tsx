@@ -46,13 +46,19 @@ export function LocksMatrixTab() {
     return festService.isVolunteerRegistrationLocked();
   }, [refreshKey]);
 
-  // Lock domain switcher: 'registration' (roster registration) vs 'link' (YouTube/Drive submissions)
-  const [lockDomain, setLockDomain] = useState<'registration' | 'link'>('registration');
+  // Global hall ticket download enabled status
+  const isGlobalHallTicketUnlocked = useMemo(() => {
+    return festService.isHallTicketDownloadEnabled();
+  }, [refreshKey]);
+
+  // Lock domain switcher: 'registration' (roster registration) | 'link' (YouTube/Drive submissions) | 'hall_ticket' (per-college hall ticket downloads)
+  const [lockDomain, setLockDomain] = useState<'registration' | 'link' | 'hall_ticket'>('registration');
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPhase, setSelectedPhase] = useState<string>('All');
   const [selectedMode, setSelectedMode] = useState<'All' | 'onstage' | 'offstage' | 'submission' | 'screening'>('All');
+  const [hallTicketStatusFilter, setHallTicketStatusFilter] = useState<'All' | 'Unlocked' | 'Locked'>('All');
 
   // Expanded Accordion State (open event IDs)
   const [expandedItemIds, setExpandedItemIds] = useState<Set<number>>(() => {
@@ -126,34 +132,77 @@ export function LocksMatrixTab() {
     setExpandedItemIds(new Set());
   };
 
+  // Filtered colleges for Hall Ticket Locks domain
+  const filteredHallTicketColleges = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return colleges.filter(col => {
+      const isLocked = Boolean(col.hall_ticket_locked);
+      if (hallTicketStatusFilter === 'Locked' && !isLocked) return false;
+      if (hallTicketStatusFilter === 'Unlocked' && isLocked) return false;
+      if (!q) return true;
+      return (
+        col.name.toLowerCase().includes(q) ||
+        (col.short_name && col.short_name.toLowerCase().includes(q)) ||
+        (col.code && col.code.toLowerCase().includes(q)) ||
+        (col.place && col.place.toLowerCase().includes(q)) ||
+        String(col.affl_no).includes(q)
+      );
+    });
+  }, [colleges, searchQuery, hallTicketStatusFilter]);
+
+  const hallTicketLockedCount = useMemo(
+    () => colleges.filter(c => Boolean(c.hall_ticket_locked)).length,
+    [colleges]
+  );
+
   return (
     <div className="space-y-5">
       {/* Header Panel - Minimalist Card */}
       <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl shadow-sm">
-        <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <CardHeader className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-3">
+          <div className="flex flex-col gap-3">
             <div>
               <div className="flex items-center gap-2">
                 <CardTitle className="text-lg font-heading font-bold text-[var(--text-primary)]">
-                  {lockDomain === 'registration' ? 'Registration Lock' : 'Link Submission Lock'}
+                  {lockDomain === 'registration'
+                    ? 'Registration Lock'
+                    : lockDomain === 'link'
+                      ? 'Link Submission Lock'
+                      : 'Hall Ticket Lock'}
                 </CardTitle>
-                <Badge variant={lockDomain === 'registration' ? 'saffron' : 'destructive'} size="sm" className="font-heading font-medium">
-                  {lockDomain === 'registration' ? 'Roster Permissions' : 'Pre-Fest Link Submissions'}
+                <Badge
+                  variant={
+                    lockDomain === 'registration'
+                      ? 'saffron'
+                      : lockDomain === 'link'
+                        ? 'destructive'
+                        : 'default'
+                  }
+                  size="sm"
+                  className="font-heading font-medium"
+                >
+                  {lockDomain === 'registration'
+                    ? 'Roster Permissions'
+                    : lockDomain === 'link'
+                      ? 'Pre-Fest Link Submissions'
+                      : 'Per-College PDF Access'}
                 </Badge>
               </div>
               <CardDescription className="text-xs text-[var(--text-muted)] font-sans mt-1">
                 {lockDomain === 'registration'
                   ? 'Select an event to open or lock participant registration and roster access per college.'
-                  : 'Independently open or lock YouTube / Drive link submission per event and college.'}
+                  : lockDomain === 'link'
+                    ? 'Independently open or lock YouTube / Drive link submission per event and college.'
+                    : 'Lock or unlock Hall Ticket PDF downloads individually for each college.'}
               </CardDescription>
             </div>
 
             {/* Segmented Domain Switcher */}
-            <div className="flex items-center p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] self-start sm:self-auto">
+            <div className="inline-flex items-center p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] self-start overflow-x-auto max-w-full shrink-0">
               <button
                 type="button"
                 onClick={() => setLockDomain('registration')}
-                className={`px-3 py-1 rounded-lg text-xs font-heading font-semibold transition-all ${
+                className={`px-3 py-1 rounded-lg text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition-all ${
                   lockDomain === 'registration'
                     ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -164,13 +213,24 @@ export function LocksMatrixTab() {
               <button
                 type="button"
                 onClick={() => setLockDomain('link')}
-                className={`px-3 py-1 rounded-lg text-xs font-heading font-semibold transition-all ${
+                className={`px-3 py-1 rounded-lg text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition-all ${
                   lockDomain === 'link'
                     ? 'bg-[var(--bg-surface)] text-rose-500 shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Link Submission Locks
+              </button>
+              <button
+                type="button"
+                onClick={() => setLockDomain('hall_ticket')}
+                className={`px-3 py-1 rounded-lg text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition-all ${
+                  lockDomain === 'hall_ticket'
+                    ? 'bg-[var(--bg-surface)] text-emerald-600 dark:text-emerald-400 shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Hall Ticket Locks
               </button>
             </div>
           </div>
@@ -248,7 +308,7 @@ export function LocksMatrixTab() {
                   Volunteers: {isVolunteerRegLocked ? 'Locked' : 'Open'}
                 </Button>
               </>
-            ) : (
+            ) : lockDomain === 'link' ? (
               <>
                 <Button
                   size="xs"
@@ -281,16 +341,92 @@ export function LocksMatrixTab() {
                   <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock All Links
                 </Button>
               </>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="text-xs font-heading font-semibold border-emerald-500/30 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  onClick={async () => {
+                    const confirmed = window.confirm('Unlock Hall Ticket downloads for all colleges?');
+                    if (!confirmed) return;
+                    await festService.setAllCollegeHallTicketLocks(false);
+                    startTransition(() => {
+                      triggerRefresh();
+                    });
+                  }}
+                >
+                  <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" /> Open All
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="text-xs font-heading font-semibold border-rose-500/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-400"
+                  onClick={async () => {
+                    const confirmed = window.confirm('Lock Hall Ticket downloads for all colleges?');
+                    if (!confirmed) return;
+                    await festService.setAllCollegeHallTicketLocks(true);
+                    startTransition(() => {
+                      triggerRefresh();
+                    });
+                  }}
+                >
+                  <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock All
+                </Button>
+
+                <div className="h-4 w-px bg-[var(--border-subtle)] mx-1 hidden sm:block" />
+
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className={`text-xs font-heading font-semibold border transition-all ${
+                    !isGlobalHallTicketUnlocked
+                      ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20 hover:border-rose-500'
+                      : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500'
+                  }`}
+                  title={
+                    isGlobalHallTicketUnlocked
+                      ? 'Global Hall Ticket downloads are UNLOCKED. Click to lock globally.'
+                      : 'Global Hall Ticket downloads are LOCKED. Click to unlock globally.'
+                  }
+                  onClick={async () => {
+                    const next = !isGlobalHallTicketUnlocked;
+                    const msg = next
+                      ? 'Unlock Hall Ticket downloads globally? (Colleges that are individually locked will remain locked.)'
+                      : 'Lock Hall Ticket downloads globally for all colleges?';
+                    const confirmed = await (window as any).showThemedConfirm?.({
+                      title: next ? 'Unlock Global Hall Tickets' : 'Lock Global Hall Tickets',
+                      message: msg,
+                      type: next ? 'info' : 'warning',
+                      confirmText: next ? 'Unlock Globally' : 'Lock Globally',
+                    }) ?? window.confirm(msg);
+                    if (!confirmed) return;
+                    await festService.setHallTicketDownloadEnabled(next);
+                    startTransition(() => {
+                      triggerRefresh();
+                    });
+                  }}
+                >
+                  {isGlobalHallTicketUnlocked ? (
+                    <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-500" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 mr-1 text-rose-500" />
+                  )}
+                  Global: {isGlobalHallTicketUnlocked ? 'Unlocked' : 'Locked'}
+                </Button>
+              </>
             )}
-            <Button
-              size="xs"
-              variant="ghost"
-              className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-heading"
-              onClick={expandedItemIds.size === filteredItems.length ? collapseAll : expandAll}
-            >
-              <Layers className="w-3.5 h-3.5 mr-1" />
-              {expandedItemIds.size === filteredItems.length ? 'Collapse All' : 'Expand All'}
-            </Button>
+            {lockDomain !== 'hall_ticket' && (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-xs font-heading"
+                onClick={expandedItemIds.size === filteredItems.length ? collapseAll : expandAll}
+              >
+                <Layers className="w-3.5 h-3.5 mr-1" />
+                {expandedItemIds.size === filteredItems.length ? 'Collapse All' : 'Expand All'}
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -302,10 +438,10 @@ export function LocksMatrixTab() {
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
-                placeholder="Search event..."
+                placeholder={lockDomain === 'hall_ticket' ? 'Search college by name, code, or affl no...' : 'Search event...'}
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                aria-label="Search events"
+                aria-label={lockDomain === 'hall_ticket' ? 'Search colleges' : 'Search events'}
                 className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-1 focus:ring-amber-500/30 transition-all font-sans"
               />
               {searchQuery && (
@@ -319,8 +455,29 @@ export function LocksMatrixTab() {
               )}
             </div>
 
-            {/* Minimalist Filter Pills: Phases & Modes */}
-            <div className="flex flex-wrap items-center gap-2">
+            {lockDomain === 'hall_ticket' ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1">
+                  {(['All', 'Unlocked', 'Locked'] as const).map(status => (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setHallTicketStatusFilter(status)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        hallTicketStatusFilter === status
+                          ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      {status}
+                      {status === 'Locked' ? ` (${hallTicketLockedCount})` : status === 'Unlocked' ? ` (${colleges.length - hallTicketLockedCount})` : ` (${colleges.length})`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* Minimalist Filter Pills: Phases & Modes */
+              <div className="flex flex-wrap items-center gap-2">
               {/* Category / Phase Pills */}
               <div className="flex items-center gap-1 overflow-x-auto">
                 {availablePhases.map(phase => (
@@ -355,11 +512,94 @@ export function LocksMatrixTab() {
                 ))}
               </div>
             </div>
+            )}
           </div>
         </CardContent>
       </Card>
 
-      {/* Events Dropdown Cards List - Clean Minimalist Style */}
+      {lockDomain === 'hall_ticket' ? (
+        <div className="space-y-3">
+          {!isGlobalHallTicketUnlocked && (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200">
+              <span>
+                <strong className="font-heading font-bold">Global Hall Tickets Locked:</strong> Hall ticket downloads are currently disabled globally in Fest Settings. Per-college locks below will take effect as soon as global downloads are unlocked.
+              </span>
+            </div>
+          )}
+
+          {filteredHallTicketColleges.length === 0 ? (
+            <Card className="p-8 text-center text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-2xl">
+              <Filter className="w-6 h-6 mx-auto mb-2 opacity-40" />
+              <p className="text-xs font-sans">No colleges found matching your filter criteria.</p>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {filteredHallTicketColleges.map(col => {
+                const isLocked = Boolean(col.hall_ticket_locked);
+                return (
+                  <div
+                    key={col.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-all ${
+                      !isLocked
+                        ? 'border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]'
+                        : 'border-rose-500/25 bg-rose-500/5'
+                    }`}
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shrink-0">
+                        #{col.affl_no}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-heading font-bold text-[var(--text-primary)] truncate" title={col.name}>
+                            {col.short_name || col.code || col.name}
+                          </span>
+                          {col.fine_status && (
+                            <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 font-mono font-bold shrink-0">
+                              FINE
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] truncate" title={col.name}>
+                          {col.name}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await festService.setCollegeHallTicketLock(col.affl_no, !isLocked);
+                        startTransition(() => {
+                          triggerRefresh();
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-heading font-bold transition-all border shrink-0 cursor-pointer flex items-center gap-1 ${
+                        !isLocked
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25'
+                          : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/25'
+                      }`}
+                    >
+                      {!isLocked ? (
+                        <>
+                          <Unlock className="w-3 h-3" />
+                          <span>Unlocked</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3 h-3" />
+                          <span>Locked</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+      /* Events Dropdown Cards List - Clean Minimalist Style */
       <div className="space-y-2.5">
         {filteredItems.length === 0 ? (
           <Card className="p-8 text-center text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-2xl">
@@ -635,6 +875,7 @@ export function LocksMatrixTab() {
           })
         )}
       </div>
+      )}
     </div>
   );
 }

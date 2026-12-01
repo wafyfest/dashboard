@@ -126,13 +126,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const reasonCode = token?.reasonCode || (purpose.toLowerCase().includes('fest') ? 'LATE' : 'GENERAL');
+    const rawReasonCode = (token?.reasonCode || (purpose.toLowerCase().includes('fest') ? 'LATE' : 'GENERAL')).toLowerCase();
+    const normalizedReason =
+      rawReasonCode === 'replace' || rawReasonCode === 'replacement' ? 'replacement' :
+      rawReasonCode === 'late' || rawReasonCode === 'late_fine' ? 'late_fine' :
+      rawReasonCode === 'super' || rawReasonCode === 'super_fine' ? 'super_fine' :
+      rawReasonCode === 'manual' || rawReasonCode === 'admin' || rawReasonCode === 'manual_fine' ? 'manual_fine' :
+      rawReasonCode === 'appeal' ? 'appeal' :
+      rawReasonCode === 'wsf_fund' ? 'wsf_fund' : 'general';
 
     // 4. Safe Atomic Reconciliation via Stored Procedure
     const { data: settleResult, error: settleErr } = await sb.rpc('reconcile_college_payment_tx', {
       p_affl_no: afflNo,
       p_amount: amountInRupees,
-      p_reason: reasonCode.toLowerCase(),
+      p_reason: normalizedReason,
       p_rzp_id: razorpayPaymentId,
       p_token: anyRemarks || null,
       p_item_id: matchedItemId,
