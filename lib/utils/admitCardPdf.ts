@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Student, College, Registration, FestSettings, HallTicketMode } from '../types/fest';
+import { Student, College, Registration, FestSettings, HallTicketMode, Schedule } from '../types/fest';
 
 interface GenerateAdmitCardOptions {
   student: Student;
@@ -9,6 +9,7 @@ interface GenerateAdmitCardOptions {
   festSettings?: FestSettings;
   chestNo: string;
   hallTicketMode?: HallTicketMode;
+  schedules?: Schedule[];
 }
 
 // In-memory caches
@@ -318,7 +319,8 @@ export async function generateAdmitCardPdf({
   registrations,
   festSettings,
   chestNo,
-  hallTicketMode
+  hallTicketMode,
+  schedules
 }: GenerateAdmitCardOptions): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -614,6 +616,10 @@ export async function generateAdmitCardPdf({
     doc.setTextColor(107, 114, 128);
     doc.text('No registered events for this category.', centerX, ry + 6.2, { align: 'center' });
   } else {
+    const scheduleByItemId = new Map<number, Schedule>(
+      (schedules || []).map(s => [Number(s.item_id), s])
+    );
+
     displayEvents.forEach((reg, i) => {
       const yTop = rowsStartY + i * rowHeight;
       const yBottom = yTop + rowHeight;
@@ -624,17 +630,25 @@ export async function generateAdmitCardPdf({
 
       let timeStr = '';
       const regAny = reg as any;
-      if (regAny.schedule?.starting) {
+      const sched = regAny.schedule || scheduleByItemId.get(Number(reg.item_id));
+      const rawStart = sched?.starting || sched?.scheduled_start;
+      if (rawStart) {
         try {
-          const d = new Date(regAny.schedule.starting);
-          const dDay = String(d.getDate()).padStart(2, '0');
-          const dMonth = String(d.getMonth() + 1).padStart(2, '0');
-          const dYear = d.getFullYear();
-          let hours = d.getHours();
-          const minutes = String(d.getMinutes()).padStart(2, '0');
-          const ampm = hours >= 12 ? 'PM' : 'AM';
-          hours = hours % 12 || 12;
-          timeStr = `${dDay}/${dMonth}/${dYear} ${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+          const d = new Date(rawStart);
+          if (!Number.isNaN(d.getTime())) {
+            const parts = new Intl.DateTimeFormat('en-GB', {
+              timeZone: 'Asia/Kolkata',
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            }).formatToParts(d);
+            const getPart = (t: string) => parts.find(p => p.type === t)?.value || '';
+            const dayPeriod = getPart('dayPeriod').toUpperCase();
+            timeStr = `${getPart('day')}/${getPart('month')}/${getPart('year')} ${getPart('hour')}:${getPart('minute')} ${dayPeriod}`;
+          }
         } catch {
           timeStr = '';
         }

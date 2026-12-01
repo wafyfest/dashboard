@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Download,
@@ -13,7 +13,9 @@ import {
   AlertTriangle,
   Lock
 } from 'lucide-react';
-import { Student, College, Registration, FestSettings } from '@/lib/types/fest';
+import { Student, College, Registration, FestSettings, Schedule } from '@/lib/types/fest';
+import { festService } from '@/lib/services/festService';
+import { createClient } from '@/lib/supabase/client';
 import { generateAdmitCardPdf } from '@/lib/utils/admitCardPdf';
 import { getCanonicalChestNo, registrationContainsStudent } from '@/lib/utils/studentIdentity';
 import { getFilenameTimestamp } from '@/lib/utils/csvExport';
@@ -28,6 +30,7 @@ interface AdmitCardTableProps {
   collegeAfflNo: number;
   registrations: Registration[];
   festSettings?: FestSettings;
+  schedules?: Schedule[];
   className?: string;
 }
 
@@ -37,10 +40,37 @@ export function AdmitCardTable({
   collegeAfflNo,
   registrations,
   festSettings,
+  schedules: propSchedules,
   className = ''
 }: AdmitCardTableProps) {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [localSchedules, setLocalSchedules] = useState<Schedule[]>(() =>
+    propSchedules && propSchedules.length > 0 ? propSchedules : festService.getSchedules()
+  );
+
+  useEffect(() => {
+    if (propSchedules && propSchedules.length > 0) {
+      setLocalSchedules(propSchedules);
+      return;
+    }
+    const cached = festService.getSchedules();
+    if (cached.length > 0) {
+      setLocalSchedules(cached);
+      return;
+    }
+    const client = createClient();
+    if (!client) return;
+    client
+      .from('schedules')
+      .select('*')
+      .then(({ data }: { data: Schedule[] | null }) => {
+        if (data && data.length > 0) {
+          festService.setStorage('schedules', data);
+          setLocalSchedules(data);
+        }
+      });
+  }, [propSchedules]);
 
   // Derive stable canonical chest number for each student
   const getChestNo = (student: Student): string => {
@@ -151,7 +181,8 @@ export function AdmitCardTable({
         registrations: studentRegs,
         festSettings,
         chestNo,
-        hallTicketMode
+        hallTicketMode,
+        schedules: localSchedules
       });
 
       const cleanName = (student.name || student.full_name || 'student')

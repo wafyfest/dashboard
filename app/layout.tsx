@@ -1,8 +1,31 @@
 import type { Metadata } from 'next';
+import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam } from 'next/font/google';
 import './globals.css';
 import { FestProvider } from '@/lib/context/FestContext';
 import AnalyticsTracker from '@/components/analytics/AnalyticsTracker';
 import { ThemedAlertProvider } from '@/components/ui/ThemedAlertProvider';
+
+const cormorantGaramond = Cormorant_Garamond({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-display',
+  display: 'swap',
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-body',
+  display: 'swap',
+});
+
+const notoSansMalayalam = Noto_Sans_Malayalam({
+  subsets: ['malayalam'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-malayalam',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://wafyfest.org'),
@@ -56,6 +79,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable}`}
       suppressHydrationWarning
     >
       <head>

@@ -981,6 +981,7 @@ export default function CollegePortalPage() {
               collegeAfflNo={currentCollegeAfflNo || college?.affl_no || 0}
               registrations={registrations}
               festSettings={festSettings}
+              schedules={schedules}
             />
           )}
 

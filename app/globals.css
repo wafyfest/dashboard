@@ -1324,3 +1324,44 @@ textarea:focus {
 .btn-saffron:active {
   transform: translateY(0) scale(0.98);
 }
+
+/* ─── Appuppan Taadi 2026 Sunlit Art-Paper Theme Utilities ──────── */
+.font-display {
+  font-family: var(--font-display), 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-body {
+  font-family: var(--font-body), 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.font-malayalam {
+  font-family: var(--font-malayalam), 'Noto Sans Malayalam', system-ui, sans-serif;
+}
+
+@keyframes gentle-sway {
+  0%, 100% {
+    transform: rotate(-1.6deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(1.8deg) translate3d(4px, -4px, 0);
+  }
+}
+
+@keyframes gentle-sway-reverse {
+  0%, 100% {
+    transform: rotate(1.5deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(-1.8deg) translate3d(-4px, 3px, 0);
+  }
+}
+
+.animate-gentle-sway {
+  animation: gentle-sway 9s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: bottom left;
+}
+
+.animate-gentle-sway-reverse {
+  animation: gentle-sway-reverse 11s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  transform-origin: top right;
+}
