@@ -611,13 +611,19 @@ export interface Topic {
   outing_time: string;
   closing_time?: string | null;
   hide: boolean;
+  hide_supervisor?: boolean;
   topic?: string | null;
   description?: string | null;
   item?: Item;
 }
 
-export function isTopicOuted(topic?: Topic | null, referenceTime: Date = new Date()): boolean {
-  if (!topic || topic.hide) return false;
+export function isTopicOuted(
+  topic?: Topic | null,
+  referenceTime: Date = new Date(),
+  audience: 'college' | 'supervisor' = 'college'
+): boolean {
+  if (!topic) return false;
+  if (audience === 'supervisor' ? topic.hide_supervisor : topic.hide) return false;
   if (!topic.outing_time) return false;
   const outing = new Date(topic.outing_time);
   if (isNaN(outing.getTime()) || outing.getTime() > referenceTime.getTime()) return false;

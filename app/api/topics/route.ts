@@ -43,6 +43,19 @@ async function checkHasClosingTimeColumn(db: any): Promise<boolean> {
   return _hasClosingTimeColumn;
 }
 
+// Cached check whether 'hide_supervisor' column exists on the topics table
+let _hasHideSupervisorColumn: boolean | null = null;
+async function checkHasHideSupervisorColumn(db: any): Promise<boolean> {
+  if (_hasHideSupervisorColumn !== null) return _hasHideSupervisorColumn;
+  try {
+    const { error } = await db.from('topics').select('hide_supervisor').limit(1);
+    _hasHideSupervisorColumn = !error || !error.message.includes('hide_supervisor');
+  } catch {
+    _hasHideSupervisorColumn = false;
+  }
+  return _hasHideSupervisorColumn;
+}
+
 /**
  * GET /api/topics
  * - Admins receive all topic configurations (including future and hidden).
@@ -80,12 +93,24 @@ export async function GET(req: NextRequest) {
     // Fetch topics from database
     const nowIso = new Date().toISOString();
     const hasClosingCol = await checkHasClosingTimeColumn(adminDb);
+    const hasHideSupCol = await checkHasHideSupervisorColumn(adminDb);
     let query = adminDb.from('topics').select('*');
 
     if (!isAdmin) {
-      // Non-admin view-only filter: hide must be false, outing_time must have arrived,
-      // and closing_time (if set) must be in the future.
-      query = query.eq('hide', false).lte('outing_time', nowIso);
+      // Non-admin view-only filter:
+      // - supervisor checks hide_supervisor independently of college hide
+      // - college and other non-admins check hide
+      // - outing_time must have arrived, and closing_time (if set) must be in the future.
+      if (callerRole === 'supervisor') {
+        if (hasHideSupCol) {
+          query = query.eq('hide_supervisor', false);
+        } else {
+          query = query.eq('hide', false);
+        }
+      } else {
+        query = query.eq('hide', false);
+      }
+      query = query.lte('outing_time', nowIso);
       if (hasClosingCol) {
         query = query.or(`closing_time.is.null,closing_time.gt.${nowIso}`);
       }
@@ -182,6 +207,7 @@ export async function POST(req: NextRequest) {
     const outingTime = body?.outing_time;
     const closingTime = body?.closing_time ? String(body.closing_time).trim() : null;
     const hide = Boolean(body?.hide);
+    const hideSupervisor = Boolean(body?.hide_supervisor);
     const topicText = body?.topic !== undefined ? String(body?.topic).trim() : null;
 
     if (!itemId || Number.isNaN(itemId)) {
@@ -224,6 +250,11 @@ export async function POST(req: NextRequest) {
     const hasClosingCol = await checkHasClosingTimeColumn(auth.db);
     if (hasClosingCol && closingIso !== null) {
       payload.closing_time = closingIso;
+    }
+
+    const hasHideSupCol = await checkHasHideSupervisorColumn(auth.db);
+    if (hasHideSupCol) {
+      payload.hide_supervisor = hideSupervisor;
     }
 
     const { data, error } = await auth.db
@@ -309,6 +340,11 @@ export async function PUT(req: NextRequest) {
 
     if (body.hide !== undefined) {
       payload.hide = Boolean(body.hide);
+    }
+
+    const hasHideSupCol = await checkHasHideSupervisorColumn(auth.db);
+    if (hasHideSupCol && body.hide_supervisor !== undefined) {
+      payload.hide_supervisor = Boolean(body.hide_supervisor);
     }
 
     const hasTopicCol = await checkHasTopicColumn(auth.db);

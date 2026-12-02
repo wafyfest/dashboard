@@ -47,6 +47,7 @@ import {
   XCircle,
   Loader2,
   Building2,
+  LogOut,
 } from 'lucide-react';
 import {
   Topic,
@@ -142,6 +143,20 @@ function getScheduleTimingState(
 
 function formatShortTime(iso: string): string {
   return formatIstDisplay(iso, { showTimeOnly: true, includeTzLabel: false });
+}
+
+function formatScheduleDate(sch?: Schedule | null): string {
+  if (!sch) return 'Date TBD';
+  const startRaw = sch.scheduled_start || sch.starting;
+  if (!startRaw) return 'Date TBD';
+  const d = new Date(startRaw);
+  if (isNaN(d.getTime())) return 'Date TBD';
+  return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 function formatPresentationWindow(sch?: Schedule | null): string {
@@ -379,6 +394,15 @@ export function SupervisorView({
     }
   };
 
+  const handleExitVerification = async () => {
+    await fetch('/api/supervisor/verify', { method: 'DELETE', credentials: 'same-origin' });
+    setVerifiedSession(null);
+    setAttendanceEntries([]);
+    setTopics([]);
+    setVerifyError(null);
+    setIsFullScreen(false);
+  };
+
   const handleToggleStudentPresence = async (entry: AttendanceEntry) => {
     const nextPresent = !entry.is_present;
     setTogglingRegIds(prev => new Set(prev).add(entry.registration_id));
@@ -548,7 +572,7 @@ export function SupervisorView({
     return topics
       .filter(
         t =>
-          isTopicOuted(t, currentTime) &&
+          isTopicOuted(t, currentTime, 'supervisor') &&
           t.item &&
           isSupervisorAllowedEvent(t.item) &&
           collegePresentItemIds.has(Number(t.item_id))
@@ -930,7 +954,7 @@ export function SupervisorView({
                   <div className="text-base sm:text-xl font-mono font-black text-[var(--f-saffron)] tabular-nums leading-none">
                     {liveClockTime}
                   </div>
-                  <div className="text-[10px] font-mono text-[var(--text-muted)] mt-0.5">
+                  <div className="text-xs font-mono font-semibold text-[var(--text-primary)] mt-1">
                     {liveClockDate} (IST)
                   </div>
                 </div>
@@ -1054,13 +1078,13 @@ export function SupervisorView({
 
                         {/* Presentation Time Footer */}
                         <div className="pt-2 border-t border-[var(--border-subtle)] text-xs shrink-0">
-                          <div className="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between gap-2 min-w-0">
+                          <div className="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between flex-wrap gap-1.5 min-w-0">
                             <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-[var(--text-muted)] shrink-0">
                               <Clock className="w-3.5 h-3.5 text-[var(--f-saffron)] shrink-0" />
                               <span>Presentation</span>
                             </div>
-                            <div className="font-mono font-bold text-xs sm:text-sm text-[var(--text-primary)] tabular-nums truncate">
-                              {presentationTime}
+                            <div className="font-mono font-bold text-xs sm:text-sm text-[var(--text-primary)] tabular-nums">
+                              {schedule ? `${formatScheduleDate(schedule)} • ${presentationTime}` : presentationTime}
                             </div>
                           </div>
                         </div>
@@ -1100,8 +1124,13 @@ export function SupervisorView({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-xs font-bold text-[var(--f-saffron)] tabular-nums">
-            {liveClockTime} IST
+          <div className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-right">
+            <div className="font-mono text-xs font-bold text-[var(--f-saffron)] tabular-nums leading-tight">
+              {liveClockTime} IST
+            </div>
+            <div className="font-mono text-[10px] font-semibold text-[var(--text-secondary)] leading-tight">
+              {liveClockDate}
+            </div>
           </div>
           <Button
             variant="outline"
@@ -1121,6 +1150,16 @@ export function SupervisorView({
           >
             <Maximize2 className="w-3.5 h-3.5" />
             Full Screen Topics
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExitVerification}
+            className="gap-1.5"
+            title="Exit current supervisor code and verify with a new one"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Exit Code
           </Button>
         </div>
       </div>
@@ -1215,6 +1254,8 @@ export function SupervisorView({
           ) : (
             attendanceByEvent.map(({ item, schedule, students, presentCount }) => {
               const presentationTime = formatPresentationWindow(schedule);
+              const scheduleDate = formatScheduleDate(schedule);
+              const scheduleTiming = getScheduleTimingState(schedule, currentTime);
               const isUnlocked = presentCount > 0;
               return (
                 <Card
@@ -1242,8 +1283,22 @@ export function SupervisorView({
 
                     <div className="flex items-center gap-2 flex-wrap shrink-0">
                       <div className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-xs text-[var(--text-secondary)]">
-                        {presentationTime}
+                        {schedule ? `${scheduleDate} • ${presentationTime}` : presentationTime}
                       </div>
+                      {scheduleTiming && (
+                        <div
+                          className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold tabular-nums flex items-center gap-1 ${
+                            scheduleTiming.state === 'active'
+                              ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                              : scheduleTiming.state === 'upcoming'
+                              ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                              : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3 shrink-0" />
+                          {scheduleTiming.label}
+                        </div>
+                      )}
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
                           isUnlocked
@@ -1404,7 +1459,7 @@ export function SupervisorView({
                       </div>
                       <div className="text-right">
                         <div className="font-mono font-bold text-[var(--text-primary)] tabular-nums">
-                          {presentationTime}
+                          {schedule ? `${formatScheduleDate(schedule)} • ${presentationTime}` : presentationTime}
                         </div>
                         {schedule?.stage?.name && (
                           <div className="text-[11px] text-[var(--text-secondary)]">
@@ -1436,9 +1491,10 @@ export function SupervisorView({
             <Table containerClassName="rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[30%]">Event</TableHead>
-                  <TableHead className="whitespace-nowrap">Stage / Venue</TableHead>
+                  <TableHead className="w-[28%]">Event</TableHead>
+                  <TableHead className="whitespace-nowrap">Date</TableHead>
                   <TableHead className="whitespace-nowrap">Presentation Time</TableHead>
+                  <TableHead className="whitespace-nowrap">Timer</TableHead>
                   <TableHead className="whitespace-nowrap">Status</TableHead>
                   <TableHead className="whitespace-nowrap">Active Topic</TableHead>
                 </TableRow>
@@ -1446,7 +1502,7 @@ export function SupervisorView({
               <TableBody>
                 {filteredSchedules.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-center py-12 text-xs text-[var(--text-muted)]">
+                    <TableCell colSpan={6} className="text-center py-12 text-xs text-[var(--text-muted)]">
                       <Calendar className="w-8 h-8 mx-auto mb-2 opacity-40" />
                       No scheduled events match your filters.
                     </TableCell>
@@ -1475,28 +1531,28 @@ export function SupervisorView({
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>
-                          <div className="font-heading font-semibold text-xs sm:text-sm text-[var(--text-primary)]">
-                            {sch.stage?.name || (isSubmissionEvent(sch.item) ? 'Digital Submission' : 'Off-Stage')}
-                          </div>
-                          <span className="text-[11px] text-[var(--text-secondary)]">
-                            {sch.stage?.location || 'Venue TBD'}
-                          </span>
+                        <TableCell className="font-mono font-semibold text-xs sm:text-sm text-[var(--text-primary)] whitespace-nowrap">
+                          {formatScheduleDate(sch)}
                         </TableCell>
-                        <TableCell className="font-mono font-semibold text-xs sm:text-sm text-[var(--text-secondary)] tabular-nums">
-                          <div>{formatPresentationWindow(sch)}</div>
-                          {scheduleTiming && (
-                            <div
-                              className={`text-[11px] font-bold mt-0.5 ${
+                        <TableCell className="font-mono font-semibold text-xs sm:text-sm text-[var(--text-secondary)] tabular-nums whitespace-nowrap">
+                          {formatPresentationWindow(sch)}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs sm:text-sm tabular-nums whitespace-nowrap">
+                          {scheduleTiming ? (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${
                                 scheduleTiming.state === 'active'
-                                  ? 'text-amber-600 dark:text-amber-400'
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
                                   : scheduleTiming.state === 'upcoming'
-                                  ? 'text-blue-600 dark:text-blue-400'
-                                  : 'text-[var(--text-muted)]'
+                                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                                  : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)]'
                               }`}
                             >
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
                               {scheduleTiming.label}
-                            </div>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-[var(--text-muted)]">—</span>
                           )}
                         </TableCell>
                         <TableCell>
