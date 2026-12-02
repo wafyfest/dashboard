@@ -84,13 +84,19 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Supabase admin client unavailable' }, { status: 503 });
     }
 
-    // Determine caller role: check signed supervisor cookie first (avoids main DB auth round-trip)
+    // Determine caller role:
+    // - If ?audience=supervisor is explicitly requested (SupervisorView) and a valid supervisor cookie exists,
+    //   use supervisor role even if the user also has an admin session in another tab.
+    // - Otherwise, check Supabase admin/convenor session FIRST so a stale supervisor cookie in the same browser
+    //   never causes the Admin Panel to receive supervisor-filtered topics.
+    const audienceParam = req.nextUrl.searchParams.get('audience');
     let isAdmin = false;
     let callerRole: string | null = null;
     const supSessionFromCookie = verifySupervisorToken(
       req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
     );
-    if (supSessionFromCookie) {
+
+    if (audienceParam === 'supervisor' && supSessionFromCookie) {
       callerRole = 'supervisor';
     } else {
       const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
@@ -113,6 +119,10 @@ export async function GET(req: NextRequest) {
           // If session retrieval fails, treat as view-only (non-admin)
           isAdmin = false;
         }
+      }
+
+      if (!isAdmin && audienceParam !== 'admin' && supSessionFromCookie) {
+        callerRole = 'supervisor';
       }
     }
 

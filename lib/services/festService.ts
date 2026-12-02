@@ -6611,23 +6611,32 @@ class FestService {
     }));
   }
 
-  public async fetchAllTopics(force = false): Promise<Topic[]> {
-    return this.dedupeInFlight('topics', async () => {
+  public async fetchAllTopics(
+    force = false,
+    audience?: 'admin' | 'supervisor'
+  ): Promise<Topic[]> {
+    const cacheKey = audience ? `topics:${audience}` : 'topics';
+    const url = audience ? `/api/topics?audience=${audience}` : '/api/topics';
+    return this.dedupeInFlight(cacheKey, async () => {
       try {
-        const res = await fetch('/api/topics', {
+        const res = await fetch(url, {
+          credentials: 'same-origin',
           headers: { 'Cache-Control': 'no-cache' }
         });
         if (!res.ok) {
           console.warn('Failed to fetch topics:', res.statusText);
-          return this.getTopics();
+          return audience === 'supervisor' ? [] : this.getTopics();
         }
         const data = await res.json();
         const topics: Topic[] = data.topics || [];
+        if (audience === 'supervisor') {
+          return topics;
+        }
         this.setStorage('topics', topics);
         return this.getTopics();
       } catch (err) {
         console.warn('Error fetching topics:', err);
-        return this.getTopics();
+        return audience === 'supervisor' ? [] : this.getTopics();
       }
     }, force);
   }

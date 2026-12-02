@@ -89,7 +89,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     if (showIndicator) setIsSyncing(true);
     setItems(festService.getItems());
     try {
-      const freshTopics = await festService.fetchAllTopics();
+      const freshTopics = await festService.fetchAllTopics(true, 'admin');
       setTopics(freshTopics);
     } catch (err) {
       console.warn('Failed to refresh topics:', err);

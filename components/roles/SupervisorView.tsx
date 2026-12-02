@@ -216,7 +216,7 @@ export function SupervisorView({
   const [isLoadingAttendance, setIsLoadingAttendance] = useState(false);
   const [togglingRegIds, setTogglingRegIds] = useState<Set<string>>(new Set());
 
-  const [topics, setTopics] = useState<Topic[]>(() => festService.getTopics());
+  const [topics, setTopics] = useState<Topic[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>(() => festService.getSchedules());
   const [stages, setStages] = useState<Stage[]>(() => festService.getStages());
   const [isSyncing, setIsSyncing] = useState(false);
@@ -249,7 +249,7 @@ export function SupervisorView({
   const loadTopics = useCallback(async (showIndicator = false, force = false) => {
     if (showIndicator) setIsSyncing(true);
     try {
-      const fresh = await festService.fetchAllTopics(force);
+      const fresh = await festService.fetchAllTopics(force, 'supervisor');
       setTopics(fresh);
     } catch (err) {
       console.warn('Failed to fetch topics in supervisor portal:', err);
@@ -445,17 +445,43 @@ export function SupervisorView({
     }
   };
 
+  const lockLandscapeOrientation = async () => {
+    try {
+      const orientation = window.screen?.orientation as
+        | (ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+        | undefined;
+      if (orientation?.lock) {
+        await orientation.lock('landscape');
+      }
+    } catch {
+      // Orientation lock is unsupported on desktop / iOS Safari; CSS handles portrait & landscape
+    }
+  };
+
+  const unlockOrientation = () => {
+    try {
+      const orientation = window.screen?.orientation as
+        | (ScreenOrientation & { unlock?: () => void })
+        | undefined;
+      orientation?.unlock?.();
+    } catch {
+      // Ignore
+    }
+  };
+
   // Sync full-screen state with browser fullscreen API + Escape key
   useEffect(() => {
     const handleFsChange = () => {
       if (!document.fullscreenElement && isFullScreen) {
         // Keep overlay if user didn't press Esc, or close if browser exited fullscreen
         setIsFullScreen(false);
+        unlockOrientation();
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isFullScreen) {
         setIsFullScreen(false);
+        unlockOrientation();
       }
     };
     document.addEventListener('fullscreenchange', handleFsChange);
@@ -475,10 +501,12 @@ export function SupervisorView({
     } catch {
       // Fallback: fixed full-viewport overlay still renders cleanly
     }
+    await lockLandscapeOrientation();
   };
 
   const exitFullScreen = async () => {
     setIsFullScreen(false);
+    unlockOrientation();
     try {
       if (document.fullscreenElement && document.exitFullscreen) {
         await document.exitFullscreen();
@@ -733,10 +761,10 @@ export function SupervisorView({
 
   const fsTopicTextSizeClass = useMemo(() => {
     const count = fsDisplayedTopics.length;
-    if (count <= 2) return 'text-3xl sm:text-4xl';
-    if (count <= 4) return 'text-2xl sm:text-3xl';
-    if (count <= 6) return 'text-xl sm:text-2xl';
-    if (count <= 12) return 'text-lg sm:text-xl';
+    if (count <= 2) return 'text-2xl sm:text-3xl md:text-4xl';
+    if (count <= 4) return 'text-xl sm:text-2xl md:text-3xl';
+    if (count <= 6) return 'text-lg sm:text-xl md:text-2xl';
+    if (count <= 12) return 'text-base sm:text-lg md:text-xl';
     return 'text-base sm:text-lg';
   }, [fsDisplayedTopics.length]);
 
@@ -832,35 +860,58 @@ export function SupervisorView({
       {isFullScreen &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] h-screen w-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col overflow-hidden">
+          <div className="fixed inset-0 z-[9999] h-dvh w-full bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col overflow-hidden">
             {/* Top Bar */}
-            <header className="px-4 sm:px-6 py-3 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron)]">
+            <header className="px-3 sm:px-6 py-2.5 sm:py-3 [@media(max-height:500px)]:py-1.5 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 order-1">
+                <div className="hidden sm:flex p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron)] shrink-0">
                   <Sparkles className="w-5 h-5" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-lg sm:text-xl font-heading font-black tracking-tight">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                    <h1 className="text-base sm:text-xl font-heading font-black tracking-tight truncate">
                       Live Off-Stage Topics
                     </h1>
                     <Badge variant="saffron" size="sm">
                       {filteredTopics.length} Active
                     </Badge>
                   </div>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="hidden sm:block text-[11px] text-[var(--text-muted)]">
                     Presentation Schedule &amp; Time-Bounded Topics
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+              {/* Live IST Clock & Exit */}
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 lg:order-3">
+                <div className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-right">
+                  <div className="text-xs sm:text-xl font-mono font-black text-[var(--f-saffron)] tabular-nums leading-none">
+                    {liveClockTime}
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-mono font-semibold text-[var(--text-primary)] mt-0.5 sm:mt-1">
+                    {liveClockDate} (IST)
+                  </div>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={exitFullScreen}
+                  className="gap-1 sm:gap-1.5 px-2.5 sm:px-3"
+                  title="Exit full screen"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Exit</span>
+                </Button>
+              </div>
+
+              <div className="w-full lg:w-auto lg:ml-auto flex items-center gap-1.5 sm:gap-2.5 flex-wrap order-3 lg:order-2">
                 {/* Layout Mode Toggle: Fit All vs Paged Auto-Rotate */}
-                <div className="inline-flex items-center rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5">
+                <div className="inline-flex items-center rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setFsLayoutMode('fit')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
                       fsLayoutMode === 'fit'
                         ? 'bg-[var(--f-saffron)] text-black'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -876,7 +927,7 @@ export function SupervisorView({
                       setFsLayoutMode('paged');
                       setFsPage(0);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
                       fsLayoutMode === 'paged'
                         ? 'bg-[var(--f-saffron)] text-black'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -890,7 +941,7 @@ export function SupervisorView({
 
                 {/* Paged Controls */}
                 {fsLayoutMode === 'paged' && fsTotalPages > 1 && (
-                  <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2 py-1">
+                  <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-1.5 sm:px-2 py-0.5 sm:py-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => setFsPage(prev => (prev - 1 + fsTotalPages) % fsTotalPages)}
@@ -923,11 +974,11 @@ export function SupervisorView({
 
                 {/* Multi-select Phase Filter in Full Screen */}
                 {availablePhases.length > 0 && (
-                  <div className="inline-flex items-center gap-1 flex-wrap rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-1">
+                  <div className="inline-flex items-center gap-1 flex-wrap rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 sm:p-1 max-w-full">
                     <button
                       type="button"
                       onClick={() => setSelectedPhases([])}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
                         selectedPhases.length === 0
                           ? 'bg-[var(--f-saffron)] text-black'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -942,7 +993,7 @@ export function SupervisorView({
                           key={ph}
                           type="button"
                           onClick={() => togglePhase(ph)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                          className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
                             isSelected
                               ? 'bg-[var(--f-saffron)] text-black'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -954,31 +1005,11 @@ export function SupervisorView({
                     })}
                   </div>
                 )}
-
-                {/* Live IST Clock */}
-                <div className="px-3.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-right">
-                  <div className="text-base sm:text-xl font-mono font-black text-[var(--f-saffron)] tabular-nums leading-none">
-                    {liveClockTime}
-                  </div>
-                  <div className="text-xs font-mono font-semibold text-[var(--text-primary)] mt-1">
-                    {liveClockDate} (IST)
-                  </div>
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={exitFullScreen}
-                  className="gap-1.5"
-                >
-                  <Minimize2 className="w-4 h-4" />
-                  Exit
-                </Button>
               </div>
             </header>
 
             {/* Full-Screen Fit-to-Viewport Grid */}
-            <main className="flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto md:overflow-hidden">
+            <main className="flex-1 min-h-0 p-2.5 sm:p-4 overflow-y-auto [@media(min-width:768px)_and_(min-height:540px)]:overflow-hidden">
               {fsDisplayedTopics.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-3">
                   <FileText className="w-12 h-12 text-[var(--text-muted)] opacity-40" />
@@ -991,11 +1022,17 @@ export function SupervisorView({
                 </div>
               ) : (
                 <div
-                  className="grid gap-3 sm:gap-4 h-full w-full"
-                  style={{
-                    gridTemplateColumns: `repeat(${fsGridDims.cols}, minmax(0, 1fr))`,
-                    gridTemplateRows: `repeat(${fsGridDims.rows}, minmax(0, 1fr))`,
-                  }}
+                  className={`grid gap-3 sm:gap-4 w-full ${
+                    fsDisplayedTopics.length === 1
+                      ? 'grid-cols-1 min-h-full'
+                      : 'grid-cols-1 sm:grid-cols-2'
+                  } md:[grid-template-columns:repeat(var(--fs-cols),minmax(0,1fr))] [@media(min-width:768px)_and_(min-height:540px)]:h-full [@media(min-width:768px)_and_(min-height:540px)]:[grid-template-rows:repeat(var(--fs-rows),minmax(0,1fr))]`}
+                  style={
+                    {
+                      '--fs-cols': fsGridDims.cols,
+                      '--fs-rows': fsGridDims.rows,
+                    } as React.CSSProperties
+                  }
                 >
                   {fsDisplayedTopics.map(({ topic, schedule }) => {
                     const presentationTime = formatPresentationWindow(schedule);
@@ -1007,14 +1044,18 @@ export function SupervisorView({
                     return (
                       <div
                         key={topic.id}
-                        className={`min-h-0 overflow-hidden rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-4 border-t-[var(--f-saffron)] ${
-                          isCompactFs ? 'p-3 sm:p-3.5 gap-2' : 'p-4 sm:p-5 gap-3'
+                        className={`${
+                          fsDisplayedTopics.length > 1
+                            ? 'min-h-[240px] [@media(min-width:768px)_and_(min-height:540px)]:min-h-0'
+                            : 'min-h-0'
+                        } overflow-hidden rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-4 border-t-[var(--f-saffron)] ${
+                          isCompactFs ? 'p-3 sm:p-3.5 gap-2' : 'p-3.5 sm:p-5 gap-2.5 sm:gap-3'
                         } flex flex-col justify-between [box-shadow:var(--shadow-card),var(--glass-highlight)]`}
                       >
                         {/* Top Remaining Time Banner */}
                         {scheduleTiming && (
                           <div
-                            className={`px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2 shrink-0 ${
+                            className={`px-2.5 sm:px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 shrink-0 ${
                               scheduleTiming.state === 'active'
                                 ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
                                 : scheduleTiming.state === 'upcoming'
@@ -1022,11 +1063,11 @@ export function SupervisorView({
                                 : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)]'
                             }`}
                           >
-                            <div className="flex items-center gap-1.5 font-mono font-black text-sm sm:text-base tabular-nums truncate">
-                              <Clock className="w-4 h-4 shrink-0" />
+                            <div className="flex items-center gap-1.5 font-mono font-black text-xs sm:text-base tabular-nums truncate">
+                              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                               <span>{scheduleTiming.label}</span>
                             </div>
-                            <span className="font-mono text-[11px] font-semibold tabular-nums shrink-0 opacity-90">
+                            <span className="font-mono text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0 opacity-90">
                               {presentationTime}
                             </span>
                           </div>
@@ -1053,7 +1094,7 @@ export function SupervisorView({
                             <h2
                               className={`${
                                 isCompactFs ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
-                              } font-heading font-bold text-[var(--text-primary)] leading-tight truncate`}
+                              } font-heading font-bold text-[var(--text-primary)] leading-tight line-clamp-2 md:truncate`}
                               title={topic.item?.name_eng || `Subject #${topic.item_id}`}
                             >
                               {topic.item?.name_eng || `Subject #${topic.item_id}`}
