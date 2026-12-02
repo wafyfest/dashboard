@@ -599,7 +599,10 @@ class FestService {
 
           let regData = allRegData;
 
-          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
+          const isSupervisorRoute =
+            typeof window !== 'undefined' && window.location.pathname.startsWith('/supervisor');
+
+          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined' && !isSupervisorRoute) {
             try {
               const apiParam = collegeAfflNo ? `?collegeAfflNo=${collegeAfflNo}` : '';
               const res = await fetch(`/api/registrations${apiParam}`);
@@ -6596,6 +6599,7 @@ class FestService {
     outing_time: string;
     closing_time?: string | null;
     hide?: boolean;
+    hide_supervisor?: boolean;
     topic?: string | null;
     description?: string | null;
   }): Promise<{ success: boolean; topic?: Topic; error?: string }> {
@@ -6624,6 +6628,7 @@ class FestService {
       outing_time?: string;
       closing_time?: string | null;
       hide?: boolean;
+      hide_supervisor?: boolean;
       topic?: string | null;
       description?: string | null;
     }
@@ -6665,6 +6670,13 @@ class FestService {
 
   public async toggleTopicHide(id: number, hide: boolean): Promise<{ success: boolean; topic?: Topic; error?: string }> {
     return this.updateTopic(id, { hide });
+  }
+
+  public async toggleTopicHideSupervisor(
+    id: number,
+    hide_supervisor: boolean
+  ): Promise<{ success: boolean; topic?: Topic; error?: string }> {
+    return this.updateTopic(id, { hide_supervisor });
   }
 }
 

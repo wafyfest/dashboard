@@ -71,6 +71,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const [formOutingTime, setFormOutingTime] = useState<string>('');
   const [formClosingTime, setFormClosingTime] = useState<string>('');
   const [formHide, setFormHide] = useState<boolean>(false);
+  const [formHideSupervisor, setFormHideSupervisor] = useState<boolean>(false);
   const [formTopic, setFormTopic] = useState<string>('');
   const [itemSearchQuery, setItemSearchQuery] = useState<string>('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -111,6 +112,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     setFormOutingTime(now.toISOString().slice(0, 16));
     setFormClosingTime('');
     setFormHide(false);
+    setFormHideSupervisor(false);
     setFormTopic('');
     setItemSearchQuery('');
     setFormError(null);
@@ -141,6 +143,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
       setFormClosingTime('');
     }
     setFormHide(Boolean(topic.hide));
+    setFormHideSupervisor(Boolean(topic.hide_supervisor));
     setFormTopic(topic.topic || '');
     setItemSearchQuery('');
     setFormError(null);
@@ -261,6 +264,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
           outing_time: outingDate.toISOString(),
           closing_time: closingIso,
           hide: formHide,
+          hide_supervisor: formHideSupervisor,
           topic: formTopic.trim() || null
         });
 
@@ -275,6 +279,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
           outing_time: outingDate.toISOString(),
           closing_time: closingIso,
           hide: formHide,
+          hide_supervisor: formHideSupervisor,
           topic: formTopic.trim() || null
         });
 
@@ -294,7 +299,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     }
   };
 
-  // Quick Toggle Hide
+  // Quick Toggle Hide (College)
   const handleToggleHide = async (topic: Topic) => {
     const newHide = !topic.hide;
     try {
@@ -307,6 +312,22 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
       }
     } catch (err: any) {
       alert(err.message || 'Failed to update topic visibility');
+    }
+  };
+
+  // Quick Toggle Hide (Supervisor)
+  const handleToggleHideSupervisor = async (topic: Topic) => {
+    const newHideSup = !topic.hide_supervisor;
+    try {
+      const res = await festService.toggleTopicHideSupervisor(topic.id, newHideSup);
+      if (res.success) {
+        await loadData();
+        if (onRefresh) onRefresh();
+      } else {
+        alert(res.error || 'Failed to update supervisor visibility');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to update supervisor visibility');
     }
   };
 
@@ -545,7 +566,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         <Card className="p-4 bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl">
           <div className="flex items-center justify-between text-rose-500">
             <span className="text-xs font-heading font-bold uppercase tracking-wider">
-              Concealed (Hide = true)
+              Hidden from Colleges
             </span>
             <EyeOff className="w-4 h-4" />
           </div>
@@ -724,20 +745,29 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                       {/* Live Visibility & Status Badge */}
                       <TableCell className="align-top py-3.5">
                         <div className="space-y-2">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                              topic.hide
-                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                                : status.variant === 'success'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                            }`}
-                          >
-                            <StatusIcon className="w-3 h-3" />
-                            {status.label}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                topic.hide
+                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                  : status.variant === 'success'
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                              }`}
+                            >
+                              <StatusIcon className="w-3 h-3" />
+                              {status.label}
+                            </span>
 
-                          <div>
+                            {topic.hide_supervisor && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                                <EyeOff className="w-2.5 h-2.5" />
+                                Supervisor Hidden
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col gap-1">
                             <button
                               type="button"
                               onClick={() => handleToggleHide(topic)}
@@ -751,12 +781,39 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                               {topic.hide ? (
                                 <>
                                   <Eye className="w-3 h-3" />
-                                  <span>Unhide</span>
+                                  <span>Unhide College</span>
                                 </>
                               ) : (
                                 <>
                                   <EyeOff className="w-3 h-3" />
-                                  <span>Set Hide</span>
+                                  <span>Hide College</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleHideSupervisor(topic)}
+                              className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
+                                topic.hide_supervisor
+                                  ? 'text-emerald-600 hover:text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--text-muted)] hover:text-rose-500'
+                              }`}
+                              title={
+                                topic.hide_supervisor
+                                  ? 'Click to unhide from supervisors'
+                                  : 'Click to hide from supervisors'
+                              }
+                            >
+                              {topic.hide_supervisor ? (
+                                <>
+                                  <Eye className="w-3 h-3" />
+                                  <span>Unhide Supervisor</span>
+                                </>
+                              ) : (
+                                <>
+                                  <EyeOff className="w-3 h-3" />
+                                  <span>Hide Supervisor</span>
                                 </>
                               )}
                             </button>
@@ -949,22 +1006,41 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
               </div>
             </div>
 
-            {/* Hide Toggle */}
-            <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-1">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formHide}
-                  onChange={e => setFormHide(e.target.checked)}
-                  className="w-4 h-4 rounded text-[var(--f-saffron)] focus:ring-[var(--f-saffron)] border-[var(--border-subtle)]"
-                />
-                <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
-                  Hide from College Portal (hide = true)
-                </span>
-              </label>
-              <p className="text-[11px] text-[var(--text-muted)] pl-6">
-                When enabled, colleges will not be able to see this topic even after the allocated outing time has arrived.
-              </p>
+            {/* Hide Toggles (Independent for College & Supervisor) */}
+            <div className="space-y-2.5">
+              <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formHide}
+                    onChange={e => setFormHide(e.target.checked)}
+                    className="w-4 h-4 rounded text-[var(--f-saffron)] focus:ring-[var(--f-saffron)] border-[var(--border-subtle)]"
+                  />
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    Hide from College Portal
+                  </span>
+                </label>
+                <p className="text-[11px] text-[var(--text-muted)] pl-6">
+                  Keep this topic hidden from colleges even after its scheduled release time. This does not affect supervisors.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formHideSupervisor}
+                    onChange={e => setFormHideSupervisor(e.target.checked)}
+                    className="w-4 h-4 rounded text-[var(--f-saffron)] focus:ring-[var(--f-saffron)] border-[var(--border-subtle)]"
+                  />
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    Hide from Supervisor Portal
+                  </span>
+                </label>
+                <p className="text-[11px] text-[var(--text-muted)] pl-6">
+                  Keep this topic hidden from supervisors even when the event is active. This does not affect colleges.
+                </p>
+              </div>
             </div>
 
             {/* Optional Topic Text / Description */}

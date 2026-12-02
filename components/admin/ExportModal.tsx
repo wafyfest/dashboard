@@ -403,6 +403,17 @@ export function ExportModal({
           ? 'submission'
           : 'prefest_all';
 
+      if (preFestFileFormat === 'pdf') {
+        if (scope === 'specific' && currentEvent) {
+          const safeCode = currentEvent.item_code || currentEvent.code || `Item_${currentEvent.item_id}`;
+          return `${safeCode}_${typePrefix}_entry_list_${timestamp}.pdf`;
+        }
+        if (packaging === 'separate') {
+          return `PreFest_Entry_Lists_${typePrefix.toUpperCase()}_PDFs_${timestamp}.zip`;
+        }
+        return `${typePrefix}_entry_lists_combined_${timestamp}.pdf`;
+      }
+
       if (scope === 'specific' && currentEvent) {
         const safeCode = currentEvent.item_code || currentEvent.code || `Item_${currentEvent.item_id}`;
         return `${safeCode}_${typePrefix}_links_${timestamp}.csv`;
@@ -492,6 +503,7 @@ export function ExportModal({
 
   // Perform Export Execution
   const handleExecuteExport = async () => {
+  const handleExecuteExport = async () => {
     setIsExporting(true);
     try {
       // 0. SCREENING LINKS PDF (SINGLE EVENT, COMBINED MULTI-EVENT PDF, OR SEPARATE PDFs ZIP)
@@ -560,6 +572,49 @@ export function ExportModal({
 
         if (targetRegs.length === 0) {
           alert('No registrations found for the selected pre-fest event scope.');
+          return;
+        }
+
+        // 1A. OFFICIAL ENTRY LIST PDF (SINGLE EVENT, COMBINED MULTI-PAGE PDF, OR ZIP OF PER-EVENT PDFs)
+        if (preFestFileFormat === 'pdf') {
+          const sections = targetItems
+            .map(itm => ({
+              item: itm,
+              rows: buildScreeningEntryRows(itm, registrations, submissions, students)
+            }))
+            .filter(s => scope === 'specific' || s.rows.length > 0);
+
+          if (sections.length === 0) {
+            alert('No registered entries found to export into PDF.');
+            return;
+          }
+
+          if (scope === 'specific') {
+            const doc = await generateScreeningEntryListPdf(sections[0]);
+            doc.save(previewFilename);
+            onClose();
+            return;
+          }
+
+          if (packaging === 'separate') {
+            const zipFiles: ZipFileEntry[] = [];
+            for (const section of sections) {
+              const doc = await generateScreeningEntryListPdf(section);
+              const codeStr = section.item.item_code || section.item.code || `ITM_${section.item.item_id}`;
+              const nameStr = sanitizeFileName(section.item.name_eng || section.item.name || 'Event');
+              zipFiles.push({
+                name: `${codeStr}_${nameStr}_entry_list.pdf`,
+                content: new Uint8Array(doc.output('arraybuffer'))
+              });
+            }
+            downloadZip(previewFilename, zipFiles);
+            onClose();
+            return;
+          }
+
+          const combinedDoc = await generateCombinedScreeningEntryListPdf(sections);
+          combinedDoc.save(previewFilename);
+          onClose();
           return;
         }
 
