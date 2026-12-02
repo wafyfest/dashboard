@@ -761,11 +761,20 @@ export function SupervisorView({
 
   const fsTopicTextSizeClass = useMemo(() => {
     const count = fsDisplayedTopics.length;
-    if (count <= 2) return 'text-2xl sm:text-3xl md:text-4xl';
-    if (count <= 4) return 'text-xl sm:text-2xl md:text-3xl';
-    if (count <= 6) return 'text-lg sm:text-xl md:text-2xl';
-    if (count <= 12) return 'text-base sm:text-lg md:text-xl';
-    return 'text-base sm:text-lg';
+    if (count <= 2) return 'text-2xl sm:text-4xl md:text-5xl';
+    if (count <= 4) return 'text-xl sm:text-3xl md:text-4xl';
+    if (count <= 6) return 'text-lg sm:text-2xl md:text-3xl';
+    if (count <= 12) return 'text-base sm:text-xl md:text-2xl';
+    return 'text-sm sm:text-lg md:text-xl';
+  }, [fsDisplayedTopics.length]);
+
+  const fsTimeLeftTextSizeClass = useMemo(() => {
+    const count = fsDisplayedTopics.length;
+    if (count <= 2) return 'text-3xl sm:text-5xl md:text-6xl';
+    if (count <= 4) return 'text-2xl sm:text-4xl md:text-5xl';
+    if (count <= 6) return 'text-xl sm:text-3xl md:text-4xl';
+    if (count <= 12) return 'text-lg sm:text-2xl md:text-3xl';
+    return 'text-base sm:text-xl md:text-2xl';
   }, [fsDisplayedTopics.length]);
 
   if (isCheckingVerification) {
@@ -883,12 +892,12 @@ export function SupervisorView({
               </div>
 
               {/* Live IST Clock & Exit */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 lg:order-3">
-                <div className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-right">
-                  <div className="text-xs sm:text-xl font-mono font-black text-[var(--f-saffron)] tabular-nums leading-none">
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0 order-2 lg:order-3">
+                <div className="px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-2xl bg-[var(--bg-subtle)] border border-amber-500/35 text-right shadow-sm">
+                  <div className="text-xl sm:text-3xl lg:text-4xl font-mono font-black text-[var(--f-saffron)] tabular-nums leading-none tracking-tight">
                     {liveClockTime}
                   </div>
-                  <div className="text-[10px] sm:text-xs font-mono font-semibold text-[var(--text-primary)] mt-0.5 sm:mt-1">
+                  <div className="text-xs sm:text-sm lg:text-base font-mono font-bold text-[var(--text-primary)] mt-1 sm:mt-1.5 leading-none">
                     {liveClockDate} (IST)
                   </div>
                 </div>
@@ -1052,30 +1061,9 @@ export function SupervisorView({
                           isCompactFs ? 'p-3 sm:p-3.5 gap-2' : 'p-3.5 sm:p-5 gap-2.5 sm:gap-3'
                         } flex flex-col justify-between [box-shadow:var(--shadow-card),var(--glass-highlight)]`}
                       >
-                        {/* Top Remaining Time Banner */}
-                        {scheduleTiming && (
-                          <div
-                            className={`px-2.5 sm:px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 shrink-0 ${
-                              scheduleTiming.state === 'active'
-                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                                : scheduleTiming.state === 'upcoming'
-                                ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300'
-                                : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5 font-mono font-black text-xs sm:text-base tabular-nums truncate">
-                              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                              <span>{scheduleTiming.label}</span>
-                            </div>
-                            <span className="font-mono text-[10px] sm:text-[11px] font-semibold tabular-nums shrink-0 opacity-90">
-                              {presentationTime}
-                            </span>
-                          </div>
-                        )}
-
                         {/* Top Header & Event Name */}
-                        <div className="min-h-0 flex flex-col gap-1.5 flex-1">
-                          <div className="flex items-center justify-between gap-1.5 flex-wrap shrink-0">
+                        <div className="shrink-0 flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-500/15 text-[var(--f-saffron-text)] border border-amber-500/30">
                                 {topic.item?.item_code || `ITM-${topic.item_id}`}
@@ -1090,7 +1078,7 @@ export function SupervisorView({
                             {schedule?.status && <StageStatusBadge status={schedule.status} />}
                           </div>
 
-                          <div className="shrink-0">
+                          <div>
                             <h2
                               className={`${
                                 isCompactFs ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
@@ -1105,6 +1093,40 @@ export function SupervisorView({
                               </p>
                             )}
                           </div>
+                        </div>
+
+                        {/* Equal 50/50 Split: Time Left & Topic */}
+                        <div className="flex-1 min-h-0 flex flex-col gap-2 sm:gap-3">
+                          {scheduleTiming && (
+                            <div
+                              className={`flex-1 min-h-0 px-3 sm:px-4 py-2 sm:py-3 rounded-xl border flex flex-col items-center justify-center text-center gap-1 overflow-hidden ${
+                                scheduleTiming.state === 'active'
+                                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                                  : scheduleTiming.state === 'upcoming'
+                                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                                  : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-muted)]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 text-[10px] sm:text-xs uppercase tracking-wider font-mono font-bold opacity-85 shrink-0">
+                                <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                <span>
+                                  {scheduleTiming.state === 'active'
+                                    ? 'Time Remaining'
+                                    : scheduleTiming.state === 'upcoming'
+                                    ? 'Starts In'
+                                    : 'Status'}
+                                </span>
+                              </div>
+                              <div
+                                className={`${fsTimeLeftTextSizeClass} font-mono font-black tabular-nums leading-none tracking-tight`}
+                              >
+                                {scheduleTiming.label}
+                              </div>
+                              <div className="font-mono text-[11px] sm:text-xs font-semibold tabular-nums opacity-90 shrink-0">
+                                {schedule ? `${formatScheduleDate(schedule)} • ${presentationTime}` : presentationTime}
+                              </div>
+                            </div>
+                          )}
 
                           {/* Topic Box */}
                           <div
@@ -1112,7 +1134,7 @@ export function SupervisorView({
                               isCompactFs ? 'p-3' : 'p-4'
                             } rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-y-auto`}
                           >
-                            <div className="text-[10px] uppercase tracking-wider font-mono text-[var(--text-muted)] mb-1 shrink-0">
+                            <div className="text-[10px] sm:text-xs uppercase tracking-wider font-mono text-[var(--text-muted)] mb-1 shrink-0">
                               Topic / Prompt
                             </div>
                             <p
@@ -1123,18 +1145,20 @@ export function SupervisorView({
                           </div>
                         </div>
 
-                        {/* Presentation Time Footer */}
-                        <div className="pt-2 border-t border-[var(--border-subtle)] text-xs shrink-0">
-                          <div className="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between flex-wrap gap-1.5 min-w-0">
-                            <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-[var(--text-muted)] shrink-0">
-                              <Clock className="w-3.5 h-3.5 text-[var(--f-saffron)] shrink-0" />
-                              <span>Presentation</span>
-                            </div>
-                            <div className="font-mono font-bold text-xs sm:text-sm text-[var(--text-primary)] tabular-nums">
-                              {schedule ? `${formatScheduleDate(schedule)} • ${presentationTime}` : presentationTime}
+                        {/* Presentation Time Footer (only when scheduleTiming is absent) */}
+                        {!scheduleTiming && (
+                          <div className="pt-2 border-t border-[var(--border-subtle)] text-xs shrink-0">
+                            <div className="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between flex-wrap gap-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-[var(--text-muted)] shrink-0">
+                                <Clock className="w-3.5 h-3.5 text-[var(--f-saffron)] shrink-0" />
+                                <span>Presentation</span>
+                              </div>
+                              <div className="font-mono font-bold text-xs sm:text-sm text-[var(--text-primary)] tabular-nums">
+                                {schedule ? `${formatScheduleDate(schedule)} • ${presentationTime}` : presentationTime}
+                              </div>
                             </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}
