@@ -3576,10 +3576,13 @@ class FestService {
     return logs;
   }
 
+  private static readonly AUDIT_LOGGING_ENABLED = false;
+
   private static readonly AUDIT_LOG_LIST_COLUMNS =
     'id, action_type, category, severity, actor_role, actor_name, college_affl_no, item_id, target_id, description, ip_address, created_at';
 
   public async fetchSystemAuditLogs(limit = 200, beforeCreatedAt?: string): Promise<SystemAuditLog[]> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) return [];
     if (!supabase) return this.getSystemAuditLogs();
     try {
       let query = supabase
@@ -3606,6 +3609,7 @@ class FestService {
   }
 
   public async fetchSystemAuditLogDetails(id: string): Promise<Record<string, any> | null> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) return null;
     if (!supabase || !id) return null;
     try {
       const { data, error } = await supabase
@@ -3634,6 +3638,10 @@ class FestService {
     description: string;
     details?: Record<string, any>;
   }): Promise<{ success: boolean; error?: string }> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) {
+      return { success: true };
+    }
+
     const newLog: SystemAuditLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       action_type: event.action_type,

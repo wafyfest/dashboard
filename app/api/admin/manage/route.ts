@@ -20,28 +20,8 @@ export async function POST(req: NextRequest) {
       ]);
       if (!auth.ok) return auth.response;
 
-      const log = body?.log;
-      if (!log || typeof log !== 'object') {
-        return NextResponse.json({ error: 'Invalid audit log payload.' }, { status: 400 });
-      }
-
-      const sanitizedLog = {
-        action_type: log.action_type,
-        category: log.category,
-        severity: log.severity,
-        actor_role: auth.role,
-        actor_name: log.actor_name,
-        college_affl_no:
-          auth.role === 'college' ? auth.collegeAfflNo : (log.college_affl_no ?? null),
-        item_id: log.item_id ?? null,
-        target_id: log.target_id ?? null,
-        description: log.description,
-        details: log.details ?? {},
-      };
-
-      const { error } = await auth.db.from('system_audit_logs').insert([sanitizedLog]);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ success: true });
+      // Temporarily disabled to reduce Postgres load
+      return NextResponse.json({ success: true, disabled: true });
     }
 
     if (action === 'update_schedule_status') {
