@@ -4,9 +4,25 @@ import { createClient as createServerSupabase } from '@/lib/server';
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
 import { isSupervisorAllowedEvent } from '@/lib/types/fest';
 import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
+import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+async function syncTopicToSupervisorDb(action: 'upsert' | 'delete', rowOrId: any) {
+  if (!isSupervisorDbConfigured()) return;
+  const supDb = getSupervisorDb();
+  if (!supDb) return;
+  try {
+    if (action === 'delete') {
+      await supDb.from('topics').delete().eq('id', rowOrId);
+    } else if (rowOrId) {
+      await supDb.from('topics').upsert(rowOrId, { onConflict: 'id' });
+    }
+  } catch (err) {
+    console.warn('[topics] Failed to mirror topic change to Supervisor DB:', err);
+  }
+}
 
 function getAdminClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -68,36 +84,46 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Supabase admin client unavailable' }, { status: 503 });
     }
 
-    // Determine caller role from session cookie (skip Auth round-trip for anonymous visitors)
+    // Determine caller role: check signed supervisor cookie first (avoids main DB auth round-trip)
     let isAdmin = false;
     let callerRole: string | null = null;
-    const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
-    if (hasAuthCookie) {
-      try {
-        const sessionClient = await createServerSupabase();
-        const { data: { user } } = await sessionClient.auth.getUser();
-        if (user) {
-          const { data: profile } = await sessionClient
-            .from('profiles')
-            .select('role')
-            .eq('id', user.id)
-            .maybeSingle();
-          callerRole = profile?.role ? String(profile.role) : null;
-          if (callerRole === 'admin' || callerRole === 'convenor') {
-            isAdmin = true;
+    const supSessionFromCookie = verifySupervisorToken(
+      req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
+    );
+    if (supSessionFromCookie) {
+      callerRole = 'supervisor';
+    } else {
+      const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
+      if (hasAuthCookie) {
+        try {
+          const sessionClient = await createServerSupabase();
+          const { data: { user } } = await sessionClient.auth.getUser();
+          if (user) {
+            const { data: profile } = await sessionClient
+              .from('profiles')
+              .select('role')
+              .eq('id', user.id)
+              .maybeSingle();
+            callerRole = profile?.role ? String(profile.role) : null;
+            if (callerRole === 'admin' || callerRole === 'convenor') {
+              isAdmin = true;
+            }
           }
+        } catch {
+          // If session retrieval fails, treat as view-only (non-admin)
+          isAdmin = false;
         }
-      } catch {
-        // If session retrieval fails, treat as view-only (non-admin)
-        isAdmin = false;
       }
     }
 
+    // Route supervisor topic reads to the dedicated Supervisor DB
+    const queryDb = callerRole === 'supervisor' ? (getSupervisorDb() ?? adminDb) : adminDb;
+
     // Fetch topics from database
     const nowIso = new Date().toISOString();
-    const hasClosingCol = await checkHasClosingTimeColumn(adminDb);
-    const hasHideSupCol = await checkHasHideSupervisorColumn(adminDb);
-    let query = adminDb.from('topics').select('*');
+    const hasClosingCol = callerRole === 'supervisor' ? true : await checkHasClosingTimeColumn(queryDb);
+    const hasHideSupCol = callerRole === 'supervisor' ? true : await checkHasHideSupervisorColumn(queryDb);
+    let query = queryDb.from('topics').select('*');
 
     if (!isAdmin) {
       // Non-admin view-only filter:
@@ -129,7 +155,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Resolve event details for each topic
-    const { data: eventsData } = await adminDb
+    const { data: eventsData } = await queryDb
       .from('events')
       .select('item_id, item_code, name_eng, name_mal, phase, category, mode, is_submission, is_screening');
 
@@ -157,11 +183,11 @@ export async function GET(req: NextRequest) {
       }
 
       const [{ data: regsData }, { data: attData }] = await Promise.all([
-        adminDb
+        queryDb
           .from('registrations')
           .select('item_id')
           .eq('college_affl_no', supSession.college_affl_no),
-        adminDb
+        queryDb
           .from('supervisor_attendance')
           .select('item_id')
           .eq('college_affl_no', supSession.college_affl_no)
@@ -282,6 +308,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    await syncTopicToSupervisorDb('upsert', data);
+
     // Attach item details
     const { data: ev } = await auth.db
       .from('events')
@@ -378,6 +406,8 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    await syncTopicToSupervisorDb('upsert', data);
+
     // Resolve event details
     let ev = null;
     if (data?.item_id) {
@@ -427,6 +457,8 @@ export async function DELETE(req: NextRequest) {
       console.error('Error deleting topic:', error.message);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await syncTopicToSupervisorDb('delete', id);
 
     return NextResponse.json({ success: true, deletedId: id });
   } catch (err: any) {

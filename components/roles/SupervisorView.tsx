@@ -217,6 +217,8 @@ export function SupervisorView({
   const [togglingRegIds, setTogglingRegIds] = useState<Set<string>>(new Set());
 
   const [topics, setTopics] = useState<Topic[]>(() => festService.getTopics());
+  const [schedules, setSchedules] = useState<Schedule[]>(() => festService.getSchedules());
+  const [stages, setStages] = useState<Stage[]>(() => festService.getStages());
   const [isSyncing, setIsSyncing] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
   const [isFullScreen, setIsFullScreen] = useState(false);
@@ -303,12 +305,28 @@ export function SupervisorView({
     };
   }, []);
 
+  const loadSchedule = useCallback(async () => {
+    try {
+      const res = await fetch('/api/supervisor/schedule', {
+        credentials: 'same-origin',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.schedules)) setSchedules(data.schedules);
+        if (Array.isArray(data.stages)) setStages(data.stages);
+      }
+    } catch (err) {
+      console.warn('Failed to load supervisor schedule:', err);
+    }
+  }, []);
+
   const syncAllFromServer = useCallback(
     async (showIndicator = false) => {
       if (showIndicator) setIsSyncing(true);
       try {
         await Promise.all([
-          festService.syncWithSupabase(undefined, true),
+          loadSchedule(),
           loadTopics(false, true),
           loadAttendance(),
         ]);
@@ -319,40 +337,34 @@ export function SupervisorView({
         if (showIndicator) setIsSyncing(false);
       }
     },
-    [loadTopics, loadAttendance, triggerRefresh]
+    [loadSchedule, loadTopics, loadAttendance, triggerRefresh]
   );
 
   useEffect(() => {
     if (!verifiedSession) return;
     loadAttendance();
     loadTopics(false, true);
-    festService
-      .syncWithSupabase(undefined, true)
-      .then(() => triggerRefresh())
-      .catch(() => {});
+    loadSchedule();
 
     const intervalId = setInterval(() => {
-      festService
-        .syncWithSupabase(undefined, false)
-        .then(() => triggerRefresh())
-        .catch(() => {});
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      loadSchedule();
       loadTopics(false, true);
-    }, 30_000);
+    }, 60_000);
 
-    const handleFocus = () => {
-      festService
-        .syncWithSupabase(undefined, false)
-        .then(() => triggerRefresh())
-        .catch(() => {});
-      loadTopics(false, true);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadSchedule();
+        loadTopics(false, true);
+      }
     };
-    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       clearInterval(intervalId);
-      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [verifiedSession, loadAttendance, loadTopics, triggerRefresh]);
+  }, [verifiedSession, loadAttendance, loadTopics, loadSchedule]);
 
   const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,8 +488,7 @@ export function SupervisorView({
     }
   };
 
-  const schedules = useMemo(() => festService.getSchedules(), [refreshKey]);
-  const stages = useMemo(() => festService.getStages(), [refreshKey]);
+  // schedules & stages are loaded from /api/supervisor/schedule into state above
 
   const stageMap = useMemo(() => {
     const map = new Map<string, Stage>();

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireServerRole } from '@/lib/serverAuth';
-import { getClientIp, rateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
+import { getSupervisorDb } from '@/lib/supervisorDb';
+import { getClientIp, rateLimit, rateLimitHeaders } from '@/lib/rateLimit';
 import {
   SUPERVISOR_TOKEN_COOKIE,
   SUPERVISOR_SESSION_MAX_AGE_SEC,
@@ -19,9 +19,6 @@ const VERIFY_WINDOW_MS = 15 * 60 * 1000;
  * Returns the currently verified supervisor code & assigned college from the signed HTTP-only cookie.
  */
 export async function GET(req: NextRequest) {
-  const auth = await requireServerRole(['supervisor', 'admin']);
-  if (!auth.ok) return auth.response;
-
   const token = req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value;
   const session = verifySupervisorToken(token);
 
@@ -44,11 +41,8 @@ export async function GET(req: NextRequest) {
  * Verifies supervisor code + CIC number against public.supervisor_codes and binds the session cookie.
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireServerRole(['supervisor', 'admin']);
-  if (!auth.ok) return auth.response;
-
   const ip = getClientIp(req);
-  const rl = await rateLimitAsync({
+  const rl = rateLimit({
     key: `supervisor-verify:${ip}`,
     limit: VERIFY_LIMIT,
     windowMs: VERIFY_WINDOW_MS,
@@ -81,7 +75,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: sup, error: supErr } = await auth.db
+  const supDb = getSupervisorDb();
+  if (!supDb) {
+    return NextResponse.json(
+      { error: 'Supervisor database is not configured.' },
+      { status: 503 }
+    );
+  }
+
+  const { data: sup, error: supErr } = await supDb
     .from('supervisor_codes')
     .select('code, cic_no, supervisor_name, college_affl_no, is_active')
     .eq('code', code)
@@ -105,7 +107,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: college } = await auth.db
+  const { data: college } = await supDb
     .from('colleges')
     .select('affl_no, name, short_name')
     .eq('affl_no', sup.college_affl_no)
@@ -150,9 +152,6 @@ export async function POST(req: NextRequest) {
  * Clears the verified supervisor session cookie.
  */
 export async function DELETE() {
-  const auth = await requireServerRole(['supervisor', 'admin']);
-  if (!auth.ok) return auth.response;
-
   const response = NextResponse.json({ verified: false });
   response.cookies.set(SUPERVISOR_TOKEN_COOKIE, '', {
     httpOnly: true,

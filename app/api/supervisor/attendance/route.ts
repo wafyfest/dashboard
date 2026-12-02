@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireServerRole } from '@/lib/serverAuth';
+import { getSupervisorDb } from '@/lib/supervisorDb';
 import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
 import { isSupervisorAllowedEvent } from '@/lib/types/fest';
 
@@ -11,9 +11,6 @@ export const dynamic = 'force-dynamic';
  * Returns off-stage registrations & per-student attendance for the verified supervisor's assigned college.
  */
 export async function GET(req: NextRequest) {
-  const auth = await requireServerRole(['supervisor', 'admin']);
-  if (!auth.ok) return auth.response;
-
   const session = verifySupervisorToken(req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value);
   if (!session) {
     return NextResponse.json(
@@ -23,6 +20,10 @@ export async function GET(req: NextRequest) {
   }
 
   const collegeAfflNo = session.college_affl_no;
+  const supDb = getSupervisorDb();
+  if (!supDb) {
+    return NextResponse.json({ error: 'Supervisor database is not configured.' }, { status: 503 });
+  }
 
   try {
     const [
@@ -31,19 +32,19 @@ export async function GET(req: NextRequest) {
       { data: studentsData, error: stErr },
       { data: attendanceData, error: attErr },
     ] = await Promise.all([
-      auth.db
+      supDb
         .from('registrations')
         .select('id, item_id, college_affl_no, chest_no, cic_no, screening_status')
         .eq('college_affl_no', collegeAfflNo)
         .order('created_at', { ascending: true }),
-      auth.db
+      supDb
         .from('events')
         .select('item_id, item_code, name_eng, name_mal, phase, category, mode, is_submission, is_screening'),
-      auth.db
+      supDb
         .from('students')
         .select('id, name, cic_no')
         .eq('college_affl_no', collegeAfflNo),
-      auth.db
+      supDb
         .from('supervisor_attendance')
         .select('registration_id, item_id, is_present, marked_by_code, marked_at')
         .eq('college_affl_no', collegeAfflNo),
@@ -111,9 +112,6 @@ export async function GET(req: NextRequest) {
  * Marks a student's registration present/absent for the verified supervisor's assigned college.
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireServerRole(['supervisor', 'admin']);
-  if (!auth.ok) return auth.response;
-
   const session = verifySupervisorToken(req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value);
   if (!session) {
     return NextResponse.json(
@@ -146,8 +144,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const supDb = getSupervisorDb();
+  if (!supDb) {
+    return NextResponse.json({ error: 'Supervisor database is not configured.' }, { status: 503 });
+  }
+
   // Ensure the registration actually belongs to the verified college
-  const { data: reg, error: regErr } = await auth.db
+  const { data: reg, error: regErr } = await supDb
     .from('registrations')
     .select('id, item_id, college_affl_no, chest_no, cic_no')
     .eq('id', registrationId)
@@ -166,7 +169,7 @@ export async function POST(req: NextRequest) {
   }
 
   const nowIso = new Date().toISOString();
-  const { error: upsertErr } = await auth.db
+  const { error: upsertErr } = await supDb
     .from('supervisor_attendance')
     .upsert(
       {

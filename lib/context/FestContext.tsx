@@ -38,7 +38,13 @@ function isStudentRoute(): boolean {
 function isPublicAuthOrStaticRoute(): boolean {
   if (typeof window === 'undefined') return false;
   const p = window.location.pathname;
-  return p === '/login' || p === '/student-login' || p === '/privacy';
+  return (
+    p === '/login' ||
+    p === '/student-login' ||
+    p === '/privacy' ||
+    p === '/supervisor' ||
+    p.startsWith('/supervisor/')
+  );
 }
 
 function readStudentSessionFromStorage(): { afflNo: number } | null {
@@ -256,6 +262,11 @@ export function FestProvider({ children }: { children: ReactNode }) {
       setIsAuthenticated(true);
       setIsLoadingAuth(false);
       setFestSettings(festService.getFestSettings());
+
+      // Supervisors use the dedicated Supervisor DB; skip main DB full sync
+      if (role === 'supervisor') {
+        return true;
+      }
 
       // Fast non-blocking background sync so full DB sync doesn't freeze the dashboard loading screen
       festService.syncWithSupabase(undefined, forceSync).then(connected => {

@@ -1,8 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
+import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+async function syncScheduleToSupervisorDb(mainDb: any, itemId: number) {
+  if (!isSupervisorDbConfigured()) return;
+  const supDb = getSupervisorDb();
+  if (!supDb) return;
+  try {
+    const { data: rows } = await mainDb
+      .from('schedules')
+      .select('id, item_id, stage_number, starting, ending, status, status_override, updated_at')
+      .eq('item_id', itemId);
+    if (rows && rows.length > 0) {
+      await supDb.from('schedules').upsert(rows, { onConflict: 'id' });
+    }
+  } catch (err) {
+    console.warn('[admin/manage] Failed to mirror schedule to Supervisor DB:', err);
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -76,6 +94,8 @@ export async function POST(req: NextRequest) {
         }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
+
+      await syncScheduleToSupervisorDb(auth.db, itemId);
 
       return NextResponse.json({ success: true });
     }
@@ -154,6 +174,8 @@ export async function POST(req: NextRequest) {
         }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
+
+      await syncScheduleToSupervisorDb(auth.db, itemId);
 
       return NextResponse.json({ success: true });
     }
