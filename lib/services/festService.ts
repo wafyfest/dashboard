@@ -255,7 +255,7 @@ class FestService {
   private entityLastFetched = new Map<string, { time: number; value: any }>();
   private publicSyncInFlight: Promise<boolean> | null = null;
   private lastPublicSyncTime = 0;
-  private readonly SYNC_TTL = 120 * 1000; // 2 minutes TTL; incremental Realtime updates keep data fresh
+  private readonly SYNC_TTL = 5 * 60 * 1000; // 5 minutes TTL to reduce Postgres memory & query load
   private readonly PUBLIC_SYNC_TTL = 5 * 60 * 1000; // 5 minutes TTL for public landing page metadata
   private readonly ENTITY_TTL = 15 * 1000; // 15 seconds short-TTL cache to prevent duplicate mount/StrictMode/tab fetches
 
@@ -574,7 +574,7 @@ class FestService {
           while (hasMore) {
             let regQuery = client
               .from('registrations')
-              .select('*')
+              .select('id, item_id, college_affl_no, cic_no, chest_no, code_letter, screening_status, screening_remarks, screening_updated_at, created_at')
               .order('created_at', { ascending: true })
               .range(page * pageSize, (page + 1) * pageSize - 1);
             if (collegeAfflNo) {
@@ -710,7 +710,9 @@ class FestService {
       // 7. Results
       const syncResults = async () => {
         try {
-          const { data: resData, error: resErr } = await client.from('results').select('*');
+          const { data: resData, error: resErr } = await client
+            .from('results')
+            .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at');
           if (resErr) {
             console.warn('Supabase sync notice (results):', resErr.message);
           } else if (resData) {
@@ -1371,11 +1373,6 @@ class FestService {
 
     if (supabase) {
       try {
-        supabase.channel('fest_realtime_sync').send({
-          type: 'broadcast',
-          event: 'settings_change',
-          payload: { settings: updated }
-        }).catch(() => {});
         await this.postServerApi('/api/admin/settings', { settings: updated });
       } catch (err: any) {
         console.error('Failed to update fest settings in Supabase:', err?.message || err);
@@ -5779,17 +5776,6 @@ class FestService {
         window.localStorage.setItem('wsf_volunteers_updated', Date.now().toString());
       } catch (e) { }
     }
-
-    if (supabase) {
-      try {
-        const bcChannel = supabase.channel('fest_realtime_sync');
-        bcChannel.send({
-          type: 'broadcast',
-          event: 'volunteer_change',
-          payload: { timestamp: Date.now() }
-        }).catch(() => { });
-      } catch (e) { }
-    }
   }
 
   public getVolunteers(collegeAfflNoOrId?: number | string): Volunteer[] {
@@ -6147,17 +6133,6 @@ class FestService {
         }
         window.dispatchEvent(new CustomEvent('wsf_announcements_change', { detail: { timestamp: Date.now() } }));
         window.localStorage.setItem('wsf_announcements_updated', Date.now().toString());
-      } catch (e) { }
-    }
-
-    if (supabase) {
-      try {
-        const bcChannel = supabase.channel('fest_realtime_sync');
-        bcChannel.send({
-          type: 'broadcast',
-          event: 'announcement_change',
-          payload: { timestamp: Date.now() }
-        }).catch(() => { });
       } catch (e) { }
     }
   }
