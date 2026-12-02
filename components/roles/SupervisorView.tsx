@@ -331,10 +331,6 @@ export function SupervisorView({
       .then(() => triggerRefresh())
       .catch(() => {});
 
-    const unsub = festService.subscribeToTopicsChanges(() => {
-      loadTopics(false, true);
-    });
-
     const intervalId = setInterval(() => {
       festService
         .syncWithSupabase(undefined, false)
@@ -353,7 +349,6 @@ export function SupervisorView({
     window.addEventListener('focus', handleFocus);
 
     return () => {
-      unsub();
       clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
     };

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { getClientIp, rateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
+import { getClientIp, rateLimit, rateLimitHeaders } from '@/lib/rateLimit';
 import {
   STUDENT_CIC_COOKIE,
   STUDENT_ID_COOKIE,
@@ -47,7 +47,7 @@ function normalizeInput(str: unknown): string {
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
-  const rl = await rateLimitAsync({ key: `student-login:${ip}`, limit: LOGIN_LIMIT, windowMs: LOGIN_WINDOW_MS });
+  const rl = rateLimit({ key: `student-login:${ip}`, limit: LOGIN_LIMIT, windowMs: LOGIN_WINDOW_MS });
 
   if (!rl.allowed) {
     const retryMins = Math.ceil(rl.retryAfterMs / 60_000);

@@ -196,7 +196,7 @@ export async function GET(req: NextRequest) {
       {
         headers: {
           'Cache-Control': isPublicResponse
-            ? 'public, s-maxage=15, stale-while-revalidate=60'
+            ? 'public, s-maxage=30, stale-while-revalidate=120'
             : 'private, no-store',
         },
       }
