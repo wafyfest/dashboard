@@ -36,10 +36,16 @@ import { useFest } from '@/lib/context/FestContext';
 import { downloadCsv, generateCsvContent, getFilenameTimestamp } from '@/lib/utils/csvExport';
 import { downloadZip, ZipFileEntry } from '@/lib/utils/zipExport';
 import { formatPdfItemMode, generateParticipantsListPdf, ParticipantPdfRow } from '@/lib/utils/participantsListPdf';
+import {
+  generateMultiScreeningLinksPdf,
+  generateScreeningLinksPdf,
+  ScreeningLinksEventData
+} from '@/lib/utils/screeningLinksPdf';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 
 export type ExportCategory = 'prefest' | 'event_wise' | 'college_wise' | 'pdf';
 export type PreFestSubType = 'screening' | 'submission' | 'all';
+export type PreFestOutputFormat = 'csv' | 'pdf';
 export type EventModeFilter =
   | 'all'
   | 'onstage'
@@ -50,13 +56,14 @@ export type EventModeFilter =
   | 'special';
 export type ExportPackaging = 'single' | 'separate';
 export type ExportScope = 'all' | 'specific';
-export type PdfScopeType = 'event' | 'college';
+export type PdfScopeType = 'event' | 'college' | 'screening';
 
 // Support legacy and alias type names for backwards compatibility
 export type ExportType =
   | ExportCategory
   | 'links'
   | 'screening'
+  | 'screening_pdf'
   | 'submission'
   | 'roster_csv'
   | 'college_csv'
@@ -79,26 +86,31 @@ function resolveInitialCategory(type?: ExportType): {
   category: ExportCategory;
   subType: PreFestSubType;
   modeFilter: EventModeFilter;
+  preFestFormat: PreFestOutputFormat;
+  pdfScopeType: PdfScopeType;
 } {
   if (!type || type === 'prefest' || type === 'links') {
-    return { category: 'prefest', subType: 'all', modeFilter: 'all' };
+    return { category: 'prefest', subType: 'all', modeFilter: 'all', preFestFormat: 'csv', pdfScopeType: 'event' };
   }
   if (type === 'screening') {
-    return { category: 'prefest', subType: 'screening', modeFilter: 'screening' };
+    return { category: 'prefest', subType: 'screening', modeFilter: 'screening', preFestFormat: 'csv', pdfScopeType: 'screening' };
+  }
+  if (type === 'screening_pdf') {
+    return { category: 'prefest', subType: 'screening', modeFilter: 'screening', preFestFormat: 'pdf', pdfScopeType: 'screening' };
   }
   if (type === 'submission') {
-    return { category: 'prefest', subType: 'submission', modeFilter: 'submission' };
+    return { category: 'prefest', subType: 'submission', modeFilter: 'submission', preFestFormat: 'csv', pdfScopeType: 'event' };
   }
   if (type === 'event_wise' || type === 'roster_csv') {
-    return { category: 'event_wise', subType: 'all', modeFilter: 'all' };
+    return { category: 'event_wise', subType: 'all', modeFilter: 'all', preFestFormat: 'csv', pdfScopeType: 'event' };
   }
   if (type === 'college_wise' || type === 'college_csv') {
-    return { category: 'college_wise', subType: 'all', modeFilter: 'all' };
+    return { category: 'college_wise', subType: 'all', modeFilter: 'all', preFestFormat: 'csv', pdfScopeType: 'college' };
   }
   if (type === 'pdf' || type === 'roster_pdf') {
-    return { category: 'pdf', subType: 'all', modeFilter: 'all' };
+    return { category: 'pdf', subType: 'all', modeFilter: 'all', preFestFormat: 'csv', pdfScopeType: 'event' };
   }
-  return { category: 'prefest', subType: 'all', modeFilter: 'all' };
+  return { category: 'prefest', subType: 'all', modeFilter: 'all', preFestFormat: 'csv', pdfScopeType: 'event' };
 }
 
 function sanitizeFileName(str: string): string {
@@ -126,10 +138,11 @@ export function ExportModal({
 
   const [category, setCategory] = useState<ExportCategory>(initialResolved.category);
   const [preFestSubType, setPreFestSubType] = useState<PreFestSubType>(initialResolved.subType);
+  const [preFestFormat, setPreFestFormat] = useState<PreFestOutputFormat>(initialResolved.preFestFormat);
   const [eventModeFilter, setEventModeFilter] = useState<EventModeFilter>(initialResolved.modeFilter);
   const [packaging, setPackaging] = useState<ExportPackaging>('single');
   const [scope, setScope] = useState<ExportScope>(initialEventId || initialCollegeAffl ? 'specific' : 'all');
-  const [pdfScopeType, setPdfScopeType] = useState<PdfScopeType>(initialCollegeAffl ? 'college' : 'event');
+  const [pdfScopeType, setPdfScopeType] = useState<PdfScopeType>(initialCollegeAffl ? 'college' : initialResolved.pdfScopeType);
   const [selectedEventId, setSelectedEventId] = useState<number>(initialEventId || 0);
   const [selectedCollegeAffl, setSelectedCollegeAffl] = useState<number>(initialCollegeAffl || 1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -141,6 +154,7 @@ export function ExportModal({
       const resolved = resolveInitialCategory(initialType);
       setCategory(resolved.category);
       setPreFestSubType(resolved.subType);
+      setPreFestFormat(resolved.preFestFormat);
       setEventModeFilter(resolved.modeFilter);
       setPackaging('single');
       setSearchQuery('');
@@ -157,9 +171,10 @@ export function ExportModal({
         if (initialEventId) {
           setSelectedEventId(initialEventId);
           setScope('specific');
-          setPdfScopeType('event');
+          setPdfScopeType(resolved.pdfScopeType);
         } else {
-          setScope(resolved.category === 'pdf' ? 'specific' : 'all');
+          setPdfScopeType(resolved.pdfScopeType);
+          setScope(resolved.category === 'pdf' && resolved.pdfScopeType !== 'screening' ? 'specific' : 'all');
         }
       }
     }
@@ -237,8 +252,15 @@ export function ExportModal({
     });
   }, [items, category, eventModeFilter]);
 
+  const isScreeningPdfMode =
+    (category === 'prefest' && preFestFormat === 'pdf') ||
+    (category === 'pdf' && pdfScopeType === 'screening');
+
   // Selectable items according to category, preFestSubType, and eventModeFilter
   const selectableItems = useMemo(() => {
+    if (isScreeningPdfMode) {
+      return screeningItems;
+    }
     if (category === 'prefest') {
       if (preFestSubType === 'screening') return screeningItems;
       if (preFestSubType === 'submission') return submissionItems;
@@ -248,7 +270,7 @@ export function ExportModal({
       return eventModeFilteredItems;
     }
     return items;
-  }, [category, preFestSubType, screeningItems, submissionItems, allPreFestItems, eventModeFilteredItems, items]);
+  }, [isScreeningPdfMode, category, preFestSubType, screeningItems, submissionItems, allPreFestItems, eventModeFilteredItems, items]);
 
   // Filtered event list for search dropdown
   const filteredItems = useMemo(() => {
@@ -322,6 +344,13 @@ export function ExportModal({
 
   // Estimated rows count
   const estimatedRowsCount = useMemo(() => {
+    if (isScreeningPdfMode) {
+      if (scope === 'specific') {
+        return registrations.filter(r => Number(r.item_id) === Number(selectedEventId)).length;
+      }
+      const targetIds = new Set(screeningItems.map(i => Number(i.item_id)));
+      return registrations.filter(r => targetIds.has(Number(r.item_id))).length;
+    }
     if (category === 'college_wise') {
       if (scope === 'specific') {
         return registrations.filter(r => Number(r.college_affl_no) === Number(selectedCollegeAffl)).length;
@@ -349,11 +378,22 @@ export function ExportModal({
       return registrations.filter(r => Number(r.item_id) === Number(selectedEventId)).length;
     }
     return registrations.length;
-  }, [category, scope, pdfScopeType, selectedCollegeAffl, selectedEventId, registrations, selectableItems]);
+  }, [isScreeningPdfMode, screeningItems, category, scope, pdfScopeType, selectedCollegeAffl, selectedEventId, registrations, selectableItems]);
 
   // Dynamic preview filename with date and time timestamp
   const previewFilename = useMemo(() => {
     const timestamp = getFilenameTimestamp();
+
+    if (isScreeningPdfMode) {
+      if (scope === 'specific' && currentEvent) {
+        const safeCode = currentEvent.item_code || currentEvent.code || `Item_${currentEvent.item_id}`;
+        return `${safeCode}_Screening_Links_${timestamp}.pdf`;
+      }
+      if (packaging === 'separate') {
+        return `Screening_Links_PDF_Separate_Files_${timestamp}.zip`;
+      }
+      return `ALL_Screening_Links_${timestamp}.pdf`;
+    }
 
     if (category === 'prefest') {
       const typePrefix =
@@ -401,12 +441,112 @@ export function ExportModal({
       return `Event_${safeCode}_Roster_${timestamp}.pdf`;
     }
     return `Fest_Participants_Roster_${timestamp}.pdf`;
-  }, [category, preFestSubType, eventModeFilter, packaging, scope, pdfScopeType, currentEvent, currentCol]);
+  }, [isScreeningPdfMode, category, preFestSubType, eventModeFilter, packaging, scope, pdfScopeType, currentEvent, currentCol]);
+
+  // Shared helper to resolve submission entry for a registration
+  const findSubmissionForReg = (itm: Item | undefined, reg: Registration, chestNo: string): SubmissionEntry | undefined => {
+    const itemIdNum = Number(reg.item_id);
+    const cleanChest = String(chestNo).trim().toUpperCase();
+    const byChest = submissions.find(
+      s => Number(s.item_id) === itemIdNum && String(s.chest_no || '').trim().toUpperCase() === cleanChest
+    );
+    if (byChest) return byChest;
+
+    const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
+    if (isGroup && reg.college_affl_no) {
+      return submissions.find(
+        s => Number(s.item_id) === itemIdNum && Number(s.college_affl_no) === Number(reg.college_affl_no)
+      );
+    }
+    return undefined;
+  };
+
+  // Build Screening Links PDF payload for an item
+  const buildScreeningLinksEventData = (itm: Item, eventRegs: Registration[]): ScreeningLinksEventData => {
+    const rows = eventRegs.map(reg => {
+      const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
+      const chestNo =
+        reg.chest_no ||
+        getCanonicalChestNo(stu) ||
+        (stu?.chest_no ? String(stu.chest_no) : `COL-${reg.college_affl_no}`);
+      const sub = findSubmissionForReg(itm, reg, String(chestNo));
+      const link = sub?.file_url?.trim() || 'Not Submitted';
+      return { chestNo: String(chestNo), link };
+    });
+
+    // Submitted links first, then 'Not Submitted', sorted numerically by Chest No
+    rows.sort((a, b) => {
+      const aHas = a.link !== 'Not Submitted' ? 0 : 1;
+      const bHas = b.link !== 'Not Submitted' ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      return a.chestNo.localeCompare(b.chestNo, undefined, { numeric: true, sensitivity: 'base' });
+    });
+
+    return {
+      itemCode: itm.item_code || itm.code || `ITM-${itm.item_id}`,
+      eventName: itm.name_eng || itm.name || `Item #${itm.item_id}`,
+      category: itm.phase || itm.category || 'General',
+      rows
+    };
+  };
 
   // Perform Export Execution
-  const handleExecuteExport = () => {
+  const handleExecuteExport = async () => {
     setIsExporting(true);
     try {
+      // 0. SCREENING LINKS PDF (SINGLE EVENT, COMBINED MULTI-EVENT PDF, OR SEPARATE PDFs ZIP)
+      if (isScreeningPdfMode) {
+        const targetItems = scope === 'specific' && currentEvent
+          ? [currentEvent]
+          : screeningItems;
+
+        const eventsWithRegs = targetItems
+          .map(itm => ({
+            item: itm,
+            regs: registrations.filter(r => Number(r.item_id) === Number(itm.item_id))
+          }))
+          .filter(entry => entry.regs.length > 0);
+
+        if (eventsWithRegs.length === 0) {
+          alert('No registrations found for the selected screening event scope.');
+          return;
+        }
+
+        if (scope === 'all' && packaging === 'separate') {
+          const zipFiles: ZipFileEntry[] = [];
+          for (const { item: itm, regs: eventRegs } of eventsWithRegs) {
+            const eventData = buildScreeningLinksEventData(itm, eventRegs);
+            const doc = await generateScreeningLinksPdf(eventData);
+            const codeStr = itm.item_code || itm.code || `ITM_${itm.item_id}`;
+            const nameStr = sanitizeFileName(itm.name_eng || itm.name || 'Event');
+            zipFiles.push({
+              name: `${codeStr}_${nameStr}_screening_links.pdf`,
+              content: new Uint8Array(doc.output('arraybuffer'))
+            });
+          }
+
+          downloadZip(previewFilename, zipFiles);
+          onClose();
+          return;
+        }
+
+        if (scope === 'specific') {
+          const { item: itm, regs: eventRegs } = eventsWithRegs[0];
+          const doc = await generateScreeningLinksPdf(buildScreeningLinksEventData(itm, eventRegs));
+          doc.save(previewFilename);
+          onClose();
+          return;
+        }
+
+        const allEventsData = eventsWithRegs.map(({ item: itm, regs: eventRegs }) =>
+          buildScreeningLinksEventData(itm, eventRegs)
+        );
+        const doc = await generateMultiScreeningLinksPdf(allEventsData);
+        doc.save(previewFilename);
+        onClose();
+        return;
+      }
+
       // 1. PRE-FEST SCREENING & SUBMISSION LINKS CSV / ZIP
       if (category === 'prefest') {
         const headers = ['Item Code', 'Chest No', 'Link', 'Event Name', 'Category', 'Mode'];
@@ -433,15 +573,10 @@ export function ExportModal({
 
             const rows: string[][] = [];
             eventRegs.forEach(reg => {
-              const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no);
+              const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
               const chestNo = reg.chest_no || getCanonicalChestNo(stu) || (stu?.chest_no ? String(stu.chest_no) : `COL-${reg.college_affl_no}`);
 
-              const sub = submissions.find(
-                s =>
-                  Number(s.item_id) === Number(reg.item_id) &&
-                  (Number(s.college_affl_no) === Number(reg.college_affl_no) ||
-                    String(s.chest_no).trim().toUpperCase() === String(chestNo).trim().toUpperCase())
-              );
+              const sub = findSubmissionForReg(itm, reg, String(chestNo));
 
               const link = sub?.file_url || 'Not Submitted';
               const itemCode = itm?.item_code || itm?.code || (itm?.item_id ? `ITM-${itm.item_id}` : '—');
@@ -491,15 +626,10 @@ export function ExportModal({
         const rows: string[][] = [];
         targetRegs.forEach(reg => {
           const itm = items.find(i => Number(i.item_id) === Number(reg.item_id));
-          const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no);
+          const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
           const chestNo = reg.chest_no || getCanonicalChestNo(stu) || (stu?.chest_no ? String(stu.chest_no) : `COL-${reg.college_affl_no}`);
 
-          const sub = submissions.find(
-            s =>
-              Number(s.item_id) === Number(reg.item_id) &&
-              (Number(s.college_affl_no) === Number(reg.college_affl_no) ||
-                String(s.chest_no).trim().toUpperCase() === String(chestNo).trim().toUpperCase())
-          );
+          const sub = findSubmissionForReg(itm, reg, String(chestNo));
 
           const link = sub?.file_url || 'Not Submitted';
           const itemCode = itm?.item_code || itm?.code || (itm?.item_id ? `ITM-${itm.item_id}` : (reg.item_id ? `ITM-${reg.item_id}` : '—'));
@@ -996,7 +1126,7 @@ export function ExportModal({
               type="button"
               onClick={() => {
                 setCategory('pdf');
-                setScope('specific');
+                setScope(pdfScopeType === 'screening' ? 'all' : 'specific');
                 setSearchQuery('');
               }}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
@@ -1014,67 +1144,108 @@ export function ExportModal({
                   Printable PDF
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] mt-0.5 font-sans leading-tight">
-                  Official stage sheets with signatures
+                  Stage rosters &amp; screening link sheets
                 </div>
               </div>
             </button>
           </div>
         </div>
 
-        {/* 2A. IF PRE-FEST: SUB-TYPE SELECTOR (SCREENING VS SUBMISSION) */}
+        {/* 2A. IF PRE-FEST: SUB-TYPE SELECTOR (SCREENING VS SUBMISSION) + FORMAT */}
         {category === 'prefest' && (
-          <div className="space-y-1.5 p-3 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)]">
-            <label className="text-xs font-heading font-bold text-[var(--text-secondary)] uppercase tracking-wider block">
-              Pre-Fest Round Filter
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPreFestSubType('screening');
-                  setSearchQuery('');
-                }}
-                className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  preFestSubType === 'screening'
-                    ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
-                    : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <Video className="w-3.5 h-3.5 shrink-0" />
-                <span>Screening ({screeningItems.length})</span>
-              </button>
+          <div className="space-y-2.5 p-3 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)]">
+            <div className="space-y-1.5">
+              <label className="text-xs font-heading font-bold text-[var(--text-secondary)] uppercase tracking-wider block">
+                Pre-Fest Round Filter
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreFestSubType('screening');
+                    setSearchQuery('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    preFestSubType === 'screening'
+                      ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                      : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5 shrink-0" />
+                  <span>Screening ({screeningItems.length})</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPreFestSubType('submission');
-                  setSearchQuery('');
-                }}
-                className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  preFestSubType === 'submission'
-                    ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
-                    : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <FileCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Submission ({submissionItems.length})</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreFestSubType('submission');
+                    setPreFestFormat('csv');
+                    setSearchQuery('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    preFestSubType === 'submission'
+                      ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                      : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <FileCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Submission ({submissionItems.length})</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPreFestSubType('all');
-                  setSearchQuery('');
-                }}
-                className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                  preFestSubType === 'all'
-                    ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
-                    : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span>All Pre-Fest ({allPreFestItems.length})</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreFestSubType('all');
+                    setPreFestFormat('csv');
+                    setSearchQuery('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    preFestSubType === 'all'
+                      ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                      : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>All Pre-Fest ({allPreFestItems.length})</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
+              <label className="text-xs font-heading font-bold text-[var(--text-secondary)] uppercase tracking-wider block">
+                Export File Format
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreFestFormat('csv')}
+                  className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    preFestFormat === 'csv'
+                      ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                      : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                  <span>CSV Spreadsheet</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreFestFormat('pdf');
+                    setPreFestSubType('screening');
+                    setSearchQuery('');
+                  }}
+                  className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    preFestFormat === 'pdf'
+                      ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                      : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span>PDF (Screening Links)</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1227,17 +1398,18 @@ export function ExportModal({
           </div>
         )}
 
-        {/* 2C. IF PDF: CHOOSE EVENT VS COLLEGE */}
+        {/* 2C. IF PDF: CHOOSE EVENT VS COLLEGE VS SCREENING LINKS */}
         {category === 'pdf' && (
           <div className="space-y-1.5 p-3 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)]">
             <label className="text-xs font-heading font-bold text-[var(--text-secondary)] uppercase tracking-wider block">
               PDF Document Type
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setPdfScopeType('event');
+                  setScope('specific');
                   setSearchQuery('');
                 }}
                 className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
@@ -1254,6 +1426,7 @@ export function ExportModal({
                 type="button"
                 onClick={() => {
                   setPdfScopeType('college');
+                  setScope('specific');
                   setSearchQuery('');
                 }}
                 className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
@@ -1263,7 +1436,23 @@ export function ExportModal({
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>College Delegation Roster</span>
+                <span>College Roster</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfScopeType('screening');
+                  setSearchQuery('');
+                }}
+                className={`py-2 px-2.5 rounded-lg border text-xs font-medium transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  pdfScopeType === 'screening'
+                    ? 'border-[var(--f-saffron)] bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                    : 'border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5 shrink-0" />
+                <span>Screening Links ({screeningItems.length})</span>
               </button>
             </div>
           </div>
@@ -1277,18 +1466,20 @@ export function ExportModal({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              disabled={category === 'pdf'}
+              disabled={category === 'pdf' && pdfScopeType !== 'screening'}
               onClick={() => setScope('all')}
               className={`p-2.5 rounded-xl border text-left text-xs font-medium transition-all cursor-pointer flex items-center justify-between ${
                 scope === 'all'
                   ? 'border-[var(--f-saffron)] bg-amber-500/10 text-[var(--text-primary)] font-bold'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
-              } ${category === 'pdf' ? 'opacity-40 cursor-not-allowed' : ''}`}
+              } ${category === 'pdf' && pdfScopeType !== 'screening' ? 'opacity-40 cursor-not-allowed' : ''}`}
             >
               <span className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-amber-500 shrink-0" />
                 <span>
-                  {category === 'college_wise'
+                  {isScreeningPdfMode
+                    ? `All Screening Events (${screeningItems.length})`
+                    : category === 'college_wise'
                     ? `All Colleges (${colleges.length})`
                     : category === 'prefest'
                     ? `All ${
@@ -1327,14 +1518,14 @@ export function ExportModal({
         </div>
 
         {/* 4. PACKAGING OPTION: SINGLE CONSOLIDATED FILE VS SEPARATE FILE PER EVENT (FOR ALL SCOPE) */}
-        {scope === 'all' && (category === 'event_wise' || category === 'prefest') && (
+        {scope === 'all' && (category === 'event_wise' || category === 'prefest' || (category === 'pdf' && pdfScopeType === 'screening')) && (
           <div className="space-y-1.5 p-3 bg-gradient-to-r from-amber-500/5 to-transparent rounded-xl border border-amber-500/20">
             <div className="flex items-center justify-between">
               <label className="text-xs font-heading font-bold text-[var(--text-primary)] uppercase tracking-wider block">
                 3. Download Packaging Option
               </label>
               <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400 font-semibold">
-                {packaging === 'separate' ? 'ZIP Archive' : 'Single CSV'}
+                {packaging === 'separate' ? 'ZIP Archive' : isScreeningPdfMode ? 'Single PDF' : 'Single CSV'}
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
@@ -1348,14 +1539,20 @@ export function ExportModal({
                     : 'border-[var(--border-medium)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
                 }`}
               >
-                <FileSpreadsheet className={`w-4 h-4 shrink-0 mt-0.5 ${packaging === 'single' ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
+                {isScreeningPdfMode ? (
+                  <FileText className={`w-4 h-4 shrink-0 mt-0.5 ${packaging === 'single' ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
+                ) : (
+                  <FileSpreadsheet className={`w-4 h-4 shrink-0 mt-0.5 ${packaging === 'single' ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center justify-between">
-                    <span>All Events in 1 File</span>
+                    <span>{isScreeningPdfMode ? 'All Events in 1 PDF' : 'All Events in 1 File'}</span>
                     {packaging === 'single' && <CheckCircle2 className="w-3.5 h-3.5 text-amber-500" />}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)] mt-0.5 leading-tight">
-                    One single master CSV with all events, candidates, and details consolidated.
+                    {isScreeningPdfMode
+                      ? 'One combined PDF document with each screening event starting on a fresh page.'
+                      : 'One single master CSV with all events, candidates, and details consolidated.'}
                   </div>
                 </div>
               </button>
@@ -1373,11 +1570,13 @@ export function ExportModal({
                 <FolderArchive className={`w-4 h-4 shrink-0 mt-0.5 ${packaging === 'separate' ? 'text-amber-500' : 'text-[var(--text-muted)]'}`} />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center justify-between">
-                    <span>Each Event in Separate File</span>
+                    <span>{isScreeningPdfMode ? 'Separate PDF per Event' : 'Each Event in Separate File'}</span>
                     {packaging === 'separate' && <CheckCircle2 className="w-3.5 h-3.5 text-amber-500" />}
                   </div>
                   <div className="text-[10px] text-[var(--text-muted)] mt-0.5 leading-tight">
-                    Separate individual CSV file for each event, bundled in a single ZIP download.
+                    {isScreeningPdfMode
+                      ? 'Individual PDF sheet for each screening event, bundled in a single ZIP download.'
+                      : 'Separate individual CSV file for each event, bundled in a single ZIP download.'}
                   </div>
                 </div>
               </button>
@@ -1390,7 +1589,7 @@ export function ExportModal({
           <div className="space-y-2.5 p-3.5 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-[var(--text-primary)] font-heading">
-                Select {category === 'prefest' ? `${preFestSubType.toUpperCase()} Event` : 'Competition Event'}:
+                Select {isScreeningPdfMode ? 'SCREENING Event' : category === 'prefest' ? `${preFestSubType.toUpperCase()} Event` : 'Competition Event'}:
               </label>
               <span className="text-[11px] text-[var(--text-muted)] font-mono">
                 {filteredItems.length} of {selectableItems.length} available
@@ -1577,7 +1776,15 @@ export function ExportModal({
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <span>Packaging Mode:</span>
             <span className="font-mono text-[var(--text-secondary)] font-semibold">
-              {scope === 'all' && packaging === 'separate'
+              {isScreeningPdfMode
+                ? scope === 'all' && packaging === 'separate'
+                  ? `ZIP Archive with ${selectableItems.length} separate Screening Links PDFs`
+                  : scope === 'all'
+                  ? 'Single Combined Screening Links PDF (all events)'
+                  : 'Single Event Screening Links PDF'
+                : category === 'pdf'
+                ? 'Printable Roster PDF Document'
+                : scope === 'all' && packaging === 'separate'
                 ? `ZIP Archive with ${selectableItems.length} separate event CSV files`
                 : scope === 'all'
                 ? 'Single Master CSV file (all events combined)'
@@ -1587,7 +1794,9 @@ export function ExportModal({
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <span>Included Columns:</span>
             <span className="font-mono text-[var(--text-secondary)]">
-              {category === 'prefest'
+              {isScreeningPdfMode
+                ? 'Fest Header, Item & Code, Category, Chest No, Clickable Link'
+                : category === 'prefest'
                 ? 'Item Code, Chest No, Link, Event Name, Category, Mode'
                 : category === 'college_wise'
                 ? 'College #, Name, Chest #, CIC, Student, Class, Event Code, Name...'

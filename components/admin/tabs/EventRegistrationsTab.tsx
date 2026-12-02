@@ -792,7 +792,10 @@ export function EventRegistrationsTab() {
               size="xs"
               variant="saffron"
               onClick={() => {
-                setExportModalConfig({ eventId: undefined, type: 'links' });
+                setExportModalConfig({
+                  eventId: undefined,
+                  type: modeFilter === 'screening' ? 'screening_pdf' : modeFilter === 'submission' ? 'submission' : 'links'
+                });
                 setIsExportModalOpen(true);
               }}
               className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs"
@@ -1048,15 +1051,11 @@ export function EventRegistrationsTab() {
                         size="xs"
                         variant="outline"
                         onClick={() => {
-                          const isScreenOrSub =
-                            isScreeningEvent(item) ||
-                            isSubmissionEvent(item) ||
-                            item.is_screening ||
-                            item.is_submission ||
-                            item.mode === 'submission';
+                          const isScreen = isScreeningEvent(item) || Boolean(item.is_screening);
+                          const isSub = isSubmissionEvent(item) || Boolean(item.is_submission) || item.mode === 'submission';
                           setExportModalConfig({
                             eventId: Number(item.item_id),
-                            type: isScreenOrSub ? 'links' : 'roster_csv'
+                            type: isScreen ? 'screening' : isSub ? 'submission' : 'roster_csv'
                           });
                           setIsExportModalOpen(true);
                         }}
@@ -1673,6 +1672,7 @@ export function EventRegistrationsTab() {
         items={items}
         colleges={colleges}
         registrations={registrations}
+        submissions={submissions}
         students={students}
       />
     </div>

@@ -522,6 +522,28 @@ export function isCategoryMatching(studentCatOrPhase?: string | null, itemCatOrP
   return studentKey === itemKey;
 }
 
+/**
+ * Resolves the default student-phase filter value for the event registration modal.
+ * Maps Special - Foundation (e.g. SE092 Expo) to the college's Foundation phase option
+ * instead of literally filtering by "Special - Foundation" (which matches no students).
+ */
+export function getDefaultModalPhaseFilter(
+  itemCatOrPhase?: string | null,
+  availableStudentPhases: string[] = []
+): string {
+  if (!itemCatOrPhase) return 'All';
+  const itemKey = normalizeCategoryKey(itemCatOrPhase);
+  if (itemKey === 'GENERAL' || itemKey === 'SPECIAL') {
+    return 'All';
+  }
+  const targetKey = itemKey === 'SPECIAL_FOUNDATION' ? 'FOUNDATION' : itemKey;
+  const matchedOption = availableStudentPhases.find(
+    ph => normalizeCategoryKey(ph) === targetKey
+  );
+  if (matchedOption) return matchedOption;
+  return itemKey === 'SPECIAL_FOUNDATION' ? 'Foundation' : itemCatOrPhase;
+}
+
 export function isItemEligibleForCollege(
   item: Item,
   students: Student[],

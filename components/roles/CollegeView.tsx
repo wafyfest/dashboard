@@ -35,6 +35,7 @@ import {
   isCategoryMatching,
   isItemEligibleForCollege,
   normalizeCategoryKey,
+  getDefaultModalPhaseFilter,
   isSubmissionEvent,
   isScreeningEvent,
   getItemParticipantBounds,
@@ -280,9 +281,8 @@ export function CollegeView() {
     setSelectedItemForReg(item);
     setSelectedStudentIds(Array.from(preselectedSet));
     setRegModalSearch('');
-    const itemCat = item.phase || item.category || 'All';
-    const isGeneralOrSpecial = normalizeCategoryKey(itemCat) === 'GENERAL' || normalizeCategoryKey(itemCat) === 'SPECIAL';
-    setRegModalPhaseFilter(isGeneralOrSpecial ? 'All' : itemCat);
+    const itemCat = item.phase || item.category;
+    setRegModalPhaseFilter(getDefaultModalPhaseFilter(itemCat, availableStudentPhases));
     setIsRegisterModalOpen(true);
   };
 
