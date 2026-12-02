@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 // ---------------------------------------------------------------------------
 // Rate limit tiers
 // ---------------------------------------------------------------------------
-// Tight per-IP limit: 10 attempts per 15 minutes.
-// A real user will never hit this; a brute-force script will be blocked fast.
-const LOGIN_LIMIT = 10;
+// Per-IP limit: 60 attempts per 15 minutes (matches student-login so multiple
+// officials/supervisors sharing the same venue Wi-Fi aren't locked out).
+const LOGIN_LIMIT = 60;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
 // ---------------------------------------------------------------------------

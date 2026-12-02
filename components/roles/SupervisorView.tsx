@@ -337,7 +337,7 @@ export function SupervisorView({
 
     const intervalId = setInterval(() => {
       festService
-        .syncWithSupabase(undefined, true)
+        .syncWithSupabase(undefined, false)
         .then(() => triggerRefresh())
         .catch(() => {});
       loadTopics(false, true);
@@ -345,7 +345,7 @@ export function SupervisorView({
 
     const handleFocus = () => {
       festService
-        .syncWithSupabase(undefined, true)
+        .syncWithSupabase(undefined, false)
         .then(() => triggerRefresh())
         .catch(() => {});
       loadTopics(false, true);

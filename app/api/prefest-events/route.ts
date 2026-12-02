@@ -17,8 +17,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Database credentials not configured.' }, { status: 503 });
     }
 
-    // Attempt staff/college role authentication if session cookie exists
-    const auth = await requireServerRole(['admin', 'convenor', 'college']);
+    // Attempt staff/college role authentication only if a Supabase session cookie exists
+    const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
+    const auth = hasAuthCookie
+      ? await requireServerRole(['admin', 'convenor', 'college'])
+      : ({ ok: false } as const);
     const isStaff = auth.ok;
 
     // Use admin client if available, else session/public client
@@ -56,13 +59,22 @@ export async function GET(req: NextRequest) {
     }
     const { data: subData } = await subQuery;
 
-    return NextResponse.json({
-      settings: settingsData || [],
-      events: eventsData || [],
-      registrations: regData || [],
-      submissions: subData || [],
-      serverTime: new Date().toISOString()
-    });
+    return NextResponse.json(
+      {
+        settings: settingsData || [],
+        events: eventsData || [],
+        registrations: regData || [],
+        submissions: subData || [],
+        serverTime: new Date().toISOString()
+      },
+      {
+        headers: {
+          'Cache-Control': isStaff
+            ? 'private, no-store'
+            : 'public, s-maxage=15, stale-while-revalidate=60',
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to fetch pre-fest events data.' }, { status: 500 });
   }

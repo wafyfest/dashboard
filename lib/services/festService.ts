@@ -1044,31 +1044,72 @@ class FestService {
         }
       };
 
-      // Execute only the sync operations relevant to the authenticated session type
+      // Execute only the sync operations relevant to the authenticated session & active role
       if (hasSupabaseSession) {
-        await Promise.allSettled([
-          syncFestSettings(),
-          syncDeadlines(),
-          syncColleges(),
-          syncEvents(),
-          syncChestNo(),
-          syncStudents(),
-          syncStagesAndSchedules(),
-          syncRegistrations(),
-          syncLateRegistrations(),
-          syncSubmissions(),
-          syncResults(),
-          syncPointsMatrix(),
-          syncEntryLocks(),
-          syncAppeals(),
-          syncMaxParticipation(),
-          syncVolunteers(),
-          syncBlockedStudents(),
-          syncAnnouncements(),
-          syncTopics(),
-          syncCodeLetters(),
-          syncPreFest(),
-        ]);
+        const activeRole = this.isClient
+          ? window.localStorage.getItem('arts_fest_active_role')
+          : null;
+
+        if (activeRole === 'supervisor') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncColleges(),
+            syncEvents(),
+            syncStagesAndSchedules(),
+            syncTopics(),
+          ]);
+        } else if (activeRole === 'stage_controller') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncDeadlines(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncCodeLetters(),
+            syncAnnouncements(),
+          ]);
+        } else if (activeRole === 'result_entry') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncResults(),
+            syncPointsMatrix(),
+            syncCodeLetters(),
+            syncEntryLocks(),
+          ]);
+        } else {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncDeadlines(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncLateRegistrations(),
+            syncSubmissions(),
+            syncResults(),
+            syncPointsMatrix(),
+            syncEntryLocks(),
+            syncAppeals(),
+            syncMaxParticipation(),
+            syncVolunteers(),
+            syncBlockedStudents(),
+            syncAnnouncements(),
+            syncTopics(),
+            syncCodeLetters(),
+            syncPreFest(),
+          ]);
+        }
       } else {
         // Student portal session: only sync student-facing public/schedule/result data
         await Promise.allSettled([
@@ -1126,7 +1167,6 @@ class FestService {
 
     const channel = client
       .channel('topics_live_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'topics' }, triggerRefresh)
       .on('broadcast', { event: 'topic_change' }, triggerRefresh)
       .subscribe();
 
