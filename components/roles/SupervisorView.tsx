@@ -1142,7 +1142,7 @@ export function SupervisorView({
                               Topic / Prompt
                             </div>
                             <p
-                              className={`my-auto w-full ${fsTopicTextSizeClass} [@media(max-height:500px)]:text-base font-heading font-extrabold text-[var(--text-primary)] leading-snug whitespace-pre-wrap break-words`}
+                              className={`my-auto w-full ${fsTopicTextSizeClass} [@media(max-height:500px)]:text-2xl font-heading font-extrabold text-[var(--text-primary)] leading-snug whitespace-pre-wrap break-words`}
                             >
                               {topic.topic || topic.item?.name_eng || `Subject #${topic.item_id}`}
                             </p>
