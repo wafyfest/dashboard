@@ -309,7 +309,7 @@ class FestService {
         const [festRes, colRes, evtRes] = await Promise.allSettled([
           client.from('fest_settings').select('*').limit(1).maybeSingle(),
           client.from('colleges').select('id, affl_no, name, short_name, type, place').order('affl_no', { ascending: true }),
-          client.from('events').select('item_id, item_code, name_eng, category, phase, stage_mode, is_screening, is_submission').order('item_code', { ascending: true }),
+          client.from('events').select('item_id, item_code, name_eng, category, phase, mode, is_screening, is_submission').order('item_code', { ascending: true }),
         ]);
         if (festRes.status === 'fulfilled' && festRes.value.data) {
           const festData = festRes.value.data;
@@ -949,20 +949,8 @@ class FestService {
         } catch {}
       };
 
-      // 13. System Audit Logs (only for admin global scope)
-      const syncSystemAuditLogs = async () => {
-        if (collegeAfflNo) return;
-        try {
-          const { data: logData, error: logErr } = await client
-            .from('system_audit_logs')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(150);
-          if (!logErr && logData) {
-            this.setStorage('system_audit_logs', logData);
-          }
-        } catch {}
-      };
+      // 13. System Audit Logs — fetched on demand in SystemLogsTab via fetchSystemAuditLogs()
+      // (Skipped during global syncWithSupabase to avoid 3,855+ unnecessary SELECT * calls)
 
       // 14. Code Letters
       const syncCodeLetters = async () => {
@@ -1078,7 +1066,6 @@ class FestService {
           syncBlockedStudents(),
           syncAnnouncements(),
           syncTopics(),
-          syncSystemAuditLogs(),
           syncCodeLetters(),
           syncPreFest(),
         ]);
@@ -3549,22 +3536,50 @@ class FestService {
     return logs;
   }
 
-  public async fetchSystemAuditLogs(limit = 500): Promise<SystemAuditLog[]> {
+  private static readonly AUDIT_LOG_LIST_COLUMNS =
+    'id, action_type, category, severity, actor_role, actor_name, college_affl_no, item_id, target_id, description, ip_address, created_at';
+
+  public async fetchSystemAuditLogs(limit = 200, beforeCreatedAt?: string): Promise<SystemAuditLog[]> {
     if (!supabase) return this.getSystemAuditLogs();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('system_audit_logs')
-        .select('*')
+        .select(FestService.AUDIT_LOG_LIST_COLUMNS)
         .order('created_at', { ascending: false })
         .limit(limit);
+
+      if (beforeCreatedAt) {
+        query = query.lt('created_at', beforeCreatedAt);
+      }
+
+      const { data, error } = await query;
       if (!error && data) {
-        this.setStorage('system_audit_logs', data);
-        return data;
+        if (!beforeCreatedAt) {
+          this.setStorage('system_audit_logs', data);
+        }
+        return data as SystemAuditLog[];
       }
     } catch (e) {
       console.warn('fetchSystemAuditLogs notice:', e);
     }
     return this.getSystemAuditLogs();
+  }
+
+  public async fetchSystemAuditLogDetails(id: string): Promise<Record<string, any> | null> {
+    if (!supabase || !id) return null;
+    try {
+      const { data, error } = await supabase
+        .from('system_audit_logs')
+        .select('details')
+        .eq('id', id)
+        .maybeSingle();
+      if (!error && data) {
+        return (data.details as Record<string, any> | null) ?? null;
+      }
+    } catch (e) {
+      console.warn('fetchSystemAuditLogDetails notice:', e);
+    }
+    return null;
   }
 
   public async logSystemEvent(event: {

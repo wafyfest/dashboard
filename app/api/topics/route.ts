@@ -68,26 +68,29 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Supabase admin client unavailable' }, { status: 503 });
     }
 
-    // Determine caller role from session cookie
+    // Determine caller role from session cookie (skip Auth round-trip for anonymous visitors)
     let isAdmin = false;
     let callerRole: string | null = null;
-    try {
-      const sessionClient = await createServerSupabase();
-      const { data: { user } } = await sessionClient.auth.getUser();
-      if (user) {
-        const { data: profile } = await sessionClient
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        callerRole = profile?.role ? String(profile.role) : null;
-        if (callerRole === 'admin' || callerRole === 'convenor') {
-          isAdmin = true;
+    const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
+    if (hasAuthCookie) {
+      try {
+        const sessionClient = await createServerSupabase();
+        const { data: { user } } = await sessionClient.auth.getUser();
+        if (user) {
+          const { data: profile } = await sessionClient
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+          callerRole = profile?.role ? String(profile.role) : null;
+          if (callerRole === 'admin' || callerRole === 'convenor') {
+            isAdmin = true;
+          }
         }
+      } catch {
+        // If session retrieval fails, treat as view-only (non-admin)
+        isAdmin = false;
       }
-    } catch {
-      // If session retrieval fails, treat as view-only (non-admin)
-      isAdmin = false;
     }
 
     // Fetch topics from database
@@ -182,11 +185,22 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({
-      topics: resolvedTopics,
-      isAdmin,
-      serverTime: nowIso
-    });
+    const isPublicResponse = !isAdmin && callerRole !== 'supervisor';
+
+    return NextResponse.json(
+      {
+        topics: resolvedTopics,
+        isAdmin,
+        serverTime: nowIso
+      },
+      {
+        headers: {
+          'Cache-Control': isPublicResponse
+            ? 'public, s-maxage=15, stale-while-revalidate=60'
+            : 'private, no-store',
+        },
+      }
+    );
   } catch (err: any) {
     console.error('Unexpected error in GET /api/topics:', err);
     return NextResponse.json({ error: err.message || 'Internal server error', topics: [] }, { status: 500 });

@@ -60,8 +60,22 @@ export function SystemLogsTab() {
 
   // Inspection modal state
   const [inspectedLog, setInspectedLog] = useState<SystemAuditLog | null>(null);
+  const [isLoadingDetails, setIsLoadingDetails] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<boolean>(false);
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
+
+  const openInspectModal = useCallback(async (log: SystemAuditLog) => {
+    setInspectedLog(log);
+    if (log.details !== undefined) return;
+    setIsLoadingDetails(true);
+    try {
+      const details = await festService.fetchSystemAuditLogDetails(log.id);
+      setInspectedLog(prev => (prev && prev.id === log.id ? { ...prev, details } : prev));
+      setLogs(prev => prev.map(item => (item.id === log.id ? { ...item, details } : item)));
+    } finally {
+      setIsLoadingDetails(false);
+    }
+  }, []);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -71,7 +85,7 @@ export function SystemLogsTab() {
   const loadLogs = useCallback(async (showSpinner = false) => {
     if (showSpinner) setIsRefreshing(true);
     try {
-      const fetchedLogs = await festService.fetchSystemAuditLogs(1000);
+      const fetchedLogs = await festService.fetchSystemAuditLogs(200);
       setLogs(fetchedLogs);
       setColleges(festService.getColleges());
       setItems(festService.getItems());
@@ -645,7 +659,7 @@ export function SystemLogsTab() {
                       <TableRow
                         key={log.id}
                         className="hover:bg-[var(--bg-subtle)]/40 transition-colors group cursor-pointer"
-                        onClick={() => setInspectedLog(log)}
+                        onClick={() => openInspectModal(log)}
                       >
                         {/* Timestamp */}
                         <TableCell className="align-top py-3.5 whitespace-nowrap">
@@ -733,7 +747,7 @@ export function SystemLogsTab() {
                             size="xs"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setInspectedLog(log);
+                              openInspectModal(log);
                             }}
                             className="opacity-70 group-hover:opacity-100 transition-opacity"
                             title="Inspect full details"
@@ -953,7 +967,7 @@ export function SystemLogsTab() {
                   </button>
                 </div>
                 <pre className="p-3.5 rounded-xl bg-black/90 text-amber-300 dark:text-amber-400 font-mono text-[11px] overflow-x-auto max-h-48 border border-[var(--border-subtle)]">
-                  {JSON.stringify(inspectedLog.details || {}, null, 2)}
+                  {isLoadingDetails ? 'Loading details...' : JSON.stringify(inspectedLog.details || {}, null, 2)}
                 </pre>
               </div>
             </div>
