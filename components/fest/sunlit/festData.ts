@@ -329,3 +329,6 @@ export const INITIAL_WISH_SEEDS: WishSeed[] = [
     duration: 22,
   },
 ];
+
+export const PHOTO_GALLERY_URL =
+  'https://wafy-fest-faces.wafy-fest-faces.workers.dev/?code=WAFY26';
