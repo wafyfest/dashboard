@@ -29,6 +29,7 @@ import {
 } from '@/lib/types/fest';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { TilePattern } from '@/components/fest/FestPattern';
+import { computeAutoScheduleStatus } from '@/lib/utils/scheduleStatus';
 import { EventStatusTab } from '../result-entry/tabs/EventStatusTab';
 import { ScoreEntryTab, ScoreEntryRow } from '../result-entry/tabs/ScoreEntryTab';
 import { ResultPublishingTab } from '../result-entry/tabs/ResultPublishingTab';
@@ -237,10 +238,18 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       });
   }, [items, schedules, stages, allResults, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus]);
 
-  const handleUpdateEventStatus = async (itemId: number, newStatus: StageStatus) => {
+  const handleUpdateEventStatus = async (itemId: number, value: string) => {
     try {
-      await festService.updateScheduleStatus(itemId, newStatus);
-      showTemporaryMessage(`Event status updated to "${newStatus.replace(/_/g, ' ')}"`);
+      if (value === '__AUTO__') {
+        const sch = festService.getSchedules().find(s => Number(s.item_id) === itemId);
+        const autoStatus = computeAutoScheduleStatus(sch?.starting, sch?.ending, Date.now());
+        await festService.updateScheduleStatus(itemId, autoStatus, { statusOverride: false });
+        showTemporaryMessage(`Event status reset to Auto (${autoStatus.replace(/_/g, ' ')})`);
+      } else {
+        const newStatus = value as StageStatus;
+        await festService.updateScheduleStatus(itemId, newStatus, { statusOverride: true });
+        showTemporaryMessage(`Manual override: "${newStatus.replace(/_/g, ' ')}"`);
+      }
       triggerRefresh();
     } catch (err: any) {
       alert(err.message || 'Error updating status');

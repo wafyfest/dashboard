@@ -1,13 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { FileText, Calendar } from 'lucide-react';
+import { FileText, Calendar, UserCheck } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { SupervisorView, SupervisorTab } from '@/components/roles/SupervisorView';
-import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 
 export default function SupervisorPage() {
-  const [activeTab, setActiveTab] = useState<SupervisorTab>('topics');
+  const [activeTab, setActiveTab] = useState<SupervisorTab>('presence');
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -15,6 +14,7 @@ export default function SupervisorPage() {
   }, []);
 
   const navItems: NavItem[] = [
+    { id: 'presence', label: 'Confirm Presence', icon: UserCheck },
     { id: 'topics', label: 'Active Topics', icon: FileText },
     { id: 'schedule', label: 'Full Schedule', icon: Calendar },
   ];
@@ -37,18 +37,16 @@ export default function SupervisorPage() {
   }
 
   return (
-    <ProtectedRoute allowedRoles={['supervisor', 'admin']}>
-      <DashboardLayout
-        portalTitle="Supervisor Portal"
-        roleBadge="Supervisor"
-        navItems={navItems}
-        activeItemId={activeTab}
-        onSelectNavItem={(id) => setActiveTab(id as SupervisorTab)}
-      >
-        <div className="max-w-7xl mx-auto">
-          <SupervisorView activeTab={activeTab} onTabChange={setActiveTab} />
-        </div>
-      </DashboardLayout>
-    </ProtectedRoute>
+    <DashboardLayout
+      portalTitle="Supervisor Portal"
+      roleBadge="Supervisor"
+      navItems={navItems}
+      activeItemId={activeTab}
+      onSelectNavItem={(id) => setActiveTab(id as SupervisorTab)}
+    >
+      <div className="max-w-7xl mx-auto">
+        <SupervisorView activeTab={activeTab} onTabChange={setActiveTab} />
+      </div>
+    </DashboardLayout>
   );
 }

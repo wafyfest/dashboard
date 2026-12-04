@@ -182,6 +182,9 @@ export function WishWindFooter() {
               <Mail className="w-3.5 h-3.5 text-[#D97706]" />
               info@wafycic.com
             </a>
+            <Link href="/gallery" className="hover:text-[#E62E2D] transition-colors">
+              Photo Gallery
+            </Link>
             <Link href="/student-login" className="hover:text-[#E62E2D] transition-colors">
               Student Portal
             </Link>

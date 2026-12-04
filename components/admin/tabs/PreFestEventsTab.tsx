@@ -26,12 +26,20 @@ import {
   Play,
   RotateCcw,
   Download,
+  FileText,
+  FolderArchive,
   Lock,
   Unlock
 } from 'lucide-react';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
-import { downloadCsv } from '@/lib/utils/csvExport';
+import { downloadCsv, getFilenameTimestamp } from '@/lib/utils/csvExport';
+import { downloadZip, ZipFileEntry } from '@/lib/utils/zipExport';
+import {
+  buildScreeningEntryRows,
+  generateCombinedScreeningEntryListPdf,
+  generateScreeningEntryListPdf
+} from '@/lib/utils/screeningEntryListPdf';
 import { ExportModal, ExportType } from '../ExportModal';
 import {
   Item,
@@ -467,6 +475,92 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
     const timestampStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
     const filename = `${activeSection.toLowerCase()}_event_links_${timestampStr}.csv`;
     downloadCsv(filename, headers, rows);
+  };
+
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
+
+  const handleDownloadScreeningPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      const targetItems =
+        filterEventId !== 'all'
+          ? eventsList.filter(e => Number(e.item_id || e.id) === Number(filterEventId))
+          : eventsList.filter(e =>
+              activeSection === 'SCREENING'
+                ? isScreeningEvent(e) || Boolean(e.is_screening)
+                : isSubmissionEvent(e) || Boolean(e.is_submission) || e.mode === 'submission'
+            );
+
+      const sections = targetItems
+        .map(itm => ({
+          item: itm,
+          rows: buildScreeningEntryRows(itm, registrationsList, submissionsList, studentsList)
+        }))
+        .filter(s => filterEventId !== 'all' || s.rows.length > 0);
+
+      if (sections.length === 0) {
+        setToast({ type: 'error', message: 'No registered entries found to generate PDF.' });
+        return;
+      }
+
+      const timestamp = getFilenameTimestamp();
+      if (sections.length === 1) {
+        const itm = sections[0].item;
+        const code = itm.item_code || itm.code || `ITM_${itm.item_id}`;
+        const doc = await generateScreeningEntryListPdf(sections[0]);
+        doc.save(`${code}_${activeSection.toLowerCase()}_entry_list_${timestamp}.pdf`);
+      } else {
+        const doc = await generateCombinedScreeningEntryListPdf(sections);
+        doc.save(`${activeSection.toLowerCase()}_entry_lists_combined_${timestamp}.pdf`);
+      }
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  const [isDownloadingPdfZip, setIsDownloadingPdfZip] = useState<boolean>(false);
+
+  const handleDownloadAllScreeningPdfZip = async () => {
+    setIsDownloadingPdfZip(true);
+    try {
+      const targetItems = eventsList.filter(e =>
+        activeSection === 'SCREENING'
+          ? isScreeningEvent(e) || Boolean(e.is_screening)
+          : isSubmissionEvent(e) || Boolean(e.is_submission) || e.mode === 'submission'
+      );
+
+      const sections = targetItems
+        .map(itm => ({
+          item: itm,
+          rows: buildScreeningEntryRows(itm, registrationsList, submissionsList, studentsList)
+        }))
+        .filter(s => s.rows.length > 0);
+
+      if (sections.length === 0) {
+        setToast({ type: 'error', message: 'No registered entries found to export into ZIP.' });
+        return;
+      }
+
+      const zipFiles: ZipFileEntry[] = [];
+      for (const section of sections) {
+        const doc = await generateScreeningEntryListPdf(section);
+        const codeStr = section.item.item_code || section.item.code || `ITM_${section.item.item_id}`;
+        const safeName = (section.item.name_eng || section.item.name || 'Event')
+          .replace(/[\\/:*?"<>|]+/g, '_')
+          .replace(/\s+/g, '_')
+          .replace(/_+/g, '_')
+          .trim();
+        zipFiles.push({
+          name: `${codeStr}_${safeName}_entry_list.pdf`,
+          content: new Uint8Array(doc.output('arraybuffer'))
+        });
+      }
+
+      const timestamp = getFilenameTimestamp();
+      downloadZip(`${activeSection.toLowerCase()}_entry_lists_pdfs_${timestamp}.zip`, zipFiles);
+    } finally {
+      setIsDownloadingPdfZip(false);
+    }
   };
 
   return (
@@ -910,6 +1004,30 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                   <option value="eliminated">Not Shortlisted</option>
                 </select>
               )}
+
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={handleDownloadScreeningPdf}
+                disabled={isDownloadingPdf}
+                className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs"
+                title="Download A4 Entry List PDF for the selected event (or all events in this tab)"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{isDownloadingPdf ? 'Generating PDF...' : 'Entry List PDF'}</span>
+              </Button>
+
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={handleDownloadAllScreeningPdfZip}
+                disabled={isDownloadingPdfZip}
+                className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs"
+                title={`Download separate A4 PDF for each ${activeSection.toLowerCase()} event bundled in a ZIP file`}
+              >
+                <FolderArchive className="w-3.5 h-3.5" />
+                <span>{isDownloadingPdfZip ? 'Zipping PDFs...' : 'All PDFs (ZIP)'}</span>
+              </Button>
 
               <Button
                 size="xs"

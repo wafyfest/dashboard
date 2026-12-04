@@ -500,6 +500,29 @@ export function getEffectiveStageMode(item?: { mode?: string | null } | null): '
   return 'offstage';
 }
 
+/**
+ * Exact set of 37 off-stage schedule event codes managed in the Supervisor Portal.
+ */
+export const SUPERVISOR_ALLOWED_EVENT_CODES = new Set<string>([
+  // Foundation (7)
+  'FF016', 'FF017', 'FF018', 'FF019', 'FF020', 'FF021', 'FF022',
+  // Thamheediyya (12)
+  'TF037', 'TF038', 'TF039', 'TF040', 'TF041', 'TF042',
+  'TF043', 'TF044', 'TF045', 'TF046', 'TF048', 'TF050',
+  // Aliya (18)
+  'AN061', 'AF067', 'AF068', 'AF069', 'AF070', 'AF071',
+  'AF072', 'AF073', 'AF074', 'AF075', 'AF076', 'AF077',
+  'AF078', 'AF080', 'AF081', 'AF082', 'AF083', 'AF087',
+]);
+
+export function isSupervisorAllowedEvent(
+  item?: { item_code?: string | null; code?: string | null } | null
+): boolean {
+  if (!item) return false;
+  const code = (item.item_code || item.code || '').trim().toUpperCase();
+  return SUPERVISOR_ALLOWED_EVENT_CODES.has(code);
+}
+
 export function isCategoryMatching(studentCatOrPhase?: string | null, itemCatOrPhase?: string | null): boolean {
   if (!itemCatOrPhase) return true;
   const itemKey = normalizeCategoryKey(itemCatOrPhase);
@@ -520,6 +543,28 @@ export function isCategoryMatching(studentCatOrPhase?: string | null, itemCatOrP
 
   if (!studentCatOrPhase) return false;
   return studentKey === itemKey;
+}
+
+/**
+ * Resolves the default student-phase filter value for the event registration modal.
+ * Maps Special - Foundation (e.g. SE092 Expo) to the college's Foundation phase option
+ * instead of literally filtering by "Special - Foundation" (which matches no students).
+ */
+export function getDefaultModalPhaseFilter(
+  itemCatOrPhase?: string | null,
+  availableStudentPhases: string[] = []
+): string {
+  if (!itemCatOrPhase) return 'All';
+  const itemKey = normalizeCategoryKey(itemCatOrPhase);
+  if (itemKey === 'GENERAL' || itemKey === 'SPECIAL') {
+    return 'All';
+  }
+  const targetKey = itemKey === 'SPECIAL_FOUNDATION' ? 'FOUNDATION' : itemKey;
+  const matchedOption = availableStudentPhases.find(
+    ph => normalizeCategoryKey(ph) === targetKey
+  );
+  if (matchedOption) return matchedOption;
+  return itemKey === 'SPECIAL_FOUNDATION' ? 'Foundation' : itemCatOrPhase;
 }
 
 export function isItemEligibleForCollege(
@@ -588,13 +633,19 @@ export interface Topic {
   outing_time: string;
   closing_time?: string | null;
   hide: boolean;
+  hide_supervisor?: boolean;
   topic?: string | null;
   description?: string | null;
   item?: Item;
 }
 
-export function isTopicOuted(topic?: Topic | null, referenceTime: Date = new Date()): boolean {
-  if (!topic || topic.hide) return false;
+export function isTopicOuted(
+  topic?: Topic | null,
+  referenceTime: Date = new Date(),
+  audience: 'college' | 'supervisor' = 'college'
+): boolean {
+  if (!topic) return false;
+  if (audience === 'supervisor' ? topic.hide_supervisor : topic.hide) return false;
   if (!topic.outing_time) return false;
   const outing = new Date(topic.outing_time);
   if (isNaN(outing.getTime()) || outing.getTime() > referenceTime.getTime()) return false;
@@ -802,6 +853,7 @@ export interface Schedule {
   scheduled_start?: string; // alias
   ending?: string | null;
   status: StageStatus;
+  status_override?: boolean;
   updated_at?: string;
   item?: Item;
   stage?: Stage;

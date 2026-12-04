@@ -62,11 +62,11 @@ export function CollegeTopicsTab() {
 
   useEffect(() => {
     loadData();
-    const unsubTopics = festService.subscribeToTopicsChanges(() => {
+    const pollTimer = setInterval(() => {
       loadData(false, true);
-    });
+    }, 30_000);
     return () => {
-      unsubTopics();
+      clearInterval(pollTimer);
     };
   }, [loadData, refreshKey]);
 

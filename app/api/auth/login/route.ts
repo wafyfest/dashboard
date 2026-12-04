@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
-import { getClientIp, rateLimitAsync, rateLimitHeaders } from '@/lib/rateLimit';
+import { getClientIp, rateLimit, rateLimitHeaders } from '@/lib/rateLimit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,18 +8,18 @@ export const dynamic = 'force-dynamic';
 // ---------------------------------------------------------------------------
 // Rate limit tiers
 // ---------------------------------------------------------------------------
-// Tight per-IP limit: 10 attempts per 15 minutes.
-// A real user will never hit this; a brute-force script will be blocked fast.
-const LOGIN_LIMIT = 10;
+// Per-IP limit: 60 attempts per 15 minutes (matches student-login so multiple
+// officials/supervisors sharing the same venue Wi-Fi aren't locked out).
+const LOGIN_LIMIT = 60;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
 // ---------------------------------------------------------------------------
 // POST /api/auth/login
 // ---------------------------------------------------------------------------
 export async function POST(req: NextRequest) {
-  // 1. Rate limit check — keyed by IP (Postgres-backed when configured)
+  // 1. Rate limit check — in-memory per-IP (avoids extra Postgres RPC on every login)
   const ip = getClientIp(req);
-  const rl = await rateLimitAsync({ key: `login:${ip}`, limit: LOGIN_LIMIT, windowMs: LOGIN_WINDOW_MS });
+  const rl = rateLimit({ key: `login:${ip}`, limit: LOGIN_LIMIT, windowMs: LOGIN_WINDOW_MS });
 
   if (!rl.allowed) {
     const retryMins = Math.ceil(rl.retryAfterMs / 60_000);

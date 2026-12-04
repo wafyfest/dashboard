@@ -1,8 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
+import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+async function syncScheduleToSupervisorDb(mainDb: any, itemId: number) {
+  if (!isSupervisorDbConfigured()) return;
+  const supDb = getSupervisorDb();
+  if (!supDb) return;
+  try {
+    const { data: rows } = await mainDb
+      .from('schedules')
+      .select('id, item_id, stage_number, starting, ending, status, status_override, updated_at')
+      .eq('item_id', itemId);
+    if (rows && rows.length > 0) {
+      await supDb.from('schedules').upsert(rows, { onConflict: 'id' });
+    }
+  } catch (err) {
+    console.warn('[admin/manage] Failed to mirror schedule to Supervisor DB:', err);
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,28 +38,8 @@ export async function POST(req: NextRequest) {
       ]);
       if (!auth.ok) return auth.response;
 
-      const log = body?.log;
-      if (!log || typeof log !== 'object') {
-        return NextResponse.json({ error: 'Invalid audit log payload.' }, { status: 400 });
-      }
-
-      const sanitizedLog = {
-        action_type: log.action_type,
-        category: log.category,
-        severity: log.severity,
-        actor_role: auth.role,
-        actor_name: log.actor_name,
-        college_affl_no:
-          auth.role === 'college' ? auth.collegeAfflNo : (log.college_affl_no ?? null),
-        item_id: log.item_id ?? null,
-        target_id: log.target_id ?? null,
-        description: log.description,
-        details: log.details ?? {},
-      };
-
-      const { error } = await auth.db.from('system_audit_logs').insert([sanitizedLog]);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ success: true });
+      // Temporarily disabled to reduce Postgres load
+      return NextResponse.json({ success: true, disabled: true });
     }
 
     if (action === 'update_schedule_status') {
@@ -54,6 +52,7 @@ export async function POST(req: NextRequest) {
       }
 
       const statusVal = body?.status || 'Upcoming';
+      const statusOverride = body?.status_override !== undefined ? Boolean(body.status_override) : true;
       const nowIso = new Date().toISOString();
 
       const { data: existingRows, error: selErr } = await auth.db
@@ -64,21 +63,39 @@ export async function POST(req: NextRequest) {
       if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
 
       if (existingRows && existingRows.length > 0) {
-        const { error } = await auth.db
+        let { error } = await auth.db
           .from('schedules')
-          .update({ status: statusVal, updated_at: nowIso })
+          .update({ status: statusVal, status_override: statusOverride, updated_at: nowIso })
           .eq('item_id', itemId);
+        if (error && error.message?.includes('status_override')) {
+          ({ error } = await auth.db
+            .from('schedules')
+            .update({ status: statusVal, updated_at: nowIso })
+            .eq('item_id', itemId));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       } else {
-        const { error } = await auth.db.from('schedules').insert({
+        let { error } = await auth.db.from('schedules').insert({
           item_id: itemId,
           status: statusVal,
+          status_override: statusOverride,
           starting: nowIso,
           stage_number: null,
           updated_at: nowIso
         });
+        if (error && error.message?.includes('status_override')) {
+          ({ error } = await auth.db.from('schedules').insert({
+            item_id: itemId,
+            status: statusVal,
+            starting: nowIso,
+            stage_number: null,
+            updated_at: nowIso
+          }));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
+
+      await syncScheduleToSupervisorDb(auth.db, itemId);
 
       return NextResponse.json({ success: true });
     }
@@ -121,6 +138,7 @@ export async function POST(req: NextRequest) {
         starting: schedulePayload.starting,
         ending: schedulePayload.ending ?? null,
         status: schedulePayload.status ?? 'Upcoming',
+        status_override: Boolean(schedulePayload.status_override),
       };
 
       const { data: existingRows, error: selErr } = await auth.db
@@ -130,18 +148,34 @@ export async function POST(req: NextRequest) {
       if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
 
       if (existingRows && existingRows.length > 0) {
-        const { error } = await auth.db
+        let { error } = await auth.db
           .from('schedules')
           .update({ ...cleanSchedule, updated_at: new Date().toISOString() })
           .eq('item_id', itemId);
+        if (error && error.message?.includes('status_override')) {
+          const { status_override: _ignored, ...fallbackSchedule } = cleanSchedule;
+          ({ error } = await auth.db
+            .from('schedules')
+            .update({ ...fallbackSchedule, updated_at: new Date().toISOString() })
+            .eq('item_id', itemId));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       } else {
-        const { error } = await auth.db.from('schedules').insert({
+        let { error } = await auth.db.from('schedules').insert({
           item_id: itemId,
           ...cleanSchedule,
         });
+        if (error && error.message?.includes('status_override')) {
+          const { status_override: _ignored, ...fallbackSchedule } = cleanSchedule;
+          ({ error } = await auth.db.from('schedules').insert({
+            item_id: itemId,
+            ...fallbackSchedule,
+          }));
+        }
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
+
+      await syncScheduleToSupervisorDb(auth.db, itemId);
 
       return NextResponse.json({ success: true });
     }

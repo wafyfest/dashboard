@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Trophy, Radio, Clock, Users, MapPin } from 'lucide-react';
+import { festService } from '@/lib/services/festService';
+import type { College, LeaderboardEntry } from '@/lib/types/fest';
 import {
   LIVE_STAGES,
-  TOP_STANDINGS,
   SEARCHABLE_RESULTS,
 } from './festData';
 
@@ -15,6 +16,70 @@ interface LiveHorizonBoardProps {
 export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoardProps) {
   const [activeStage, setActiveStage] = useState(1);
   const [query, setQuery] = useState('');
+  const [topStandings, setTopStandings] = useState<LeaderboardEntry[]>([]);
+  const [colleges, setColleges] = useState<College[]>([]);
+  const [isLoadingStandings, setIsLoadingStandings] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadStandings = async (force = false) => {
+      try {
+        const [leaderboardRes] = await Promise.allSettled([
+          festService.fetchServerLeaderboard(force),
+          festService.syncPublicMetadata(force),
+        ]);
+
+        if (!active) return;
+
+        if (leaderboardRes.status === 'fulfilled' && Array.isArray(leaderboardRes.value)) {
+          setTopStandings(leaderboardRes.value.slice(0, 3));
+        } else {
+          setTopStandings(festService.getLeaderboard().slice(0, 3));
+        }
+
+        const cachedColleges = festService.getColleges();
+        if (cachedColleges.length > 0) {
+          setColleges(cachedColleges);
+        }
+      } catch {
+        if (!active) return;
+        setTopStandings(festService.getLeaderboard().slice(0, 3));
+      } finally {
+        if (active) {
+          setIsLoadingStandings(false);
+        }
+      }
+    };
+
+    loadStandings(true);
+    const interval = setInterval(() => {
+      loadStandings(true);
+    }, 30000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const maxStandingsPoints = useMemo(
+    () => topStandings.reduce((max, entry) => Math.max(max, entry.points || 0), 0),
+    [topStandings]
+  );
+
+  const standingsTickerText = useMemo(() => {
+    if (topStandings.length >= 2 && topStandings[0].points > 0) {
+      const firstLabel = topStandings[0].college.short_name || topStandings[0].college.name;
+      const secondLabel = topStandings[1].college.short_name || topStandings[1].college.name;
+      return `Campus Standings: ${firstLabel} (${topStandings[0].points} pts) leads ${secondLabel} (${topStandings[1].points} pts)`;
+    }
+    if (topStandings.length >= 1 && topStandings[0].points > 0) {
+      const firstLabel = topStandings[0].college.short_name || topStandings[0].college.name;
+      return `Campus Standings: ${firstLabel} leads with ${topStandings[0].points} pts`;
+    }
+    return 'Campus Standings: Live championship leaderboard updated as results are published';
+  }, [topStandings]);
 
   const currentStage = useMemo(
     () => LIVE_STAGES.find((s) => s.stageNumber === activeStage) ?? LIVE_STAGES[0],
@@ -92,7 +157,7 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
                 <span>•</span>
                 <span>Stage 2 (Al-Noor): Group Nasheed &amp; Duff Finals Live</span>
                 <span>•</span>
-                <span>Campus Standings: DHWC (428 pts) leads MUWC (394 pts)</span>
+                <span>{standingsTickerText}</span>
                 <span>•</span>
                 <span>Stage 1 (Al-Bayan): Arabic Extempore Elocution underway</span>
               </div>
@@ -198,43 +263,82 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
               </div>
 
               <div className="space-y-4">
-                {TOP_STANDINGS.map((college) => {
-                  const pct = Math.round((college.points / 450) * 100);
-                  return (
+                {isLoadingStandings ? (
+                  [1, 2, 3].map((slot) => (
                     <div
-                      key={college.shortCode}
-                      className="rounded-2xl bg-[#FFFDF5]/75 border border-[#F59E0B]/20 p-4"
+                      key={slot}
+                      className="rounded-2xl bg-[#FFFDF5]/60 border border-[#F59E0B]/20 p-4 animate-pulse"
                     >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div>
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div className="space-y-2 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-full bg-[#FFB800]/30 text-[#3D2409] font-body font-extrabold text-xs flex items-center justify-center">
-                              {college.rank}
-                            </span>
-                            <span className="font-body font-bold text-sm text-[#2D1B06]">
-                              {college.name}
-                            </span>
+                            <span className="w-6 h-6 rounded-full bg-[#FFB800]/25" />
+                            <span className="h-3.5 w-44 rounded bg-[#F3E2A9]" />
                           </div>
-                          <p className="text-[11px] font-body text-[#78440E] ml-8">
-                            {college.location} • {college.gold}G / {college.silver}S / {college.bronze}B
-                          </p>
+                          <div className="h-2.5 w-32 rounded bg-[#F3E2A9]/80 ml-8" />
                         </div>
-                        <span className="font-body font-extrabold text-base text-[#E62E2D] tabular-nums">
-                          {college.points}
-                        </span>
+                        <span className="h-4 w-10 rounded bg-[#F3E2A9]" />
                       </div>
-                      <div className="h-2 rounded-full bg-[#F3E2A9] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-700"
-                          style={{
-                            width: `${pct}%`,
-                            background: 'linear-gradient(90deg, #FFB800 0%, #E62E2D 100%)',
-                          }}
-                        />
-                      </div>
+                      <div className="h-2 rounded-full bg-[#F3E2A9]" />
                     </div>
-                  );
-                })}
+                  ))
+                ) : topStandings.length > 0 ? (
+                  topStandings.map((entry, idx) => {
+                    const matchedCollege = colleges.find(
+                      (c) => Number(c.affl_no) === Number(entry.college.affl_no)
+                    );
+                    const subtitleLabel =
+                      entry.college.place?.trim() ||
+                      matchedCollege?.place?.trim() ||
+                      entry.college.address?.trim() ||
+                      matchedCollege?.address?.trim() ||
+                      entry.college.short_name?.trim() ||
+                      `Affl. #${entry.college.affl_no}`;
+                    const pct =
+                      maxStandingsPoints > 0 && entry.points > 0
+                        ? Math.max(6, Math.min(100, Math.round((entry.points / maxStandingsPoints) * 100)))
+                        : 0;
+
+                    return (
+                      <div
+                        key={entry.college.id || entry.college.affl_no || idx}
+                        className="rounded-2xl bg-[#FFFDF5]/75 border border-[#F59E0B]/20 p-4"
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="w-6 h-6 shrink-0 rounded-full bg-[#FFB800]/30 text-[#3D2409] font-body font-extrabold text-xs flex items-center justify-center">
+                                {entry.rank}
+                              </span>
+                              <span className="font-body font-bold text-sm text-[#2D1B06] truncate">
+                                {entry.college.name || entry.college.short_name || `College #${entry.college.affl_no}`}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-body text-[#78440E] ml-8 truncate">
+                              {subtitleLabel} • {entry.gold}G / {entry.silver}S / {entry.bronze}B
+                            </p>
+                          </div>
+                          <span className="font-body font-extrabold text-base text-[#E62E2D] tabular-nums shrink-0">
+                            {entry.points}
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#F3E2A9] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-700"
+                            style={{
+                              width: `${pct}%`,
+                              background: 'linear-gradient(90deg, #FFB800 0%, #E62E2D 100%)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="rounded-2xl bg-[#FFFDF5]/75 border border-[#F59E0B]/20 p-6 text-center text-xs font-body text-[#78440E]">
+                    Standings will appear here as stage results are published.
+                  </div>
+                )}
               </div>
             </div>
           </div>

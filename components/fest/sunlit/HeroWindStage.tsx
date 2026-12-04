@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Calendar, MapPin, ArrowDown, Sparkles } from 'lucide-react';
+import { Calendar, MapPin, ArrowDown, Sparkles, Camera } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 import { AppuppanTaadiField } from './AppuppanTaadiField';
 
@@ -150,6 +151,22 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
               </React.Fragment>
             ))}
           </div>
+        </motion.div>
+
+        {/* Photo Gallery Quick Pill */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={reveal}
+          transition={{ duration: 0.9, delay: 0.56, ease: EASE_GENTLE }}
+          className="mt-5"
+        >
+          <Link
+            href="/gallery"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FFF8E7]/80 hover:bg-[#FFFDF5] backdrop-blur-md border border-[#E62E2D]/25 text-xs font-body font-semibold text-[#3D2409] shadow-sm transition-all hover:-translate-y-0.5"
+          >
+            <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />
+            <span>Find My Photos · AI Photo Gallery</span>
+          </Link>
         </motion.div>
 
         {/* Gentle Scroll Cue */}

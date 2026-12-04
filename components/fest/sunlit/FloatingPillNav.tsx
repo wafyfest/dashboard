@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Menu, X, GraduationCap, LogIn, Sparkles } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Menu, X, GraduationCap, LogIn, Sparkles, Camera } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 const NAV_LINKS = [
@@ -12,6 +13,7 @@ const NAV_LINKS = [
   { href: '#scoreboard', label: 'Live Scoreboard' },
   { href: '#schedule', label: 'Schedule' },
   { href: '#campus-map', label: 'Campus Map' },
+  { href: '/gallery', label: 'Photo Gallery' },
 ];
 
 function scrollToSection(href: string) {
@@ -24,6 +26,8 @@ function scrollToSection(href: string) {
 export function FloatingPillNav() {
   const { isAuthenticated, currentRole } = useFest();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
+  const isHome = pathname === '/';
 
   const portalHref = !isAuthenticated
     ? '/login'
@@ -64,19 +68,38 @@ export function FloatingPillNav() {
 
           {/* Center Pill Links (Desktop) */}
           <div className="hidden lg:flex items-center gap-1">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection(link.href);
-                }}
-                className="px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
-              >
-                {link.label}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) => {
+              const isHash = link.href.startsWith('#');
+              if (isHash && isHome) {
+                return (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      scrollToSection(link.href);
+                    }}
+                    className="px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
+                  >
+                    {link.label}
+                  </a>
+                );
+              }
+              return (
+                <Link
+                  key={link.href}
+                  href={isHash ? `/${link.href}` : link.href}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-body font-semibold transition-colors ${
+                    pathname === link.href
+                      ? 'bg-[#FFB800]/30 text-[#2D1B06]'
+                      : 'text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20'
+                  }`}
+                >
+                  {link.href === '/gallery' && <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />}
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
           </div>
 
           {/* Right Actions: Portals + Glowing Crimson CTA */}
@@ -128,20 +151,36 @@ export function FloatingPillNav() {
       {mobileOpen && (
         <div className="pointer-events-auto lg:hidden max-w-md mx-auto mt-2.5 p-4 rounded-3xl bg-[#FFF8E7]/92 backdrop-blur-xl border border-[#F59E0B]/30 shadow-[0_16px_40px_rgba(146,64,14,0.16)] space-y-2">
           <div className="grid grid-cols-2 gap-1.5">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setMobileOpen(false);
-                  scrollToSection(link.href);
-                }}
-                className="px-3 py-2 rounded-2xl text-xs font-body font-semibold text-[#3D2409] hover:bg-[#FFB800]/20 transition-colors"
-              >
-                {link.label}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) => {
+              const isHash = link.href.startsWith('#');
+              if (isHash && isHome) {
+                return (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setMobileOpen(false);
+                      scrollToSection(link.href);
+                    }}
+                    className="px-3 py-2 rounded-2xl text-xs font-body font-semibold text-[#3D2409] hover:bg-[#FFB800]/20 transition-colors"
+                  >
+                    {link.label}
+                  </a>
+                );
+              }
+              return (
+                <Link
+                  key={link.href}
+                  href={isHash ? `/${link.href}` : link.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-body font-semibold text-[#3D2409] hover:bg-[#FFB800]/20 transition-colors"
+                >
+                  {link.href === '/gallery' && <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />}
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
           </div>
           <div className="pt-2 border-t border-[#F59E0B]/20 flex gap-2">
             <Link

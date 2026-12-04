@@ -64,6 +64,7 @@ import {
 
 // Mock data removed
 import { supabase } from '../supabase/client';
+import { computeAutoScheduleStatus, getEffectiveScheduleStatus } from '../utils/scheduleStatus';
 import {
   evaluateEventDeadlineSetting,
   evaluateLinkSubmissionDeadline,
@@ -254,7 +255,7 @@ class FestService {
   private entityLastFetched = new Map<string, { time: number; value: any }>();
   private publicSyncInFlight: Promise<boolean> | null = null;
   private lastPublicSyncTime = 0;
-  private readonly SYNC_TTL = 120 * 1000; // 2 minutes TTL; incremental Realtime updates keep data fresh
+  private readonly SYNC_TTL = 5 * 60 * 1000; // 5 minutes TTL to reduce Postgres memory & query load
   private readonly PUBLIC_SYNC_TTL = 5 * 60 * 1000; // 5 minutes TTL for public landing page metadata
   private readonly ENTITY_TTL = 15 * 1000; // 15 seconds short-TTL cache to prevent duplicate mount/StrictMode/tab fetches
 
@@ -308,7 +309,7 @@ class FestService {
         const [festRes, colRes, evtRes] = await Promise.allSettled([
           client.from('fest_settings').select('*').limit(1).maybeSingle(),
           client.from('colleges').select('id, affl_no, name, short_name, type, place').order('affl_no', { ascending: true }),
-          client.from('events').select('item_id, item_code, name_eng, category, phase, stage_mode, is_screening, is_submission').order('item_code', { ascending: true }),
+          client.from('events').select('item_id, item_code, name_eng, category, phase, mode, is_screening, is_submission').order('item_code', { ascending: true }),
         ]);
         if (festRes.status === 'fulfilled' && festRes.value.data) {
           const festData = festRes.value.data;
@@ -573,7 +574,7 @@ class FestService {
           while (hasMore) {
             let regQuery = client
               .from('registrations')
-              .select('*')
+              .select('id, item_id, college_affl_no, cic_no, chest_no, code_letter, screening_status, screening_remarks, screening_updated_at, created_at')
               .order('created_at', { ascending: true })
               .range(page * pageSize, (page + 1) * pageSize - 1);
             if (collegeAfflNo) {
@@ -598,7 +599,10 @@ class FestService {
 
           let regData = allRegData;
 
-          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined') {
+          const isSupervisorRoute =
+            typeof window !== 'undefined' && window.location.pathname.startsWith('/supervisor');
+
+          if ((regErr || !regData || (regData.length === 0 && this.isClient)) && typeof window !== 'undefined' && !isSupervisorRoute) {
             try {
               const apiParam = collegeAfflNo ? `?collegeAfflNo=${collegeAfflNo}` : '';
               const res = await fetch(`/api/registrations${apiParam}`);
@@ -706,7 +710,9 @@ class FestService {
       // 7. Results
       const syncResults = async () => {
         try {
-          const { data: resData, error: resErr } = await client.from('results').select('*');
+          const { data: resData, error: resErr } = await client
+            .from('results')
+            .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at');
           if (resErr) {
             console.warn('Supabase sync notice (results):', resErr.message);
           } else if (resData) {
@@ -945,20 +951,8 @@ class FestService {
         } catch {}
       };
 
-      // 13. System Audit Logs (only for admin global scope)
-      const syncSystemAuditLogs = async () => {
-        if (collegeAfflNo) return;
-        try {
-          const { data: logData, error: logErr } = await client
-            .from('system_audit_logs')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(150);
-          if (!logErr && logData) {
-            this.setStorage('system_audit_logs', logData);
-          }
-        } catch {}
-      };
+      // 13. System Audit Logs — fetched on demand in SystemLogsTab via fetchSystemAuditLogs()
+      // (Skipped during global syncWithSupabase to avoid 3,855+ unnecessary SELECT * calls)
 
       // 14. Code Letters
       const syncCodeLetters = async () => {
@@ -1052,32 +1046,72 @@ class FestService {
         }
       };
 
-      // Execute only the sync operations relevant to the authenticated session type
+      // Execute only the sync operations relevant to the authenticated session & active role
       if (hasSupabaseSession) {
-        await Promise.allSettled([
-          syncFestSettings(),
-          syncDeadlines(),
-          syncColleges(),
-          syncEvents(),
-          syncChestNo(),
-          syncStudents(),
-          syncStagesAndSchedules(),
-          syncRegistrations(),
-          syncLateRegistrations(),
-          syncSubmissions(),
-          syncResults(),
-          syncPointsMatrix(),
-          syncEntryLocks(),
-          syncAppeals(),
-          syncMaxParticipation(),
-          syncVolunteers(),
-          syncBlockedStudents(),
-          syncAnnouncements(),
-          syncTopics(),
-          syncSystemAuditLogs(),
-          syncCodeLetters(),
-          syncPreFest(),
-        ]);
+        const activeRole = this.isClient
+          ? window.localStorage.getItem('arts_fest_active_role')
+          : null;
+
+        if (activeRole === 'supervisor') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncColleges(),
+            syncEvents(),
+            syncStagesAndSchedules(),
+            syncTopics(),
+          ]);
+        } else if (activeRole === 'stage_controller') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncDeadlines(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncCodeLetters(),
+            syncAnnouncements(),
+          ]);
+        } else if (activeRole === 'result_entry') {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncResults(),
+            syncPointsMatrix(),
+            syncCodeLetters(),
+            syncEntryLocks(),
+          ]);
+        } else {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncDeadlines(),
+            syncColleges(),
+            syncEvents(),
+            syncChestNo(),
+            syncStudents(),
+            syncStagesAndSchedules(),
+            syncRegistrations(),
+            syncLateRegistrations(),
+            syncSubmissions(),
+            syncResults(),
+            syncPointsMatrix(),
+            syncEntryLocks(),
+            syncAppeals(),
+            syncMaxParticipation(),
+            syncVolunteers(),
+            syncBlockedStudents(),
+            syncAnnouncements(),
+            syncTopics(),
+            syncCodeLetters(),
+            syncPreFest(),
+          ]);
+        }
       } else {
         // Student portal session: only sync student-facing public/schedule/result data
         await Promise.allSettled([
@@ -1135,7 +1169,6 @@ class FestService {
 
     const channel = client
       .channel('topics_live_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'topics' }, triggerRefresh)
       .on('broadcast', { event: 'topic_change' }, triggerRefresh)
       .subscribe();
 
@@ -1340,11 +1373,6 @@ class FestService {
 
     if (supabase) {
       try {
-        supabase.channel('fest_realtime_sync').send({
-          type: 'broadcast',
-          event: 'settings_change',
-          payload: { settings: updated }
-        }).catch(() => {});
         await this.postServerApi('/api/admin/settings', { settings: updated });
       } catch (err: any) {
         console.error('Failed to update fest settings in Supabase:', err?.message || err);
@@ -3545,22 +3573,54 @@ class FestService {
     return logs;
   }
 
-  public async fetchSystemAuditLogs(limit = 500): Promise<SystemAuditLog[]> {
+  private static readonly AUDIT_LOGGING_ENABLED = false;
+
+  private static readonly AUDIT_LOG_LIST_COLUMNS =
+    'id, action_type, category, severity, actor_role, actor_name, college_affl_no, item_id, target_id, description, ip_address, created_at';
+
+  public async fetchSystemAuditLogs(limit = 200, beforeCreatedAt?: string): Promise<SystemAuditLog[]> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) return [];
     if (!supabase) return this.getSystemAuditLogs();
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('system_audit_logs')
-        .select('*')
+        .select(FestService.AUDIT_LOG_LIST_COLUMNS)
         .order('created_at', { ascending: false })
         .limit(limit);
+
+      if (beforeCreatedAt) {
+        query = query.lt('created_at', beforeCreatedAt);
+      }
+
+      const { data, error } = await query;
       if (!error && data) {
-        this.setStorage('system_audit_logs', data);
-        return data;
+        if (!beforeCreatedAt) {
+          this.setStorage('system_audit_logs', data);
+        }
+        return data as SystemAuditLog[];
       }
     } catch (e) {
       console.warn('fetchSystemAuditLogs notice:', e);
     }
     return this.getSystemAuditLogs();
+  }
+
+  public async fetchSystemAuditLogDetails(id: string): Promise<Record<string, any> | null> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) return null;
+    if (!supabase || !id) return null;
+    try {
+      const { data, error } = await supabase
+        .from('system_audit_logs')
+        .select('details')
+        .eq('id', id)
+        .maybeSingle();
+      if (!error && data) {
+        return (data.details as Record<string, any> | null) ?? null;
+      }
+    } catch (e) {
+      console.warn('fetchSystemAuditLogDetails notice:', e);
+    }
+    return null;
   }
 
   public async logSystemEvent(event: {
@@ -3575,6 +3635,10 @@ class FestService {
     description: string;
     details?: Record<string, any>;
   }): Promise<{ success: boolean; error?: string }> {
+    if (!FestService.AUDIT_LOGGING_ENABLED) {
+      return { success: true };
+    }
+
     const newLog: SystemAuditLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       action_type: event.action_type,
@@ -3703,8 +3767,11 @@ class FestService {
       const isApplicable = isStageVenueApplicable(item);
       const validStageNumber = isApplicable && s.stage_number ? s.stage_number : null;
       const matchedStage = validStageNumber ? stages.find(st => st.stage_number === validStageNumber) : undefined;
+      const statusOverride = Boolean(s.status_override);
       return {
         ...s,
+        status: getEffectiveScheduleStatus(s),
+        status_override: statusOverride,
         stage_number: validStageNumber,
         scheduled_start: s.starting,
         stage_id: matchedStage?.id || (validStageNumber ? `stg-${validStageNumber}` : undefined),
@@ -3714,7 +3781,12 @@ class FestService {
     });
   }
 
-  public async updateScheduleStatus(itemIdOrScheduleId: number | string, status: StageStatus): Promise<void> {
+  public async updateScheduleStatus(
+    itemIdOrScheduleId: number | string,
+    status: StageStatus,
+    options?: { statusOverride?: boolean }
+  ): Promise<void> {
+    const statusOverride = options?.statusOverride ?? true;
     const itm = this.getItem(itemIdOrScheduleId);
     const numItemId = itm ? Number(itm.item_id) : (!Number.isNaN(Number(itemIdOrScheduleId)) ? Number(itemIdOrScheduleId) : undefined);
     const schedules = this.getStorage<Schedule[]>('schedules', []);
@@ -3724,19 +3796,26 @@ class FestService {
 
     const nowIso = new Date().toISOString();
     let targetItemId = numItemId;
+    let resolvedStatus: StageStatus = status;
 
     if (idx >= 0) {
-      schedules[idx].status = status;
+      resolvedStatus = statusOverride
+        ? status
+        : computeAutoScheduleStatus(schedules[idx].starting, schedules[idx].ending);
+      schedules[idx].status = resolvedStatus;
+      schedules[idx].status_override = statusOverride;
       schedules[idx].updated_at = nowIso;
       targetItemId = schedules[idx].item_id;
       this.setStorage('schedules', schedules);
     } else if (numItemId) {
+      resolvedStatus = statusOverride ? status : computeAutoScheduleStatus(nowIso, null);
       const newSch: Schedule = {
         id: `sch-${Date.now()}-${numItemId}`,
         item_id: numItemId,
         stage_number: null,
         starting: nowIso,
-        status,
+        status: resolvedStatus,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       schedules.push(newSch);
@@ -3748,7 +3827,8 @@ class FestService {
         await this.postServerApi('/api/admin/manage', {
           action: 'update_schedule_status',
           itemId: targetItemId,
-          status,
+          status: resolvedStatus,
+          status_override: statusOverride,
         });
       } catch (err: any) {
         console.warn('Supabase updateScheduleStatus notice:', err.message);
@@ -3762,6 +3842,7 @@ class FestService {
     starting: string;
     ending?: string;
     status?: StageStatus;
+    status_override?: boolean;
   }): Promise<{ success: boolean; schedule?: Schedule; error?: string }> {
     const numItemId = Number(data.item_id);
     const item = this.getItem(numItemId);
@@ -3769,7 +3850,10 @@ class FestService {
     const numStage = isApplicable && data.stage_number !== null && data.stage_number !== undefined && !Number.isNaN(Number(data.stage_number))
       ? Number(data.stage_number)
       : null;
-    const statusVal = data.status || 'Upcoming';
+    const statusOverride = Boolean(data.status_override);
+    const statusVal = statusOverride
+      ? (data.status || 'Upcoming')
+      : computeAutoScheduleStatus(data.starting, data.ending || null);
     const nowIso = new Date().toISOString();
 
     const schedules = this.getStorage<Schedule[]>('schedules', []);
@@ -3784,6 +3868,7 @@ class FestService {
         ending: data.ending || null,
         scheduled_start: data.starting,
         status: statusVal,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       updatedSchedule = schedules[idx];
@@ -3796,6 +3881,7 @@ class FestService {
         ending: data.ending || null,
         scheduled_start: data.starting,
         status: statusVal,
+        status_override: statusOverride,
         updated_at: nowIso
       };
       schedules.push(updatedSchedule);
@@ -3813,6 +3899,7 @@ class FestService {
             starting: data.starting,
             ending: data.ending || null,
             status: statusVal,
+            status_override: statusOverride,
           },
         });
       } catch (err: any) {
@@ -5689,17 +5776,6 @@ class FestService {
         window.localStorage.setItem('wsf_volunteers_updated', Date.now().toString());
       } catch (e) { }
     }
-
-    if (supabase) {
-      try {
-        const bcChannel = supabase.channel('fest_realtime_sync');
-        bcChannel.send({
-          type: 'broadcast',
-          event: 'volunteer_change',
-          payload: { timestamp: Date.now() }
-        }).catch(() => { });
-      } catch (e) { }
-    }
   }
 
   public getVolunteers(collegeAfflNoOrId?: number | string): Volunteer[] {
@@ -6057,17 +6133,6 @@ class FestService {
         }
         window.dispatchEvent(new CustomEvent('wsf_announcements_change', { detail: { timestamp: Date.now() } }));
         window.localStorage.setItem('wsf_announcements_updated', Date.now().toString());
-      } catch (e) { }
-    }
-
-    if (supabase) {
-      try {
-        const bcChannel = supabase.channel('fest_realtime_sync');
-        bcChannel.send({
-          type: 'broadcast',
-          event: 'announcement_change',
-          payload: { timestamp: Date.now() }
-        }).catch(() => { });
       } catch (e) { }
     }
   }
@@ -6546,23 +6611,32 @@ class FestService {
     }));
   }
 
-  public async fetchAllTopics(force = false): Promise<Topic[]> {
-    return this.dedupeInFlight('topics', async () => {
+  public async fetchAllTopics(
+    force = false,
+    audience?: 'admin' | 'supervisor'
+  ): Promise<Topic[]> {
+    const cacheKey = audience ? `topics:${audience}` : 'topics';
+    const url = audience ? `/api/topics?audience=${audience}` : '/api/topics';
+    return this.dedupeInFlight(cacheKey, async () => {
       try {
-        const res = await fetch('/api/topics', {
+        const res = await fetch(url, {
+          credentials: 'same-origin',
           headers: { 'Cache-Control': 'no-cache' }
         });
         if (!res.ok) {
           console.warn('Failed to fetch topics:', res.statusText);
-          return this.getTopics();
+          return audience === 'supervisor' ? [] : this.getTopics();
         }
         const data = await res.json();
         const topics: Topic[] = data.topics || [];
+        if (audience === 'supervisor') {
+          return topics;
+        }
         this.setStorage('topics', topics);
         return this.getTopics();
       } catch (err) {
         console.warn('Error fetching topics:', err);
-        return this.getTopics();
+        return audience === 'supervisor' ? [] : this.getTopics();
       }
     }, force);
   }
@@ -6572,6 +6646,7 @@ class FestService {
     outing_time: string;
     closing_time?: string | null;
     hide?: boolean;
+    hide_supervisor?: boolean;
     topic?: string | null;
     description?: string | null;
   }): Promise<{ success: boolean; topic?: Topic; error?: string }> {
@@ -6600,6 +6675,7 @@ class FestService {
       outing_time?: string;
       closing_time?: string | null;
       hide?: boolean;
+      hide_supervisor?: boolean;
       topic?: string | null;
       description?: string | null;
     }
@@ -6641,6 +6717,13 @@ class FestService {
 
   public async toggleTopicHide(id: number, hide: boolean): Promise<{ success: boolean; topic?: Topic; error?: string }> {
     return this.updateTopic(id, { hide });
+  }
+
+  public async toggleTopicHideSupervisor(
+    id: number,
+    hide_supervisor: boolean
+  ): Promise<{ success: boolean; topic?: Topic; error?: string }> {
+    return this.updateTopic(id, { hide_supervisor });
   }
 }
 

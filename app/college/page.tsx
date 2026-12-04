@@ -39,6 +39,7 @@ import {
   isCategoryMatching,
   isItemEligibleForCollege,
   normalizeCategoryKey,
+  getDefaultModalPhaseFilter,
   isSubmissionEvent,
   isScreeningEvent,
   requiresPreFestSubmission,
@@ -583,10 +584,9 @@ export default function CollegePortalPage() {
     setSelectedItemForReg(item);
     setSelectedStudentIds(preselectedSet);
     setRegModalSearch('');
-    // Smart default: default modal phase filter to match the event category
-    const itemCat = item.phase || item.category || 'All';
-    const isGeneralOrSpecial = normalizeCategoryKey(itemCat) === 'GENERAL' || normalizeCategoryKey(itemCat) === 'SPECIAL';
-    setRegModalPhaseFilter(isGeneralOrSpecial ? 'All' : itemCat);
+    // Smart default: default modal phase filter to match eligible student phases
+    const itemCat = item.phase || item.category;
+    setRegModalPhaseFilter(getDefaultModalPhaseFilter(itemCat, availableStudentPhases));
     setIsRegisterModalOpen(true);
   };
 

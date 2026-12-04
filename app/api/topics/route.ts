@@ -2,10 +2,27 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { createClient as createServerSupabase } from '@/lib/server';
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
-import { getEffectiveStageMode } from '@/lib/types/fest';
+import { isSupervisorAllowedEvent } from '@/lib/types/fest';
+import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
+import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+async function syncTopicToSupervisorDb(action: 'upsert' | 'delete', rowOrId: any) {
+  if (!isSupervisorDbConfigured()) return;
+  const supDb = getSupervisorDb();
+  if (!supDb) return;
+  try {
+    if (action === 'delete') {
+      await supDb.from('topics').delete().eq('id', rowOrId);
+    } else if (rowOrId) {
+      await supDb.from('topics').upsert(rowOrId, { onConflict: 'id' });
+    }
+  } catch (err) {
+    console.warn('[topics] Failed to mirror topic change to Supervisor DB:', err);
+  }
+}
 
 function getAdminClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -42,6 +59,19 @@ async function checkHasClosingTimeColumn(db: any): Promise<boolean> {
   return _hasClosingTimeColumn;
 }
 
+// Cached check whether 'hide_supervisor' column exists on the topics table
+let _hasHideSupervisorColumn: boolean | null = null;
+async function checkHasHideSupervisorColumn(db: any): Promise<boolean> {
+  if (_hasHideSupervisorColumn !== null) return _hasHideSupervisorColumn;
+  try {
+    const { error } = await db.from('topics').select('hide_supervisor').limit(1);
+    _hasHideSupervisorColumn = !error || !error.message.includes('hide_supervisor');
+  } catch {
+    _hasHideSupervisorColumn = false;
+  }
+  return _hasHideSupervisorColumn;
+}
+
 /**
  * GET /api/topics
  * - Admins receive all topic configurations (including future and hidden).
@@ -54,37 +84,72 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Supabase admin client unavailable' }, { status: 503 });
     }
 
-    // Determine caller role from session cookie
+    // Determine caller role:
+    // - If ?audience=supervisor is explicitly requested (SupervisorView) and a valid supervisor cookie exists,
+    //   use supervisor role even if the user also has an admin session in another tab.
+    // - Otherwise, check Supabase admin/convenor session FIRST so a stale supervisor cookie in the same browser
+    //   never causes the Admin Panel to receive supervisor-filtered topics.
+    const audienceParam = req.nextUrl.searchParams.get('audience');
     let isAdmin = false;
     let callerRole: string | null = null;
-    try {
-      const sessionClient = await createServerSupabase();
-      const { data: { user } } = await sessionClient.auth.getUser();
-      if (user) {
-        const { data: profile } = await sessionClient
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        callerRole = profile?.role ? String(profile.role) : null;
-        if (callerRole === 'admin' || callerRole === 'convenor') {
-          isAdmin = true;
+    const supSessionFromCookie = verifySupervisorToken(
+      req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
+    );
+
+    if (audienceParam === 'supervisor' && supSessionFromCookie) {
+      callerRole = 'supervisor';
+    } else {
+      const hasAuthCookie = req.cookies.getAll().some(c => c.name.startsWith('sb-'));
+      if (hasAuthCookie) {
+        try {
+          const sessionClient = await createServerSupabase();
+          const { data: { user } } = await sessionClient.auth.getUser();
+          if (user) {
+            const { data: profile } = await sessionClient
+              .from('profiles')
+              .select('role')
+              .eq('id', user.id)
+              .maybeSingle();
+            callerRole = profile?.role ? String(profile.role) : null;
+            if (callerRole === 'admin' || callerRole === 'convenor') {
+              isAdmin = true;
+            }
+          }
+        } catch {
+          // If session retrieval fails, treat as view-only (non-admin)
+          isAdmin = false;
         }
       }
-    } catch {
-      // If session retrieval fails, treat as view-only (non-admin)
-      isAdmin = false;
+
+      if (!isAdmin && audienceParam !== 'admin' && supSessionFromCookie) {
+        callerRole = 'supervisor';
+      }
     }
+
+    // Route supervisor topic reads to the dedicated Supervisor DB
+    const queryDb = callerRole === 'supervisor' ? (getSupervisorDb() ?? adminDb) : adminDb;
 
     // Fetch topics from database
     const nowIso = new Date().toISOString();
-    const hasClosingCol = await checkHasClosingTimeColumn(adminDb);
-    let query = adminDb.from('topics').select('*');
+    const hasClosingCol = callerRole === 'supervisor' ? true : await checkHasClosingTimeColumn(queryDb);
+    const hasHideSupCol = callerRole === 'supervisor' ? true : await checkHasHideSupervisorColumn(queryDb);
+    let query = queryDb.from('topics').select('*');
 
     if (!isAdmin) {
-      // Non-admin view-only filter: hide must be false, outing_time must have arrived,
-      // and closing_time (if set) must be in the future.
-      query = query.eq('hide', false).lte('outing_time', nowIso);
+      // Non-admin view-only filter:
+      // - supervisor checks hide_supervisor independently of college hide
+      // - college and other non-admins check hide
+      // - outing_time must have arrived, and closing_time (if set) must be in the future.
+      if (callerRole === 'supervisor') {
+        if (hasHideSupCol) {
+          query = query.eq('hide_supervisor', false);
+        } else {
+          query = query.eq('hide', false);
+        }
+      } else {
+        query = query.eq('hide', false);
+      }
+      query = query.lte('outing_time', nowIso);
       if (hasClosingCol) {
         query = query.or(`closing_time.is.null,closing_time.gt.${nowIso}`);
       }
@@ -100,7 +165,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Resolve event details for each topic
-    const { data: eventsData } = await adminDb
+    const { data: eventsData } = await queryDb
       .from('events')
       .select('item_id, item_code, name_eng, name_mal, phase, category, mode, is_submission, is_screening');
 
@@ -115,16 +180,63 @@ export async function GET(req: NextRequest) {
     }));
 
     if (callerRole === 'supervisor') {
+      const supSession = verifySupervisorToken(
+        req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
+      );
+      if (!supSession) {
+        return NextResponse.json({
+          topics: [],
+          isAdmin: false,
+          requiresSupervisorCode: true,
+          serverTime: nowIso,
+        });
+      }
+
+      const [{ data: regsData }, { data: attData }] = await Promise.all([
+        queryDb
+          .from('registrations')
+          .select('item_id')
+          .eq('college_affl_no', supSession.college_affl_no),
+        queryDb
+          .from('supervisor_attendance')
+          .select('item_id')
+          .eq('college_affl_no', supSession.college_affl_no)
+          .eq('is_present', true),
+      ]);
+
+      const registeredItemIds = new Set<number>(
+        (regsData || []).map(r => Number(r.item_id))
+      );
+      const presentItemIds = new Set<number>(
+        (attData || [])
+          .map(a => Number(a.item_id))
+          .filter(id => registeredItemIds.has(id))
+      );
+
       resolvedTopics = resolvedTopics.filter(
-        t => t.item && getEffectiveStageMode(t.item) === 'offstage'
+        t =>
+          t.item &&
+          isSupervisorAllowedEvent(t.item) &&
+          presentItemIds.has(Number(t.item_id))
       );
     }
 
-    return NextResponse.json({
-      topics: resolvedTopics,
-      isAdmin,
-      serverTime: nowIso
-    });
+    const isPublicResponse = !isAdmin && callerRole !== 'supervisor';
+
+    return NextResponse.json(
+      {
+        topics: resolvedTopics,
+        isAdmin,
+        serverTime: nowIso
+      },
+      {
+        headers: {
+          'Cache-Control': isPublicResponse
+            ? 'public, s-maxage=30, stale-while-revalidate=120'
+            : 'private, no-store',
+        },
+      }
+    );
   } catch (err: any) {
     console.error('Unexpected error in GET /api/topics:', err);
     return NextResponse.json({ error: err.message || 'Internal server error', topics: [] }, { status: 500 });
@@ -145,6 +257,7 @@ export async function POST(req: NextRequest) {
     const outingTime = body?.outing_time;
     const closingTime = body?.closing_time ? String(body.closing_time).trim() : null;
     const hide = Boolean(body?.hide);
+    const hideSupervisor = Boolean(body?.hide_supervisor);
     const topicText = body?.topic !== undefined ? String(body?.topic).trim() : null;
 
     if (!itemId || Number.isNaN(itemId)) {
@@ -189,6 +302,11 @@ export async function POST(req: NextRequest) {
       payload.closing_time = closingIso;
     }
 
+    const hasHideSupCol = await checkHasHideSupervisorColumn(auth.db);
+    if (hasHideSupCol) {
+      payload.hide_supervisor = hideSupervisor;
+    }
+
     const { data, error } = await auth.db
       .from('topics')
       .insert(payload)
@@ -199,6 +317,8 @@ export async function POST(req: NextRequest) {
       console.error('Error inserting topic:', error.message);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await syncTopicToSupervisorDb('upsert', data);
 
     // Attach item details
     const { data: ev } = await auth.db
@@ -274,6 +394,11 @@ export async function PUT(req: NextRequest) {
       payload.hide = Boolean(body.hide);
     }
 
+    const hasHideSupCol = await checkHasHideSupervisorColumn(auth.db);
+    if (hasHideSupCol && body.hide_supervisor !== undefined) {
+      payload.hide_supervisor = Boolean(body.hide_supervisor);
+    }
+
     const hasTopicCol = await checkHasTopicColumn(auth.db);
     if (hasTopicCol && body.topic !== undefined) {
       payload.topic = body.topic ? String(body.topic).trim() : null;
@@ -290,6 +415,8 @@ export async function PUT(req: NextRequest) {
       console.error('Error updating topic:', error.message);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await syncTopicToSupervisorDb('upsert', data);
 
     // Resolve event details
     let ev = null;
@@ -340,6 +467,8 @@ export async function DELETE(req: NextRequest) {
       console.error('Error deleting topic:', error.message);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await syncTopicToSupervisorDb('delete', id);
 
     return NextResponse.json({ success: true, deletedId: id });
   } catch (err: any) {

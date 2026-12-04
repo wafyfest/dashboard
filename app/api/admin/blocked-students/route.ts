@@ -137,21 +137,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: blockErr.message }, { status: 500 });
       }
 
-      // Log to system audit logs
-      try {
-        await auth.db.from('system_audit_logs').insert({
-          action_type: 'STUDENT_BLOCKED',
-          category: 'REGISTRATION',
-          severity: 'warning',
-          actor_role: auth.role,
-          actor_name: blockedBy,
-          college_affl_no: student.college_affl_no,
-          target_id: student.id,
-          description: `Blocked student "${student.name}" (CIC: ${student.cic_no}, College: #${student.college_affl_no}). Reason: ${reason}. Notes: ${notes || 'None'}.`,
-        });
-      } catch (logErr) {
-        console.warn('Notice: Audit log failed for student block:', logErr);
-      }
+      // Audit logging temporarily disabled to reduce Postgres load
 
       return NextResponse.json({ success: true, data: upserted });
     }
@@ -181,22 +167,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: delErr.message }, { status: 500 });
       }
 
-      if (existing) {
-        try {
-          await auth.db.from('system_audit_logs').insert({
-            action_type: 'STUDENT_UNBLOCKED',
-            category: 'REGISTRATION',
-            severity: 'info',
-            actor_role: auth.role,
-            actor_name: (auth as any).user?.email || auth.role || 'Admin',
-            college_affl_no: existing.college_affl_no,
-            target_id: studentId,
-            description: `Unblocked student (CIC: ${existing.cic_no}, College: #${existing.college_affl_no}). Previously blocked for: ${existing.reason}.`,
-          });
-        } catch (logErr) {
-          console.warn('Notice: Audit log failed for student unblock:', logErr);
-        }
-      }
+      // Audit logging temporarily disabled to reduce Postgres load
+      void existing;
 
       return NextResponse.json({ success: true });
     }

@@ -75,7 +75,7 @@ export async function GET(request: Request) {
         },
         {
           headers: {
-            'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=30',
+            'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
           },
         }
       );
@@ -206,7 +206,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=30',
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
         },
       }
     );
