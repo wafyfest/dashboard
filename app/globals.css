@@ -1338,6 +1338,10 @@ textarea:focus {
   font-family: var(--font-malayalam), 'Noto Sans Malayalam', system-ui, sans-serif;
 }
 
+.font-hand {
+  font-family: var(--font-hand), 'Caveat', cursive;
+}
+
 @keyframes gentle-sway {
   0%, 100% {
     transform: rotate(-1.6deg) translate3d(0, 0, 0);

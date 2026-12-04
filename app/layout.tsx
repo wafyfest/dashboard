@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam } from 'next/font/google';
+import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam, Caveat } from 'next/font/google';
 import './globals.css';
 import { FestProvider } from '@/lib/context/FestContext';
 import AnalyticsTracker from '@/components/analytics/AnalyticsTracker';
@@ -24,6 +24,13 @@ const notoSansMalayalam = Noto_Sans_Malayalam({
   subsets: ['malayalam'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-malayalam',
+  display: 'swap',
+});
+
+const caveat = Caveat({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-hand',
   display: 'swap',
 });
 
@@ -79,7 +86,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable}`}
+      className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable} ${caveat.variable}`}
       suppressHydrationWarning
     >
       <head>
