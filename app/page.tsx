@@ -8,9 +8,13 @@ import { HeroWindStage } from '@/components/fest/sunlit/HeroWindStage';
 import { PhilosophyStream } from '@/components/fest/sunlit/PhilosophyStream';
 import { SeedCloudCategories } from '@/components/fest/sunlit/SeedCloudCategories';
 import { LiveHorizonBoard } from '@/components/fest/sunlit/LiveHorizonBoard';
+import { PhotoGalleryShowcase } from '@/components/fest/sunlit/PhotoGalleryShowcase';
 import { WishWindFooter } from '@/components/fest/sunlit/WishWindFooter';
 
 export default function HomePage() {
+  const [preloaderDone, setPreloaderDone] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState('');
+
   return (
     <div
       className="relative min-h-screen flex flex-col overflow-x-hidden font-body text-[#2D1B06] selection:bg-[#E62E2D] selection:text-[#FFFDF5]"
@@ -37,7 +41,11 @@ export default function HomePage() {
         <PhilosophyStream />
         <SeedCloudCategories onSelectCategory={setSelectedCategory} />
         <LiveHorizonBoard externalCategoryFilter={selectedCategory} />
+        <PhotoGalleryShowcase />
       </main>
+
+      {/* Interactive "Make a Wish / Leave a Prayer" Wind Canvas & Footer */}
+      <WishWindFooter />
     </div>
   );
 }
