@@ -10,6 +10,7 @@ export interface GenerateAppealsPdfOptions {
 
 let cachedEmblemDataUrl: string | null = null;
 let mokokoFontsLoaded = false;
+let cachedMalayalamFontFamily: string | null = null;
 
 /**
  * Loads Mokoko OpenType fonts into the browser FontFaceSet for crisp heading/banner rendering.
@@ -30,6 +31,67 @@ async function ensureMokokoFontsLoaded(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Resolves and pre-loads the Anek Malayalam (with Latin + Malayalam glyphs) font family
+ * registered in RootLayout (`--font-anek-malayalam`), falling back to Noto Sans Malayalam / Google Fonts.
+ */
+async function ensureAnekMalayalamLoaded(): Promise<string> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return '"Anek Malayalam", "Noto Sans Malayalam", sans-serif';
+  }
+  if (cachedMalayalamFontFamily) return cachedMalayalamFontFamily;
+
+  const computedStyle = window.getComputedStyle(document.documentElement);
+  const anekVar = computedStyle.getPropertyValue('--font-anek-malayalam').trim();
+  const notoVar = computedStyle.getPropertyValue('--font-malayalam').trim();
+
+  const familyList = [
+    anekVar,
+    '"Anek Malayalam"',
+    notoVar,
+    '"Noto Sans Malayalam"',
+    '"Nirmala UI"',
+    '"Kartika"',
+    'sans-serif',
+  ].filter(Boolean);
+
+  const primaryFamily = anekVar || '"Anek Malayalam"';
+
+  // Ensure Google Fonts fallback stylesheet is injected if Next font variable wasn't present
+  if (!anekVar && !document.getElementById('anek-malayalam-pdf-font')) {
+    try {
+      const link = document.createElement('link');
+      link.id = 'anek-malayalam-pdf-font';
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700&display=swap';
+      document.head.appendChild(link);
+    } catch {
+      // ignore if CSP or offline blocks external link
+    }
+  }
+
+  // Trigger actual font face download/activation before drawing to <canvas>
+  if (document.fonts?.load) {
+    try {
+      await Promise.allSettled([
+        document.fonts.load(`400 16px ${primaryFamily}`, 'അആഇഈ ABCabc'),
+        document.fonts.load(`600 16px ${primaryFamily}`, 'അആഇഈ ABCabc'),
+        document.fonts.load(`700 16px ${primaryFamily}`, 'അആഇഈ ABCabc'),
+        ...(notoVar
+          ? [document.fonts.load(`400 16px ${notoVar}`, 'അആഇഈ ABCabc')]
+          : []),
+      ]);
+      await document.fonts.ready;
+    } catch {
+      // continue with available fallback fonts
+    }
+  }
+
+  cachedMalayalamFontFamily = familyList.join(', ');
+  return cachedMalayalamFontFamily;
 }
 
 /**
@@ -68,6 +130,229 @@ function renderMokokoTextImage(
       ctx.fillText(line.text, x, y + lineH / 2);
       y += lineH;
     }
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+interface TextSegmentInput {
+  label?: string;
+  text: string;
+}
+
+interface WrappedCanvasLine {
+  label?: string;
+  text: string;
+  isSpacer?: boolean;
+}
+
+function hasNonLatinChars(text: string): boolean {
+  return /[^\u0000-\u024F]/.test(text);
+}
+
+/**
+ * Renders mixed English + Malayalam Unicode text blocks onto a 300 DPI transparent Canvas PNG
+ * using Anek Malayalam so complex Malayalam conjuncts, vowel signs, and Latin letters shape cleanly.
+ */
+function renderUnicodeTextBlockImage(
+  segments: TextSegmentInput[],
+  widthMm: number,
+  heightMm: number,
+  fontFamily: string,
+  options: {
+    candidatePtSizes?: number[];
+    color?: string;
+    labelColor?: string;
+    lineHeightRatio?: number;
+    verticalAlign?: 'top' | 'middle';
+  } = {}
+): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const pxPerMm = 11.8; // ~300 DPI
+    const ptToPx = 0.352778 * pxPerMm;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(widthMm * pxPerMm));
+    canvas.height = Math.max(1, Math.round(heightMm * pxPerMm));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const candidateSizes = options.candidatePtSizes || [10.5, 9.6, 8.8, 8.0];
+    const lineHeightRatio = options.lineHeightRatio ?? 1.45;
+    const textColor = options.color || '#1F2937';
+    const labelColor = options.labelColor || '#111827';
+    const verticalAlign = options.verticalAlign || 'top';
+
+    const padX = Math.round(1.0 * pxPerMm);
+    const padY = verticalAlign === 'top' ? Math.round(1.5 * pxPerMm) : 0;
+    const maxLineW = canvas.width - padX * 2;
+    const maxBodyH = canvas.height - padY * 2;
+
+    const wrapSegments = (fontPx: number): WrappedCanvasLine[] => {
+      const lines: WrappedCanvasLine[] = [];
+
+      segments.forEach((seg, segIdx) => {
+        if (segIdx > 0) {
+          lines.push({ text: '', isSpacer: true });
+        }
+
+        const paragraphs = seg.text.split(/\r?\n/);
+        paragraphs.forEach((para, pIdx) => {
+          const cleanPara = para.trim();
+          if (!cleanPara) return;
+
+          const words = cleanPara.split(/\s+/);
+          let currentLine = '';
+          let isFirstLineOfSegment = pIdx === 0 && Boolean(seg.label);
+
+          const getPrefixWidth = (withLabel: boolean) => {
+            if (!withLabel || !seg.label) return 0;
+            ctx.font = `700 ${fontPx}px ${fontFamily}`;
+            return ctx.measureText(`${seg.label} `).width;
+          };
+
+          const pushWord = (word: string) => {
+            ctx.font = `400 ${fontPx}px ${fontFamily}`;
+            const prefixW = getPrefixWidth(isFirstLineOfSegment);
+            const availW = Math.max(20, maxLineW - prefixW);
+            const test = currentLine ? `${currentLine} ${word}` : word;
+
+            if (ctx.measureText(test).width <= availW) {
+              currentLine = test;
+              return;
+            }
+
+            if (currentLine) {
+              lines.push({
+                label: isFirstLineOfSegment ? seg.label : undefined,
+                text: currentLine,
+              });
+              isFirstLineOfSegment = false;
+              currentLine = '';
+            }
+
+            // If a single word/token is wider than the line, break by grapheme/char
+            const freshAvailW = Math.max(20, maxLineW - getPrefixWidth(isFirstLineOfSegment));
+            if (ctx.measureText(word).width <= freshAvailW) {
+              currentLine = word;
+            } else {
+              let chunk = '';
+              for (const ch of Array.from(word)) {
+                const testChunk = chunk + ch;
+                const chunkAvail = Math.max(20, maxLineW - getPrefixWidth(isFirstLineOfSegment));
+                if (ctx.measureText(testChunk).width <= chunkAvail) {
+                  chunk = testChunk;
+                } else {
+                  if (chunk) {
+                    lines.push({
+                      label: isFirstLineOfSegment ? seg.label : undefined,
+                      text: chunk,
+                    });
+                    isFirstLineOfSegment = false;
+                  }
+                  chunk = ch;
+                }
+              }
+              currentLine = chunk;
+            }
+          };
+
+          words.forEach(pushWord);
+
+          if (currentLine) {
+            lines.push({
+              label: isFirstLineOfSegment ? seg.label : undefined,
+              text: currentLine,
+            });
+          } else if (isFirstLineOfSegment && seg.label) {
+            lines.push({ label: seg.label, text: '' });
+          }
+        });
+      });
+
+      return lines;
+    };
+
+    let chosenFontPx = candidateSizes[candidateSizes.length - 1] * ptToPx;
+    let chosenLines: WrappedCanvasLine[] = [];
+
+    for (const pt of candidateSizes) {
+      const fPx = pt * ptToPx;
+      const wrapped = wrapSegments(fPx);
+      const totalH = wrapped.reduce(
+        (sum, l) => sum + (l.isSpacer ? fPx * 0.55 : fPx * lineHeightRatio),
+        0
+      );
+      chosenFontPx = fPx;
+      chosenLines = wrapped;
+      if (totalH <= maxBodyH) {
+        break;
+      }
+    }
+
+    // Clip gracefully with ellipsis if even smallest candidate size overflows
+    const regularLineH = chosenFontPx * lineHeightRatio;
+    const spacerLineH = chosenFontPx * 0.55;
+    const visibleLines: WrappedCanvasLine[] = [];
+    let usedH = 0;
+
+    for (let i = 0; i < chosenLines.length; i++) {
+      const line = chosenLines[i];
+      const h = line.isSpacer ? spacerLineH : regularLineH;
+      if (usedH + h > maxBodyH) {
+        // Add ellipsis to previous non-spacer line
+        for (let j = visibleLines.length - 1; j >= 0; j--) {
+          if (!visibleLines[j].isSpacer && visibleLines[j].text) {
+            const t = visibleLines[j].text;
+            visibleLines[j] = {
+              ...visibleLines[j],
+              text: t.length > 3 ? `${t.slice(0, -3)}...` : `${t}...`,
+            };
+            break;
+          }
+        }
+        break;
+      }
+      visibleLines.push(line);
+      usedH += h;
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    let y =
+      verticalAlign === 'middle'
+        ? Math.max(0, (canvas.height - usedH) / 2)
+        : padY;
+
+    visibleLines.forEach(line => {
+      if (line.isSpacer) {
+        y += spacerLineH;
+        return;
+      }
+
+      const midY = y + regularLineH / 2;
+      let drawX = padX;
+
+      if (line.label) {
+        ctx.font = `700 ${chosenFontPx}px ${fontFamily}`;
+        ctx.fillStyle = labelColor;
+        const labelStr = `${line.label} `;
+        ctx.fillText(labelStr, drawX, midY);
+        drawX += ctx.measureText(labelStr).width;
+      }
+
+      if (line.text) {
+        ctx.font = `400 ${chosenFontPx}px ${fontFamily}`;
+        ctx.fillStyle = textColor;
+        ctx.fillText(line.text, drawX, midY);
+      }
+
+      y += regularLineH;
+    });
 
     return canvas.toDataURL('image/png');
   } catch {
@@ -170,13 +455,13 @@ function drawA4BackgroundDesign(doc: jsPDF): void {
 
 function cleanText(val?: string | number | null, fallback = '—'): string {
   if (val === undefined || val === null) return fallback;
-  const s = String(val).replace(/\s+/g, ' ').trim();
+  const s = String(val).replace(/[ \t]+/g, ' ').trim();
   return s || fallback;
 }
 
 /**
  * Generates a Portrait A4 PDF matching the Hall Ticket header and visual style,
- * rendering strictly ONE appeal per page with comfortable, legible font sizes.
+ * rendering strictly ONE appeal per page and using Anek Malayalam for bilingual English + Malayalam reasons.
  */
 export async function generateAppealsPdf({
   appeals,
@@ -192,9 +477,10 @@ export async function generateAppealsPdf({
   const contentX = 15;
   const contentW = 180; // 15mm..195mm matching admitCardPdf.ts
 
-  const [hasMokoko, emblemDataUrl] = await Promise.all([
+  const [hasMokoko, emblemDataUrl, malayalamFontFamily] = await Promise.all([
     ensureMokokoFontsLoaded(),
     getEmblemDataUrl(),
+    ensureAnekMalayalamLoaded(),
   ]);
 
   const headingImg = hasMokoko
@@ -251,7 +537,7 @@ export async function generateAppealsPdf({
       doc.text("State Arts Fest'2026", centerX, 33, { align: 'center' });
     }
 
-    // Top-right balanced Appeal Serial & Status Badge (occupying symmetric 24x20mm area)
+    // Top-right balanced Appeal Serial & Status Badge (symmetric 24x20mm area)
     if (appealIndex != null && totalCount != null) {
       const boxX = 166;
       const boxY = 17;
@@ -360,7 +646,6 @@ export async function generateAppealsPdf({
     const eventName = cleanText(appeal.item?.name_eng || appeal.item?.name, `Item #${appeal.item_id}`);
     const phaseLabel = cleanText(appeal.item?.phase || appeal.phase, 'General');
     const chestNo = cleanText(appeal.chest_no || appeal.student?.chest_no, '—');
-    const cicNo = cleanText(appeal.student?.cic_no, '');
     const codeLetter = cleanText(appeal.code_letter, '');
     const studentName = cleanText(
       appeal.participant_name || appeal.student?.full_name || appeal.student?.name,
@@ -383,12 +668,11 @@ export async function generateAppealsPdf({
     const filedAt = appeal.created_at ? formatIstDisplay(appeal.created_at) : '—';
 
     // --- 1. KEY DETAILS TABLE (Hall Ticket table styling: #ECEEF0 labels, #FFFFFF values) ---
-    let curY = 83;
+    let curY = 82;
     const labelColW = 46;
     const valueColW = contentW - labelColW; // 134mm
 
     const chestDisplayParts = [chestNo];
-    // if (cicNo && cicNo !== '—' && cicNo !== chestNo) chestDisplayParts.push(`CIC: ${cicNo}`);
     if (codeLetter && codeLetter !== '—') chestDisplayParts.push(`Code Letter: ${codeLetter}`);
 
     const summaryRows: Array<{ label: string; value: string; accent?: 'status' | 'code' }> = [
@@ -424,11 +708,18 @@ export async function generateAppealsPdf({
     doc.setLineWidth(0.25);
 
     summaryRows.forEach(row => {
+      const hasUnicode = hasNonLatinChars(row.value);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       const wrappedVal = doc.splitTextToSize(row.value, valueColW - 6);
       const linesToRender = wrappedVal.slice(0, 2);
-      const rowH = linesToRender.length > 1 ? 12.2 : 9.4;
+      const rowH = hasUnicode
+        ? row.value.length > 48
+          ? 11.6
+          : 9.2
+        : linesToRender.length > 1
+        ? 11.6
+        : 9.0;
 
       // Label cell
       doc.setFillColor(236, 238, 240);
@@ -444,13 +735,30 @@ export async function generateAppealsPdf({
       doc.setTextColor(17, 24, 39);
       doc.text(row.label, contentX + 3.5, curY + (rowH > 10 ? 7.2 : 6.1));
 
-      // Value text
+      if (hasUnicode) {
+        const cellImg = renderUnicodeTextBlockImage(
+          [{ text: row.value }],
+          valueColW - 5,
+          rowH - 1.2,
+          malayalamFontFamily,
+          {
+            candidatePtSizes: [9.5, 8.5],
+            color: '#111827',
+            verticalAlign: 'middle',
+            lineHeightRatio: 1.35,
+          }
+        );
+        if (cellImg) {
+          doc.addImage(cellImg, 'PNG', contentX + labelColW + 2.5, curY + 0.6, valueColW - 5, rowH - 1.2);
+          curY += rowH;
+          return;
+        }
+      }
+
       if (row.accent === 'status') {
         if (status === 'Approved') doc.setTextColor(4, 120, 87);
         else if (status === 'Rejected') doc.setTextColor(190, 18, 60);
         else doc.setTextColor(180, 83, 9);
-      } else if (row.accent === 'code') {
-        doc.setTextColor(17, 24, 39);
       } else {
         doc.setTextColor(17, 24, 39);
       }
@@ -468,15 +776,15 @@ export async function generateAppealsPdf({
       curY += rowH;
     });
 
-    // --- 2. APPEAL REASON & COMPLAINT DESCRIPTION BOX ---
-    curY += 5;
+    // --- 2. APPEAL REASON & COMPLAINT DESCRIPTION BOX (Anek Malayalam Unicode Renderer) ---
+    curY += 4;
     const mainReason = cleanText(appeal.reason || appeal.reason_for_appeal, '—');
     const extraDesc = cleanText(appeal.appeal_description, '');
     const hasDistinctDesc =
       extraDesc && extraDesc !== '—' && extraDesc.toLowerCase() !== mainReason.toLowerCase();
 
-    const reasonHeaderH = 7.8;
-    const reasonBoxH = 54; // spacious fixed area keeping 1 appeal strictly within 1 page
+    const reasonHeaderH = 7.4;
+    const reasonBoxH = 44; // spacious fixed area keeping 1 appeal strictly within 1 page
 
     doc.setFillColor(236, 238, 240);
     doc.setDrawColor(95, 102, 110);
@@ -492,50 +800,51 @@ export async function generateAppealsPdf({
     doc.setFillColor(255, 255, 255);
     doc.rect(contentX, reasonBodyY, contentW, reasonBoxH, 'FD');
 
-    const fullComplaintText = hasDistinctDesc
-      ? `Reason: ${mainReason}\n\nDetails: ${extraDesc}`
-      : mainReason;
+    const reasonSegments: TextSegmentInput[] = hasDistinctDesc
+      ? [
+          { label: 'Reason:', text: mainReason },
+          { label: 'Details:', text: extraDesc },
+        ]
+      : [{ text: mainReason }];
 
-    // Auto-scale font cleanly (10pt -> 9pt -> 8.2pt) if text is very long so it always fits inside box
-    const candidateSizes = [10, 9.2, 8.4];
-    let chosenFontSize = 8.4;
-    let chosenLines: string[] = [];
-    const maxBodyTextH = reasonBoxH - 8;
-
-    for (const fz of candidateSizes) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(fz);
-      const wrapped = doc.splitTextToSize(fullComplaintText, contentW - 8);
-      const lineSpacing = fz * 0.48;
-      if (wrapped.length * lineSpacing <= maxBodyTextH) {
-        chosenFontSize = fz;
-        chosenLines = wrapped;
-        break;
+    // Always render Reason / Complaint via Anek Malayalam Canvas renderer so mixed English + Malayalam
+    // characters share a single cohesive Unicode typeface and proper Malayalam script shaping.
+    const reasonImg = renderUnicodeTextBlockImage(
+      reasonSegments,
+      contentW - 4,
+      reasonBoxH - 3,
+      malayalamFontFamily,
+      {
+        candidatePtSizes: [10.5, 9.6, 8.8, 8.0],
+        color: '#1F2937',
+        labelColor: '#111827',
+        lineHeightRatio: 1.48,
+        verticalAlign: 'top',
       }
-      chosenLines = wrapped;
+    );
+
+    if (reasonImg) {
+      doc.addImage(reasonImg, 'PNG', contentX + 2, reasonBodyY + 1.5, contentW - 4, reasonBoxH - 3);
+    } else {
+      // Non-DOM fallback
+      const fullComplaintText = hasDistinctDesc
+        ? `Reason: ${mainReason}\n\nDetails: ${extraDesc}`
+        : mainReason;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(31, 41, 55);
+      const wrapped = doc.splitTextToSize(fullComplaintText, contentW - 8).slice(0, 10);
+      wrapped.forEach((line: string, lineIdx: number) => {
+        doc.text(line, contentX + 4, reasonBodyY + 6 + lineIdx * 4.5);
+      });
     }
 
-    const reasonLineH = chosenFontSize * 0.48;
-    const maxReasonLines = Math.floor(maxBodyTextH / reasonLineH);
-    const renderedReasonLines = chosenLines.slice(0, maxReasonLines);
-    if (chosenLines.length > maxReasonLines && renderedReasonLines.length > 0) {
-      const last = renderedReasonLines[renderedReasonLines.length - 1];
-      renderedReasonLines[renderedReasonLines.length - 1] = `${last.slice(0, Math.max(0, last.length - 3))}...`;
-    }
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(chosenFontSize);
-    doc.setTextColor(31, 41, 55);
-    renderedReasonLines.forEach((line: string, lineIdx: number) => {
-      doc.text(line, contentX + 4, reasonBodyY + 6 + lineIdx * reasonLineH);
-    });
-
-    curY = reasonBodyY + reasonBoxH + 5;
+    curY = reasonBodyY + reasonBoxH + 4;
 
     // --- 3. FEE PROOF & EXECUTIVE COMMITTEE ADJUDICATION BOX ---
-    const adjHeaderH = 7.8;
-    const adjMetaH = 9.2;
-    const adjRemarksH = 32;
+    const adjHeaderH = 7.4;
+    const adjMetaH = 8.8;
+    const adjRemarksH = 24;
 
     doc.setFillColor(236, 238, 240);
     doc.setDrawColor(95, 102, 110);
@@ -579,66 +888,78 @@ export async function generateAppealsPdf({
     doc.text('ADMIN / JURY REMARKS:', contentX + 3.5, remarksY + 6);
 
     if (adminRemarks && adminRemarks !== '—') {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(17, 24, 39);
-      const remWrapped = doc.splitTextToSize(adminRemarks, contentW - 8).slice(0, 4);
-      remWrapped.forEach((line: string, lineIdx: number) => {
-        doc.text(line, contentX + 3.5, remarksY + 12.2 + lineIdx * 4.6);
-      });
+      const remarksImg = renderUnicodeTextBlockImage(
+        [{ text: adminRemarks }],
+        contentW - 5,
+        adjRemarksH - 9.5,
+        malayalamFontFamily,
+        {
+          candidatePtSizes: [9.5, 8.8, 8.0],
+          color: '#111827',
+          lineHeightRatio: 1.45,
+          verticalAlign: 'top',
+        }
+      );
+      if (remarksImg) {
+        doc.addImage(remarksImg, 'PNG', contentX + 2.5, remarksY + 8, contentW - 5, adjRemarksH - 9.5);
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(17, 24, 39);
+        const remWrapped = doc.splitTextToSize(adminRemarks, contentW - 8).slice(0, 4);
+        remWrapped.forEach((line: string, lineIdx: number) => {
+          doc.text(line, contentX + 3.5, remarksY + 12.2 + lineIdx * 4.6);
+        });
+      }
     } else {
       // Neat ruled lines for physical jury remarks if still pending
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.2);
-      doc.line(contentX + 4, remarksY + 16, contentX + contentW - 4, remarksY + 16);
-      doc.line(contentX + 4, remarksY + 24, contentX + contentW - 4, remarksY + 24);
+      doc.line(contentX + 4, remarksY + 13.5, contentX + contentW - 4, remarksY + 13.5);
+      doc.line(contentX + 4, remarksY + 20, contentX + contentW - 4, remarksY + 20);
     }
 
-    // --- 4. FOOTER (Place, Date, Vertical Divider, Signature & Committee Line matching admitCardPdf.ts) ---
-    const footerY = Math.max(250, remarksY + adjRemarksH + 5);
+    // --- 4. FOOTER (Place, Date, 2-line Appeal/Issued metadata, Vertical Divider, Signature & Committee Line) ---
+    const footerY = Math.max(246, remarksY + adjRemarksH + 4);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(17, 24, 39);
-    doc.text('PLACE :', 18, footerY + 6);
-    doc.text('Pang', 37, footerY + 6);
+    doc.text('PLACE :', 18, footerY + 5);
+    doc.text('Pang', 37, footerY + 5);
 
-    doc.text('DATE   :', 18, footerY + 14);
-    doc.text(downloadDate, 37, footerY + 14);
+    doc.text('DATE   :', 18, footerY + 11.5);
+    doc.text(downloadDate, 37, footerY + 11.5);
+
+    // Two lines in the bottom part under Place & Date (same 7.5pt normal style)
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(75, 85, 99);
+    doc.text(`Appeal ${idx + 1} of ${totalPages} (${filterLabel})`, 18, footerY + 18);
+    doc.text(`Issued on: ${issuedTimestamp}`, 18, footerY + 22);
 
     // Middle vertical divider
     doc.setDrawColor(107, 114, 128);
     doc.setLineWidth(0.25);
-    doc.line(90, footerY + 1, 90, footerY + 20);
+    doc.line(90, footerY + 1, 90, footerY + 23.5);
 
-    // Right side: Committee Signature
+    // Right side: Committee Signature (raised comfortably inside outer border y<=290)
     const rightCenterX = 144;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(17, 24, 39);
-    doc.text('Jury / Executive Committee', rightCenterX, footerY + 4, { align: 'center' });
+    doc.text('Jury / Executive Committee', rightCenterX, footerY + 4.5, { align: 'center' });
 
     const committeeText = '14TH STATE WAFY FEST COMMITTEE';
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(17, 24, 39);
     const committeeWidth = doc.getTextWidth(committeeText);
-    const sigLineY = footerY + 20;
+    const sigLineY = footerY + 17.5;
     doc.setDrawColor(55, 65, 81);
     doc.setLineWidth(0.3);
     doc.line(rightCenterX - committeeWidth / 2, sigLineY, rightCenterX + committeeWidth / 2, sigLineY);
     doc.text(committeeText, rightCenterX, sigLineY + 4.8, { align: 'center' });
-
-    // Bottom page & issue timestamp
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(75, 85, 99);
-    doc.text(
-      `Appeal ${idx + 1} of ${totalPages}  (${filterLabel})   •   Issued on: ${issuedTimestamp}`,
-      88.5,
-      Math.min(286, sigLineY + 11.5),
-      { align: 'right' }
-    );
   });
 
   return doc;

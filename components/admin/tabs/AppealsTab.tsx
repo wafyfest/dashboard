@@ -323,7 +323,13 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
                       </TableCell>
 
                       {/* Reason / Complaint */}
-                      <TableCell className="max-w-xs text-xs text-[var(--text-secondary)] font-sans">
+                      <TableCell
+                        className="max-w-xs text-xs text-[var(--text-secondary)] font-sans leading-relaxed"
+                        style={{
+                          fontFamily:
+                            'var(--font-anek-malayalam), var(--font-malayalam), sans-serif',
+                        }}
+                      >
                         <div>{appeal.reason || appeal.reason_for_appeal}</div>
                         {hasDistinctDescription && (
                           <div className="mt-1 text-[11px] text-[var(--text-muted)]">
