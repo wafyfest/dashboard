@@ -87,7 +87,22 @@ export default function CollegePortalPage() {
 
   const collegeFineSummary = useMemo(() => {
     const affl = currentCollegeAfflNo || (college ? college.affl_no : undefined);
-    if (!affl) return { netFine: 0, hasActiveFine: false, pendingAutoFine: 0, manualFine: 0, manualFineReason: '', totalAutoFine: 0, waivedAutoFine: 0 };
+    if (!affl) {
+      return {
+        netFine: 0,
+        hasActiveFine: false,
+        pendingAutoFine: 0,
+        pendingAppealFine: 0,
+        totalAppealFine: 0,
+        paidAppealFine: 0,
+        waivedAppealFine: 0,
+        manualFine: 0,
+        manualFineReason: '',
+        totalAutoFine: 0,
+        paidAutoFine: 0,
+        waivedAutoFine: 0,
+      };
+    }
     return festService.getCollegeFineSummary(affl);
   }, [currentCollegeAfflNo, college, refreshKey, timeTick]);
 
@@ -1565,7 +1580,7 @@ export default function CollegePortalPage() {
           isOpen={isAppealModalOpen}
           onClose={() => setIsAppealModalOpen(false)}
           title="File Performance or Scoring Appeal"
-          description="Official appeals must include technical reasons and administrative fee deposit receipt"
+          description="Submitting an appeal adds a fixed ₹500 appeal fee to your Payments tab. Approval/rejection happens once payment is verified."
         >
           <form onSubmit={handleSubmitAppeal} className="space-y-4">
             <div>
@@ -1970,6 +1985,12 @@ export default function CollegePortalPage() {
                     <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-rose-500/8 border border-rose-500/20 text-xs font-sans">
                       <span className="text-[var(--text-secondary)] font-medium">Late Registration Fine</span>
                       <span className="font-mono font-bold text-rose-700 dark:text-rose-400">₹{collegeFineSummary.pendingAutoFine.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  {collegeFineSummary.pendingAppealFine > 0 && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs font-sans">
+                      <span className="text-[var(--text-secondary)] font-medium">Appeal Fees (₹500 each)</span>
+                      <span className="font-mono font-bold text-indigo-700 dark:text-indigo-400">₹{collegeFineSummary.pendingAppealFine.toLocaleString('en-IN')}</span>
                     </div>
                   )}
                   {collegeFineSummary.manualFine > 0 && (

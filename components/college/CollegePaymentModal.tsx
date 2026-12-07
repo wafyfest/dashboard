@@ -38,6 +38,7 @@ export interface CollegePaymentModalProps {
   itemCode?: string;
   itemName?: string;
   replacementId?: string;
+  appealId?: string;
   onSuccess?: () => void;
   onPaymentSuccess?: () => void;
 }
@@ -53,6 +54,7 @@ export function CollegePaymentModal({
   itemCode,
   itemName,
   replacementId,
+  appealId,
   onSuccess,
   onPaymentSuccess,
 }: CollegePaymentModalProps) {
@@ -151,6 +153,7 @@ export function CollegePaymentModal({
         paymentReason: normalizedReason,
         itemId: itemId != null && Number(itemId) > 0 ? Number(itemId) : undefined,
         eventCode: itemCode,
+        appealId: appealId || undefined,
         trackingToken: token,
         receiptUrl: cleanReceiptUrl,
         notes: `Paid online for ${reasonLabel} - ${itemCode || ''} (ID: ${cleanId})`,

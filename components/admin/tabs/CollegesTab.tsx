@@ -1332,7 +1332,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }
             <div className="space-y-4">
               {/* Summary KPIs & Waive All Button */}
               <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="grid grid-cols-3 gap-2 flex-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
                   <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
                     <div className="text-[10px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">Net Outstanding</div>
                     <div className="text-base font-black font-mono text-rose-500 mt-0.5">
@@ -1348,6 +1348,12 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }
                           (₹{summary.waivedAutoFine.toLocaleString('en-IN')} waived)
                         </span>
                       )}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                    <div className="text-[10px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">Appeal Fees</div>
+                    <div className="text-sm font-bold font-mono text-[var(--text-primary)] mt-0.5">
+                      ₹{summary.pendingAppealFine.toLocaleString('en-IN')}
                     </div>
                   </div>
                   <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
@@ -1396,7 +1402,7 @@ export function CollegesTab({ onOpenMatrix, hideMetrics = false, onNavigateTab }
                     <p className="text-[11px] text-[var(--text-secondary)] max-w-md mx-auto">
                       There are no registered events stamped with late fines for this institution.
                     </p>
-                    {collegeForWaiveModal.fine_status && summary.manualFine === 0 && (
+                    {collegeForWaiveModal.fine_status && summary.manualFine === 0 && summary.pendingAppealFine === 0 && (
                       <div className="pt-2">
                         <Button
                           size="xs"

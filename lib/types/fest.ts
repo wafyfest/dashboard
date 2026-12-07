@@ -727,6 +727,7 @@ export interface CollegePayment {
   tracking_token?: string | null;
   item_id?: number | null;
   event_code?: string | null;
+  appeal_id?: string | null;
   payer_name?: string | null;
   payer_phone?: string | null;
   payer_email?: string | null;
@@ -908,6 +909,12 @@ export interface Appeal {
   team_manager_name: string;
   mobile_number: string;
   acknowledgment: boolean;
+  fee_amount?: number;
+  is_paid?: boolean;
+  paid_at?: string | null;
+  payment_id?: string | null;
+  is_waived?: boolean;
+  waived_at?: string | null;
   current_status: AppealStatus;
   status?: AppealStatus; // alias
   admin_remarks?: string | null;

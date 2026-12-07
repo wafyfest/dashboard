@@ -17,10 +17,31 @@ export async function POST(req: NextRequest) {
 
       if (action === 'review_appeal') {
         const appealId = String(body?.appealId ?? '').trim();
+        const nextStatus = String(body?.status ?? '').trim();
         if (!appealId) return NextResponse.json({ error: 'appealId is required.' }, { status: 400 });
+        if (nextStatus !== 'Approved' && nextStatus !== 'Rejected') {
+          return NextResponse.json({ error: 'Invalid appeal status. Must be Approved or Rejected.' }, { status: 400 });
+        }
+
+        const { data: appealRow, error: fetchErr } = await auth.db
+          .from('appeals')
+          .select('id, is_paid, is_waived')
+          .eq('id', appealId)
+          .maybeSingle();
+
+        if (fetchErr) return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+        if (!appealRow) return NextResponse.json({ error: 'Appeal not found.' }, { status: 404 });
+
+        if (!appealRow.is_paid && !appealRow.is_waived) {
+          return NextResponse.json(
+            { error: 'Appeal fee (₹500) payment must be verified before approving or rejecting this appeal.' },
+            { status: 403 }
+          );
+        }
+
         const { error } = await auth.db
           .from('appeals')
-          .update({ current_status: body?.status, admin_remarks: body?.remarks ?? '' })
+          .update({ current_status: nextStatus, admin_remarks: body?.remarks ?? '' })
           .eq('id', appealId);
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         return NextResponse.json({ success: true });
@@ -197,16 +218,14 @@ export async function POST(req: NextRequest) {
 
       // Validate mandatory fields
       const reason = typeof payload.reason_for_appeal === 'string' ? payload.reason_for_appeal.trim() : '';
-      const txNo = typeof payload.transaction_number === 'string' ? payload.transaction_number.trim() : '';
+      const rawTxNo = typeof payload.transaction_number === 'string' ? payload.transaction_number.trim() : '';
+      const txNo = (rawTxNo || 'PENDING-PAYMENT').slice(0, 100);
       const tmName = typeof payload.team_manager_name === 'string' ? payload.team_manager_name.trim() : '';
       const mobile = typeof payload.mobile_number === 'string' ? payload.mobile_number.trim() : '';
       const phase = typeof payload.phase === 'string' ? payload.phase.trim() : '';
 
       if (!reason || reason.length > 2000) {
         return NextResponse.json({ error: 'Reason for appeal is required (max 2000 characters).' }, { status: 400 });
-      }
-      if (!txNo || txNo.length > 100) {
-        return NextResponse.json({ error: 'Transaction number is required (max 100 characters).' }, { status: 400 });
       }
       if (!tmName || tmName.length > 200) {
         return NextResponse.json({ error: 'Team manager name is required (max 200 characters).' }, { status: 400 });
@@ -269,7 +288,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Enforce server-side whitelist: Forces 'Pending' status and rejects client-provided status/remarks
+      // Enforce server-side whitelist: Forces 'Pending' status, ₹500 fee, and unpaid state
       const cleanAppeal = {
         college_affl_no: targetAffl,
         phase,
@@ -283,6 +302,9 @@ export async function POST(req: NextRequest) {
         team_manager_name: tmName,
         mobile_number: mobile,
         acknowledgment: true,
+        fee_amount: 500,
+        is_paid: false,
+        is_waived: false,
         current_status: 'Pending', // Enforced server-side
         admin_remarks: null        // Enforced server-side
       };
@@ -290,13 +312,18 @@ export async function POST(req: NextRequest) {
       const { data: insertedAppeal, error: insertError } = await auth.db
         .from('appeals')
         .insert(cleanAppeal)
-        .select('id, college_affl_no, item_id, phase, current_status, created_at')
+        .select('id, college_affl_no, item_id, phase, fee_amount, is_paid, is_waived, current_status, created_at')
         .single();
 
       if (insertError) {
         console.error('[API /api/submissions] Appeal insertion error:', insertError.message);
         return NextResponse.json({ error: 'Failed to record appeal. Please try again.' }, { status: 500 });
       }
+
+      await auth.db
+        .from('colleges')
+        .update({ fine_status: true })
+        .eq('affl_no', targetAffl);
 
       return NextResponse.json({
         success: true,

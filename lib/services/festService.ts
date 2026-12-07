@@ -1772,15 +1772,26 @@ class FestService {
       fine_reason: null,
     });
 
-    // Mark all late registrations for this college as waived in memory
+    // Mark all late registrations & unpaid appeals for this college as waived in memory
+    const nowIso = new Date().toISOString();
     const lateRegs = this.getStorage<LateRegistration[]>('late_registrations', []);
     const updatedLate = lateRegs.map(r => {
       if (r.college_affl_no === college.affl_no) {
-        return { ...r, is_waived: true, waived_at: new Date().toISOString() };
+        return { ...r, is_waived: true, waived_at: nowIso };
       }
       return r;
     });
     this.setStorage('late_registrations', updatedLate);
+
+    const appeals = this.getStorage<Appeal[]>('appeals', []);
+    const updatedAppeals = appeals.map(a => {
+      if (Number(a.college_affl_no) === Number(college.affl_no) && !a.is_paid) {
+        return { ...a, is_waived: true, waived_at: nowIso };
+      }
+      return a;
+    });
+    this.setStorage('appeals', updatedAppeals);
+    this.entityLastFetched.delete('admin-appeals');
 
     if (supabase) {
       await this.postServerApi('/api/admin/manage', {
@@ -1822,11 +1833,15 @@ class FestService {
     // Sync college fine_status in memory
     if (targetAffl != null) {
       const remainingUnwaived = updated.filter(
-        r => r.college_affl_no === targetAffl && !r.is_waived
+        r => r.college_affl_no === targetAffl && !r.is_waived && !r.is_paid
+      );
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      const hasPendingAppeal = appeals.some(
+        a => Number(a.college_affl_no) === Number(targetAffl) && !a.is_waived && !a.is_paid
       );
       const col = this.getCollege(targetAffl);
       const hasManual = (col?.manual_fine_amount || 0) > 0;
-      const shouldBeFlagged = remainingUnwaived.length > 0 || hasManual;
+      const shouldBeFlagged = remainingUnwaived.length > 0 || hasPendingAppeal || hasManual;
       if (col && col.fine_status !== shouldBeFlagged) {
         this.updateCollege(targetAffl, { fine_status: shouldBeFlagged });
       }
@@ -1845,17 +1860,55 @@ class FestService {
     return true;
   }
 
+  public async toggleAppealWaiver(
+    appealId: string,
+    isWaived: boolean
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      if (supabase) {
+        await this.postServerApi('/api/admin/manage', {
+          action: 'toggle_appeal_waiver',
+          appealId,
+          isWaived,
+        });
+      }
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      let afflNo: number | undefined;
+      const updatedAppeals = appeals.map(a => {
+        if (a.id === appealId) {
+          afflNo = a.college_affl_no ? Number(a.college_affl_no) : undefined;
+          return {
+            ...a,
+            is_waived: isWaived,
+            waived_at: isWaived ? new Date().toISOString() : null,
+          };
+        }
+        return a;
+      });
+      this.setStorage('appeals', updatedAppeals);
+      this.entityLastFetched.delete('admin-appeals');
+      await this.syncWithSupabase(undefined, true);
+      this.broadcastGlobalSync('appeals', { appealId, isWaived });
+      if (afflNo) this.broadcastGlobalSync('colleges', { afflNo });
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Failed to update appeal fee waiver.' };
+    }
+  }
+
   public async waiveCollegeManualFine(collegeAfflNo: number): Promise<boolean> {
     const col = this.getCollege(collegeAfflNo);
     if (!col) return false;
 
     const lateRegs = this.getLateRegistrations(collegeAfflNo);
-    const hasRemainingUnwaived = lateRegs.some(r => !r.is_waived);
+    const hasRemainingUnwaived = lateRegs.some(r => !r.is_waived && !r.is_paid);
+    const appeals = this.getAppeals(collegeAfflNo);
+    const hasRemainingAppeal = appeals.some(a => !a.is_waived && !a.is_paid);
 
     this.updateCollege(collegeAfflNo, {
       manual_fine_amount: 0,
       fine_reason: null,
-      fine_status: hasRemainingUnwaived,
+      fine_status: hasRemainingUnwaived || hasRemainingAppeal,
     });
 
     if (supabase) {
@@ -1872,6 +1925,10 @@ class FestService {
     paidAutoFine: number;
     waivedAutoFine: number;
     pendingAutoFine: number;
+    totalAppealFine: number;
+    paidAppealFine: number;
+    waivedAppealFine: number;
+    pendingAppealFine: number;
     manualFine: number;
     manualFineReason: string;
     netFine: number;
@@ -1884,6 +1941,10 @@ class FestService {
         paidAutoFine: 0,
         waivedAutoFine: 0,
         pendingAutoFine: 0,
+        totalAppealFine: 0,
+        paidAppealFine: 0,
+        waivedAppealFine: 0,
+        pendingAppealFine: 0,
         manualFine: 0,
         manualFineReason: '',
         netFine: 0,
@@ -1909,9 +1970,29 @@ class FestService {
       }
     }
 
+    const rawAppeals = this.getStorage<Appeal[]>('appeals', []).filter(
+      a => Number(a.college_affl_no) === Number(college.affl_no)
+    );
+    let totalAppealFine = 0;
+    let paidAppealFine = 0;
+    let waivedAppealFine = 0;
+    let pendingAppealFine = 0;
+
+    for (const ap of rawAppeals) {
+      const amount = Number(ap.fee_amount) > 0 ? Number(ap.fee_amount) : 500;
+      totalAppealFine += amount;
+      if (ap.is_paid) {
+        paidAppealFine += amount;
+      } else if (ap.is_waived) {
+        waivedAppealFine += amount;
+      } else {
+        pendingAppealFine += amount;
+      }
+    }
+
     const manualFine = Number(college.manual_fine_amount) || 0;
     const manualFineReason = college.fine_reason || '';
-    const netFine = pendingAutoFine + manualFine;
+    const netFine = pendingAutoFine + pendingAppealFine + manualFine;
     const hasActiveFine = netFine > 0 || Boolean(college.fine_status);
 
     return {
@@ -1919,6 +2000,10 @@ class FestService {
       paidAutoFine,
       waivedAutoFine,
       pendingAutoFine,
+      totalAppealFine,
+      paidAppealFine,
+      waivedAppealFine,
+      pendingAppealFine,
       manualFine,
       manualFineReason,
       netFine,
@@ -2884,6 +2969,7 @@ class FestService {
     paymentReason?: string;
     itemId?: number;
     eventCode?: string;
+    appealId?: string;
     notes?: string;
     trackingToken?: string;
     receiptUrl?: string;
@@ -2981,8 +3067,10 @@ class FestService {
           await this.fetchCollegePayments();
           await this.fetchLateRegistrationsForCollege();
         }
+        this.entityLastFetched.delete('admin-appeals');
         await this.syncWithSupabase(undefined, true);
         this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('appeals', { afflNo: collegeAfflNo });
         this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
@@ -3018,8 +3106,10 @@ class FestService {
           await this.fetchCollegePayments();
           await this.fetchLateRegistrationsForCollege();
         }
+        this.entityLastFetched.delete('admin-appeals');
         await this.syncWithSupabase(undefined, true);
         this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('appeals', { afflNo: collegeAfflNo });
         this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
@@ -4933,13 +5023,14 @@ class FestService {
         appeal_description: obj.appeal_description || '',
         reason_for_appeal: obj.reason_for_appeal || obj.reason || 'Judgement disparity',
         reason: obj.reason_for_appeal || obj.reason || 'Judgement disparity',
-        payment_mode: obj.payment_mode || 'Cash',
-        paid_to: obj.paid_to || 'Fazil',
-        transaction_number: obj.transaction_number || 'UPI-REF-001',
+        transaction_number: obj.transaction_number || 'PENDING-PAYMENT',
         fee_receipt_url: obj.fee_receipt_url || null,
         team_manager_name: obj.team_manager_name || col?.team_manager_name || 'Team Manager',
         mobile_number: obj.mobile_number || col?.team_manager_phone || '9800000000',
         acknowledgment: obj.acknowledgment !== undefined ? obj.acknowledgment : true,
+        fee_amount: 500,
+        is_paid: false,
+        is_waived: false,
         current_status: 'Pending',
         status: 'Pending',
         admin_remarks: null,
@@ -4961,11 +5052,14 @@ class FestService {
         appeal_description: reason || '',
         reason_for_appeal: reason || 'Dispute',
         reason: reason || 'Dispute',
-        transaction_number: 'UPI-TXN-' + Date.now().toString().slice(-6),
+        transaction_number: 'PENDING-PAYMENT',
         fee_receipt_url: feeReceiptUrl || null,
         team_manager_name: col?.team_manager_name || 'Team Manager',
         mobile_number: col?.team_manager_phone || '9800000000',
         acknowledgment: true,
+        fee_amount: 500,
+        is_paid: false,
+        is_waived: false,
         current_status: 'Pending',
         status: 'Pending',
         admin_remarks: null,
@@ -4977,18 +5071,33 @@ class FestService {
 
     if (supabase) {
       try {
-        await this.postServerApi('/api/submissions', {
+        const res = await this.postServerApi('/api/submissions', {
           action: 'submit_appeal',
           payload: dbPayload,
-        });
+        }) as { success: boolean; appeal?: Partial<Appeal>; error?: string };
+        if (res?.appeal?.id) {
+          newAppeal.id = res.appeal.id;
+          newAppeal.created_at = res.appeal.created_at || newAppeal.created_at;
+          newAppeal.fee_amount = res.appeal.fee_amount ?? 500;
+          newAppeal.is_paid = Boolean(res.appeal.is_paid);
+          newAppeal.is_waived = Boolean(res.appeal.is_waived);
+        }
       } catch (err: any) {
         return { success: false, error: err.message || 'Network error submitting appeal' };
       }
     }
 
+    if (newAppeal.college_affl_no) {
+      this.updateCollege(Number(newAppeal.college_affl_no), { fine_status: true });
+    }
+
     appeals.push(newAppeal);
     this.setStorage('appeals', appeals);
+    this.entityLastFetched.delete('admin-appeals');
     this.broadcastGlobalSync('appeals', { appealId: newAppeal.id });
+    if (newAppeal.college_affl_no) {
+      this.broadcastGlobalSync('colleges', { afflNo: Number(newAppeal.college_affl_no) });
+    }
     return { success: true, appeal: newAppeal };
   }
 

@@ -429,6 +429,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
       await festService.fetchCollegePayments(item.collegeAfflNo);
       await festService.syncWithSupabase(undefined, true);
       festService.broadcastGlobalSync('late_registrations', { afflNo: item.collegeAfflNo });
+      festService.broadcastGlobalSync('appeals', { afflNo: item.collegeAfflNo });
       festService.broadcastGlobalSync('colleges', { afflNo: item.collegeAfflNo });
 
       await fetchDbData();
@@ -459,6 +460,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
       await festService.fetchCollegePayments(item.collegeAfflNo);
       await festService.syncWithSupabase(undefined, true);
       festService.broadcastGlobalSync('late_registrations', { afflNo: item.collegeAfflNo });
+      festService.broadcastGlobalSync('appeals', { afflNo: item.collegeAfflNo });
       festService.broadcastGlobalSync('colleges', { afflNo: item.collegeAfflNo });
 
       await fetchDbData();
@@ -830,6 +832,8 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
                             className={`text-[10px] font-mono font-bold capitalize ${
                               item.paymentReason === 'replacement'
                                 ? 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30'
+                                : item.paymentReason === 'appeal'
+                                ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30'
                                 : item.paymentReason === 'super_fine'
                                 ? 'bg-purple-500/15 text-purple-700 dark:text-purple-400 border border-purple-500/30'
                                 : item.paymentReason === 'late_fine'
@@ -1148,6 +1152,8 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
                   setRecordAfflNo(affl);
                   if (recordReason === 'replacement') {
                     setRecordAmount('100');
+                  } else if (recordReason === 'appeal') {
+                    setRecordAmount('500');
                   } else {
                     const summary = festService.getCollegeFineSummary(affl);
                     if (summary.netFine > 0) setRecordAmount(String(summary.netFine));
@@ -1175,6 +1181,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
                 onChange={e => {
                   setRecordReason(e.target.value);
                   if (e.target.value === 'replacement') setRecordAmount('100');
+                  if (e.target.value === 'appeal') setRecordAmount('500');
                 }}
                 className="w-full text-xs py-2 px-3 rounded-xl border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
               >
@@ -1182,7 +1189,7 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
                 <option value="super_fine">Super Fine</option>
                 <option value="replacement">Participant Replacement Fee (₹100)</option>
                 <option value="manual_fine">Manual / Disciplinary Fine</option>
-                <option value="appeal">Official Stage Appeal Fee</option>
+                <option value="appeal">Official Stage Appeal Fee (₹500)</option>
                 <option value="general">General Settlement</option>
               </select>
             </div>
