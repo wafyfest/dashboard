@@ -5,7 +5,6 @@ A full-stack, enterprise-grade fest management and double-blind tabulation platf
 Designed for high-concurrency inter-college cultural fests with strict fair-judging guarantees, granular institutional permissions, and touch-optimized backstage consoles.
 
 ---
-
 ## 🌟 Key System Capabilities
 
 - **Strict Double-Blind Judging**: Participant names and college identities are completely masked backstage using randomized single-letter code allocations (`A`, `B`, `C`...) to eliminate evaluator bias.
