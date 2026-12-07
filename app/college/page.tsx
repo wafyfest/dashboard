@@ -664,8 +664,14 @@ export default function CollegePortalPage() {
     }
   };
 
+  const isAppealLocked = Boolean(festSettings?.appeal_locked);
+
   const handleSubmitAppeal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAppealLocked) {
+      alert('Appeal applications are currently locked by the Fest Directorate. Submission is possible only after unlocking.');
+      return;
+    }
     if (!appealForm.itemId || !appealForm.reason) {
       alert('Please select an event and describe your grievance.');
       return;
@@ -1636,7 +1642,9 @@ export default function CollegePortalPage() {
               <Button type="button" variant="outline" className="font-heading" onClick={() => setIsAppealModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="saffron" className="font-heading font-bold">Submit Appeal</Button>
+              <Button type="submit" variant="saffron" disabled={isAppealLocked} className="font-heading font-bold disabled:opacity-50">
+                {isAppealLocked ? 'Appeals Locked' : 'Submit Appeal'}
+              </Button>
             </div>
           </form>
         </Modal>

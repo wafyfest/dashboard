@@ -38,6 +38,7 @@ export function FestSettingsTab() {
     | 'schedule_lock'
     | 'volunteer'
     | 'fine_payment'
+    | 'appeal_lock'
     | 'rep_global'
     | 'rep_onstage'
     | 'rep_offstage'
@@ -57,6 +58,7 @@ export function FestSettingsTab() {
   const isScheduleLocked = settings.schedule_locked !== false;
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
   const isFinePaymentBlocked = Boolean(settings.fine_payment_blocked);
+  const isAppealLocked = Boolean(settings.appeal_locked);
   const isReplacementLockedGlobal = Boolean(settings.replacement_locked);
   const isReplacementLockedOnstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_onstage);
   const isReplacementLockedOffstage = isReplacementLockedGlobal || Boolean(settings.replacement_locked_offstage);
@@ -223,6 +225,34 @@ export function FestSettingsTab() {
       });
     } catch (err) {
       console.error('Failed to toggle fine payment block:', err);
+    } finally {
+      setTogglingLock(null);
+    }
+  };
+
+  const handleToggleAppealLock = async () => {
+    const nextState = !isAppealLocked;
+    const msg = nextState
+      ? 'Lock appeal applications for all colleges? No more colleges will be able to apply for appeals until unlocked.'
+      : 'Unlock appeal applications for all colleges? Colleges will be permitted to submit new appeals.';
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextState ? 'Lock Appeal Applications' : 'Unlock Appeal Applications',
+      message: msg,
+      type: nextState ? 'warning' : 'info',
+      confirmText: nextState ? 'Lock Appeals' : 'Unlock Appeals',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    try {
+      setTogglingLock('appeal_lock');
+      await festService.setAppealLocked(nextState);
+      startTransition(() => {
+        triggerRefresh();
+      });
+    } catch (err) {
+      console.error('Failed to toggle appeal lock:', err);
     } finally {
       setTogglingLock(null);
     }
@@ -607,6 +637,48 @@ export function FestSettingsTab() {
               <Unlock className="w-3.5 h-3.5 mr-1.5" />
             )}
             <span>{!isFinePaymentBlocked ? 'Block Fine Payments' : 'Unblock Fine Payments'}</span>
+          </Button>
+        </Card>
+
+        {/* Appeal Application Lock Switch */}
+        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 rounded-2xl flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-heading font-bold text-[var(--text-primary)]">
+                  Appeal Applications
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
+                    !isAppealLocked
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
+                  }`}
+                >
+                  {!isAppealLocked ? 'Open' : 'Locked'}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                When locked, no colleges can submit new appeal applications until unlocked.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            variant={!isAppealLocked ? 'destructive' : 'saffron'}
+            size="sm"
+            disabled={togglingLock === 'appeal_lock'}
+            onClick={handleToggleAppealLock}
+            className="w-full font-heading font-bold text-xs"
+          >
+            {togglingLock === 'appeal_lock' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+            ) : !isAppealLocked ? (
+              <Lock className="w-3.5 h-3.5 mr-1.5" />
+            ) : (
+              <Unlock className="w-3.5 h-3.5 mr-1.5" />
+            )}
+            <span>{!isAppealLocked ? 'Lock Appeals' : 'Unlock Appeals'}</span>
           </Button>
         </Card>
       </div>

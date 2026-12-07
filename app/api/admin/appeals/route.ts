@@ -19,7 +19,7 @@ export async function GET() {
           'id, college_affl_no, phase, item_id, chest_no, code_letter, appeal_description, reason_for_appeal, transaction_number, fee_receipt_url, team_manager_name, mobile_number, acknowledgment, fee_amount, is_paid, paid_at, payment_id, is_waived, waived_at, current_status, admin_remarks, created_at'
         )
         .order('created_at', { ascending: false }),
-      auth.db.from('fest_settings').select('id, fest_name').limit(1).maybeSingle(),
+      auth.db.from('fest_settings').select('id, fest_name, appeal_locked').limit(1).maybeSingle(),
     ]);
 
     if (appealsRes.error) {

@@ -216,6 +216,25 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: Unauthorized role.' }, { status: 403 });
       }
 
+      if (auth.role === 'college') {
+        const { data: festSettings, error: settingsErr } = await auth.db
+          .from('fest_settings')
+          .select('appeal_locked')
+          .limit(1)
+          .maybeSingle();
+
+        if (settingsErr) {
+          return NextResponse.json({ error: 'Failed to verify appeal application lock status.' }, { status: 500 });
+        }
+
+        if (festSettings?.appeal_locked) {
+          return NextResponse.json(
+            { error: 'Appeal applications are currently locked by the Fest Directorate. New appeals can only be submitted after unlocking.' },
+            { status: 403 }
+          );
+        }
+      }
+
       // Validate mandatory fields
       const reason = typeof payload.reason_for_appeal === 'string' ? payload.reason_for_appeal.trim() : '';
       const rawTxNo = typeof payload.transaction_number === 'string' ? payload.transaction_number.trim() : '';

@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { FileText, Download, RefreshCw, Loader2, CheckCircle2, Clock, Lock, Eye, AlertCircle } from 'lucide-react';
+import { FileText, Download, RefreshCw, Loader2, CheckCircle2, Clock, Lock, Unlock, Eye, AlertCircle } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import { Appeal, AppealStatus, CollegePayment } from '@/lib/types/fest';
@@ -26,6 +26,9 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [isTogglingLock, setIsTogglingLock] = useState<boolean>(false);
+
+  const isAppealLocked = Boolean(festSettings?.appeal_locked);
 
   // Sync local view with in-memory/storage cache whenever refreshKey changes (0 extra DB calls)
   useEffect(() => {
@@ -127,6 +130,33 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
     }
   };
 
+  const handleToggleAppealLock = async () => {
+    const nextLocked = !isAppealLocked;
+    const msg = nextLocked
+      ? 'Lock appeal applications for all colleges? No more colleges will be able to apply for appeals until unlocked.'
+      : 'Unlock appeal applications for all colleges? Colleges will be permitted to submit new appeals.';
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: nextLocked ? 'Lock Appeal Applications' : 'Unlock Appeal Applications',
+      message: msg,
+      type: nextLocked ? 'warning' : 'info',
+      confirmText: nextLocked ? 'Lock Appeals' : 'Unlock Appeals',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    setIsTogglingLock(true);
+    try {
+      await festService.setAppealLocked(nextLocked);
+      if (onRefresh) onRefresh();
+      else triggerRefresh();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update appeal lock status.');
+    } finally {
+      setIsTogglingLock(false);
+    }
+  };
+
   const handleDownloadPdf = async () => {
     setIsDownloadingPdf(true);
     try {
@@ -190,6 +220,33 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
                   );
                 })}
               </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isTogglingLock}
+                onClick={handleToggleAppealLock}
+                className={`font-heading font-semibold text-xs cursor-pointer ${
+                  isAppealLocked
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20'
+                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
+                }`}
+                title={
+                  isAppealLocked
+                    ? 'Appeal applications are LOCKED for all colleges. Click to unlock.'
+                    : 'Appeal applications are OPEN for all colleges. Click to lock.'
+                }
+              >
+                {isTogglingLock ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                ) : isAppealLocked ? (
+                  <Lock className="w-3.5 h-3.5 mr-1.5" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 mr-1.5" />
+                )}
+                Appeals: {isAppealLocked ? 'Locked' : 'Open'}
+              </Button>
 
               <Button
                 type="button"

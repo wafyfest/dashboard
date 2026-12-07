@@ -46,6 +46,7 @@ export function CollegeAppealsTab({
   const [errorMessage, setErrorMessage] = useState<string>('');
 
   const isFineBlocked = Boolean(festSettings?.fine_payment_blocked);
+  const isAppealLocked = Boolean(festSettings?.appeal_locked);
 
   useEffect(() => {
     const affl = college?.affl_no;
@@ -218,6 +219,10 @@ export function CollegeAppealsTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAppealLocked) {
+      setErrorMessage('Appeal applications are currently locked by the Fest Directorate. New appeals can only be submitted after unlocking.');
+      return;
+    }
     if (!selectedItemId) {
       setErrorMessage('Please select an event.');
       return;
@@ -266,11 +271,12 @@ export function CollegeAppealsTab({
         <button
           type="button"
           onClick={() => setActiveSubTab('form')}
-          className={`flex-1 py-2.5 px-4 text-xs sm:text-sm font-heading rounded-xl transition-all duration-200 text-center cursor-pointer ${activeSubTab === 'form'
+          className={`flex-1 py-2.5 px-4 text-xs sm:text-sm font-heading rounded-xl transition-all duration-200 text-center flex items-center justify-center gap-1.5 cursor-pointer ${activeSubTab === 'form'
             ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-subtle)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
             }`}
         >
+          {isAppealLocked && <Lock className="w-3.5 h-3.5 text-rose-500" />}
           Appeal Form
         </button>
         <button
@@ -289,6 +295,18 @@ export function CollegeAppealsTab({
           )}
         </button>
       </div>
+
+      {isAppealLocked && (
+        <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200 flex items-start gap-3 shadow-sm">
+          <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <h4 className="font-bold text-sm font-heading">Appeal Applications Are Locked</h4>
+            <p className="text-xs mt-0.5 opacity-90 font-sans leading-relaxed">
+              The Fest Directorate has locked new appeal applications for all colleges. You can still view your submitted appeals in Appeal Status; new applications will be possible only after unlocking.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* SUB-TAB 1: APPEAL FORM */}
       {activeSubTab === 'form' && (
@@ -311,7 +329,28 @@ export function CollegeAppealsTab({
           </CardHeader>
 
           <CardContent className="space-y-6">
-            {isSubmitted ? (
+            {isAppealLocked ? (
+              <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/25">
+                  <Lock className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-bold font-heading text-[var(--text-primary)]">
+                  Appeal Applications Locked
+                </h3>
+                <p className="text-xs font-sans text-[var(--text-secondary)] max-w-md">
+                  New appeal submissions are currently closed by the Fest Directorate. Applications will be possible only after unlocking.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveSubTab('status')}
+                  className="font-heading font-semibold text-xs mt-1"
+                >
+                  View Appeal Status ({appeals.length})
+                </Button>
+              </div>
+            ) : isSubmitted ? (
               <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
                 <div className="w-14 h-14 rounded-full bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 animate-bounce">
                   <CheckCircle2 className="w-8 h-8" />
@@ -494,11 +533,19 @@ export function CollegeAppealsTab({
             </div>
             <Button
               size="sm"
-              variant="saffron"
+              variant={isAppealLocked ? 'outline' : 'saffron'}
+              disabled={isAppealLocked}
               onClick={() => setActiveSubTab('form')}
-              className="font-heading font-bold self-start sm:self-auto shrink-0"
+              title={isAppealLocked ? 'Appeal applications are locked by the Fest Directorate' : undefined}
+              className="font-heading font-bold self-start sm:self-auto shrink-0 disabled:opacity-60"
             >
-              + New Appeal
+              {isAppealLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 mr-1.5" /> Appeals Locked
+                </>
+              ) : (
+                '+ New Appeal'
+              )}
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">

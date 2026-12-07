@@ -334,8 +334,14 @@ export function CollegeView() {
     triggerRefresh();
   };
 
+  const isAppealLocked = Boolean(festSettings?.appeal_locked);
+
   const handleSubmitAppeal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAppealLocked) {
+      alert('Appeal applications are currently locked by the Fest Directorate. Submission is possible only after unlocking.');
+      return;
+    }
     if (!appealForm.itemId || !appealForm.reason) {
       alert('Please select an event and describe your grievance.');
       return;
@@ -744,8 +750,13 @@ export function CollegeView() {
               <h3 className="text-sm font-heading font-bold text-[var(--text-primary)]">Formal Grievances</h3>
               <p className="text-xs text-[var(--text-muted)]">File an event result appeal for official admin review</p>
             </div>
-            <Button size="sm" variant="saffron" onClick={() => setIsAppealModalOpen(true)}>
-              Submit New Appeal
+            <Button
+              size="sm"
+              variant={isAppealLocked ? 'outline' : 'saffron'}
+              disabled={isAppealLocked}
+              onClick={() => setIsAppealModalOpen(true)}
+            >
+              {isAppealLocked ? 'Appeals Locked' : 'Submit New Appeal'}
             </Button>
           </div>
 
@@ -1495,7 +1506,9 @@ export function CollegeView() {
             <Button type="button" variant="outline" onClick={() => setIsAppealModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="saffron">Submit Appeal</Button>
+            <Button type="submit" variant="saffron" disabled={isAppealLocked}>
+              {isAppealLocked ? 'Appeals Locked' : 'Submit Appeal'}
+            </Button>
           </div>
         </form>
       </Modal>

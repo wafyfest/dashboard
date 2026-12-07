@@ -1202,7 +1202,8 @@ class FestService {
       replacement_locked_screening: false,
       replacement_locked_general: false,
       replacement_locked_special: false,
-      fine_payment_blocked: true
+      fine_payment_blocked: true,
+      appeal_locked: false
     };
     // Merge stored value with defaults so newly added columns (e.g. replacement_locked_onstage)
     // are always present even if the cached object was stored before those columns were added.
@@ -1331,6 +1332,14 @@ class FestService {
 
   public async setFinePaymentBlocked(blocked: boolean): Promise<FestSettings> {
     return this.updateFestSettings({ fine_payment_blocked: blocked });
+  }
+
+  public isAppealLocked(): boolean {
+    return Boolean(this.getFestSettings().appeal_locked);
+  }
+
+  public async setAppealLocked(locked: boolean): Promise<FestSettings> {
+    return this.updateFestSettings({ appeal_locked: locked });
   }
 
   private async postServerApi<T = { success: boolean; error?: string }>(
@@ -4975,11 +4984,19 @@ class FestService {
           const res = await fetch('/api/admin/appeals', { cache: 'no-store' });
           if (res.ok) {
             const json = await res.json();
-            if (json.festSettings?.fest_name) {
+            if (json.festSettings) {
               const current = this.getFestSettings();
-              if (!current?.fest_name || current.fest_name === 'Arts Fest 2026') {
-                this.setStorage('festSettings', { ...current, ...json.festSettings });
+              const nextSettings = { ...current };
+              if (
+                json.festSettings.fest_name &&
+                (!current?.fest_name || current.fest_name === 'Arts Fest 2026')
+              ) {
+                nextSettings.fest_name = json.festSettings.fest_name;
               }
+              if (typeof json.festSettings.appeal_locked === 'boolean') {
+                nextSettings.appeal_locked = json.festSettings.appeal_locked;
+              }
+              this.setStorage('festSettings', nextSettings);
             }
             if (Array.isArray(json.appeals)) {
               this.setStorage('appeals', json.appeals);
