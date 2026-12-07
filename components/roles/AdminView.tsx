@@ -128,6 +128,16 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
     }
   }, [colleges.length, selectedCollegeAfflForReg]);
 
+  // If the admin landed directly on ?tab=appeals (which skips full 21-table sync to save Supabase quota)
+  // and then switches to any other tab, lazily hydrate the full dataset on demand.
+  React.useEffect(() => {
+    if (activeTab !== 'appeals' && !festService.hasAuthenticatedSync()) {
+      festService.syncWithSupabase(undefined, false).then(connected => {
+        if (connected) triggerRefresh();
+      }).catch(() => null);
+    }
+  }, [activeTab, triggerRefresh]);
+
 
 
   const renderCollegesCard = (hideMetrics = false) => (

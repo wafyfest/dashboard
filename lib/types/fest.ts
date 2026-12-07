@@ -914,6 +914,7 @@ export interface Appeal {
   created_at?: string;
   item?: Item;
   college?: College;
+  student?: Student | null;
 }
 
 export interface Replacement {

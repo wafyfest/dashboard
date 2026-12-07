@@ -4839,30 +4839,68 @@ class FestService {
     const students = this.getStudents();
 
     const enriched = appeals.map(a => {
-      const itm = items.find(i => i.item_id === a.item_id);
-      const student = a.chest_no
-        ? findStudentByIdentifier(students, a.chest_no, a.college_affl_no || undefined) || null
-        : null;
+      const itm = items.find(i => Number(i.item_id) === Number(a.item_id)) || a.item;
+      const student = a.student
+        || (a.chest_no
+          ? findStudentByIdentifier(students, a.chest_no, a.college_affl_no || undefined) || null
+          : null);
 
       const col = (a.college_affl_no && colleges.find(c => c.affl_no === Number(a.college_affl_no)))
+        || a.college
         || (student && colleges.find(c => c.affl_no === student.college_affl_no))
         || colleges.find(c => c.team_manager_phone === a.mobile_number || c.staff_coordinator_phone === a.mobile_number)
         || (collegeAfflNoOrId ? colleges.find(c => c.affl_no === (this.getCollege(collegeAfflNoOrId)?.affl_no)) : null)
         || colleges[0];
 
+      const canonicalChest = student ? getCanonicalChestNo(student) : '—';
+      const resolvedChest = a.chest_no || (canonicalChest !== '—' ? canonicalChest : null);
+
       return {
         ...a,
         college_affl_no: a.college_affl_no ? Number(a.college_affl_no) : col?.affl_no,
-        reason: a.reason_for_appeal,
-        status: a.current_status,
+        chest_no: resolvedChest,
+        participant_name: a.participant_name || student?.full_name || student?.name || null,
+        reason: a.reason_for_appeal || a.reason,
+        status: a.current_status || a.status,
         item: itm,
-        college: col
+        college: col,
+        student
       };
     });
 
     if (!collegeAfflNoOrId) return enriched;
     const col = this.getCollege(collegeAfflNoOrId);
     return col ? enriched.filter(a => a.college?.affl_no === col.affl_no || a.college_affl_no === col.affl_no) : enriched;
+  }
+
+  /**
+   * Minimal-egress fetch for the Admin Appeals tab.
+   * Fetches only the `appeals` rows and the exact referenced events, colleges, and students
+   * from `/api/admin/appeals`, avoiding full-table syncs on the Supabase free tier.
+   */
+  public async fetchAdminAppeals(force = false): Promise<Appeal[]> {
+    return this.dedupeInFlight('admin-appeals', async () => {
+      if (supabase) {
+        try {
+          const res = await fetch('/api/admin/appeals', { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.festSettings?.fest_name) {
+              const current = this.getFestSettings();
+              if (!current?.fest_name || current.fest_name === 'Arts Fest 2026') {
+                this.setStorage('festSettings', { ...current, ...json.festSettings });
+              }
+            }
+            if (Array.isArray(json.appeals)) {
+              this.setStorage('appeals', json.appeals);
+            }
+          }
+        } catch (err) {
+          console.warn('Notice: fetchAdminAppeals error:', err);
+        }
+      }
+      return this.getAppeals();
+    }, force, 30_000);
   }
 
   public async submitAppeal(
@@ -4954,23 +4992,33 @@ class FestService {
     return { success: true, appeal: newAppeal };
   }
 
-  public reviewAppeal(appealId: string, status: AppealStatus, remarks: string): void {
-    const appeals = this.getStorage<Appeal[]>('appeals', []);
-    const idx = appeals.findIndex(a => a.id === appealId);
-    if (idx >= 0) {
-      appeals[idx].current_status = status;
-      appeals[idx].status = status;
-      appeals[idx].admin_remarks = remarks;
-      this.setStorage('appeals', appeals);
-      this.broadcastGlobalSync('appeals', { appealId, status });
+  public async reviewAppeal(
+    appealId: string,
+    status: AppealStatus,
+    remarks: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
       if (supabase) {
-        this.postServerApi('/api/submissions', {
+        await this.postServerApi('/api/submissions', {
           action: 'review_appeal',
           appealId,
           status,
           remarks,
-        }).catch(err => console.warn('reviewAppeal error:', err));
+        });
       }
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      const idx = appeals.findIndex(a => a.id === appealId);
+      if (idx >= 0) {
+        appeals[idx].current_status = status;
+        appeals[idx].status = status;
+        appeals[idx].admin_remarks = remarks;
+        this.setStorage('appeals', appeals);
+      }
+      this.entityLastFetched.delete('admin-appeals');
+      this.broadcastGlobalSync('appeals', { appealId, status });
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update appeal decision.' };
     }
   }
 
