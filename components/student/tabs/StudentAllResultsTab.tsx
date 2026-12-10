@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
-import { Trophy, Search } from 'lucide-react';
+import { Trophy, Search, Medal } from 'lucide-react';
 
 interface StudentAllResultsTabProps {
   results: any[];
@@ -35,146 +34,194 @@ export function StudentAllResultsTab({
   }, [results, searchQuery]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div className="lg:col-span-2 space-y-4">
-        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-          <CardHeader className="gap-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-base font-heading font-bold text-[var(--text-primary)]">
-                  Published Event Results
-                </CardTitle>
-                <CardDescription className="text-xs mt-0.5 font-sans">
-                  Officially finalized competition rankings &amp; grade points
-                </CardDescription>
-              </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Filter by event or college..."
-                  aria-label="Filter published results"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-[var(--bg-subtle)] border border-[var(--border-medium)] rounded-xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none font-sans"
-                />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="font-heading font-semibold">Event</TableHead>
-                  <TableHead className="font-heading font-semibold">🥇 First Place</TableHead>
-                  <TableHead className="font-heading font-semibold">🥈 Second Place</TableHead>
-                  <TableHead className="font-heading font-semibold">🥉 Third Place</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {publishedResults.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-center py-8 text-[var(--text-muted)] text-xs font-sans">
-                      Results will appear here as soon as they are officially ratified.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  publishedResults.map(res => (
-                    <TableRow key={res.id}>
-                      <TableCell className="font-heading font-semibold text-[var(--text-primary)]">
-                        {res.item?.name}
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-heading font-bold text-amber-700 dark:text-amber-400">
-                          {res.first_reg?.college?.code || res.first_reg?.college?.short_name || '-'}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                          {res.first_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ')}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-heading font-bold text-neutral-700 dark:text-neutral-300">
-                          {res.second_reg?.college?.code || res.second_reg?.college?.short_name || '-'}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                          {res.second_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
-                          {res.third_reg?.college?.code || res.third_reg?.college?.short_name || '-'}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                          {res.third_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-        <CardHeader>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left 8 cols: Published Results Ledger */}
+      <section className="lg:col-span-8 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm">
+        <div className="px-5 py-4 border-b border-[var(--sp-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-sm font-heading font-bold flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[var(--f-saffron)]" />
-              <span>College Championship Trophy</span>
-            </CardTitle>
-            <CardDescription className="text-xs mt-0.5 font-sans">
-              Aggregate leaderboard points table
-            </CardDescription>
+            <h3 className="text-base font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+              <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
+              <span>Published Event Results</span>
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+              Officially finalized competition rankings &amp; grade points
+            </p>
           </div>
-        </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Filter by event or college..."
+              aria-label="Filter published results"
+              className="w-full pl-8 pr-3 py-2 text-xs bg-[var(--sp-subtle)] border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
+            />
+          </div>
+        </div>
+
+        {/* Mobile Stacked Podium Cards (zero horizontal scroll) */}
+        <div className="md:hidden divide-y divide-[var(--sp-border)]">
+          {publishedResults.length === 0 ? (
+            <div className="py-8 px-4 text-center text-[var(--text-muted)] text-xs font-sans">
+              Results will appear here as soon as they are officially ratified.
+            </div>
+          ) : (
+            publishedResults.map(res => (
+              <div key={res.id} className="p-4 space-y-2.5">
+                <div className="font-heading font-bold text-sm text-[var(--sp-ink)]">
+                  {res.item?.name}
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      1st: {res.first_reg?.college?.code || res.first_reg?.college?.short_name || '—'}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                      {res.first_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      2nd: {res.second_reg?.college?.code || res.second_reg?.college?.short_name || '—'}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                      {res.second_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold shrink-0">
+                      <span className="w-2 h-2 rounded-full bg-orange-500" />
+                      3rd: {res.third_reg?.college?.code || res.third_reg?.college?.short_name || '—'}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                      {res.third_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="font-heading font-semibold">Rank & College</TableHead>
-                <TableHead className="text-right font-heading font-semibold">Points</TableHead>
+                <TableHead className="font-heading font-semibold">Event</TableHead>
+                <TableHead className="font-heading font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-amber-400" />
+                    1st Place
+                  </span>
+                </TableHead>
+                <TableHead className="font-heading font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-slate-400" />
+                    2nd Place
+                  </span>
+                </TableHead>
+                <TableHead className="font-heading font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-orange-500" />
+                    3rd Place
+                  </span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {leaderboard.map((entry, idx) => (
-                <TableRow key={entry.college.id || idx}>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs font-mono ${
-                          idx === 0
-                            ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/35'
-                            : idx === 1
-                            ? 'bg-neutral-500/15 text-neutral-800 dark:text-neutral-200 border border-neutral-500/30'
-                            : idx === 2
-                            ? 'bg-orange-500/15 text-orange-900 dark:text-orange-300 border border-orange-500/30'
-                            : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <div>
-                        <div className="font-heading font-bold text-[var(--text-primary)]">
-                          {entry.college.code || entry.college.short_name}
-                        </div>
-                        <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[120px] font-sans">
-                          {entry.college.name}
-                        </div>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right font-black font-mono text-[var(--text-primary)] text-sm">
-                    {entry.points}
+              {publishedResults.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-center py-8 text-[var(--text-muted)] text-xs font-sans">
+                    Results will appear here as soon as they are officially ratified.
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                publishedResults.map(res => (
+                  <TableRow key={res.id}>
+                    <TableCell className="font-heading font-semibold text-[var(--sp-ink)]">
+                      {res.item?.name}
+                    </TableCell>
+                    <TableCell>
+                      <div className="font-heading font-bold text-[var(--sp-gold-text)]">
+                        {res.first_reg?.college?.code || res.first_reg?.college?.short_name || '—'}
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        {res.first_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ')}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="font-heading font-bold text-[var(--sp-ink)]">
+                        {res.second_reg?.college?.code || res.second_reg?.college?.short_name || '—'}
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        {res.second_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
+                        {res.third_reg?.college?.code || res.third_reg?.college?.short_name || '—'}
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        {res.third_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
+
+      {/* Right 4 cols: College Championship Trophy */}
+      <section className="lg:col-span-4 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm">
+        <div className="px-5 py-4 border-b border-[var(--sp-border)]">
+          <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
+            <span>College Championship Trophy</span>
+          </h3>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+            Aggregate leaderboard points table
+          </p>
+        </div>
+
+        <div className="divide-y divide-[var(--sp-border)]">
+          {leaderboard.map((entry, idx) => (
+            <div key={entry.college.id || idx} className="px-5 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs font-mono shrink-0 ${
+                    idx === 0
+                      ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/35'
+                      : idx === 1
+                      ? 'bg-neutral-500/15 text-[var(--sp-ink)] border border-neutral-500/25'
+                      : idx === 2
+                      ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/25'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {idx + 1}
+                </span>
+                <div className="min-w-0">
+                  <div className="font-heading font-bold text-xs text-[var(--sp-ink)] truncate">
+                    {entry.college.code || entry.college.short_name}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[150px] font-sans">
+                    {entry.college.name}
+                  </div>
+                </div>
+              </div>
+              <div className="font-black font-mono tabular-nums text-[var(--sp-ink)] text-sm shrink-0">
+                {entry.points}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
-

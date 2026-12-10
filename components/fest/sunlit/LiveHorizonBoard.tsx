@@ -22,13 +22,19 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
 
   useEffect(() => {
     let active = true;
+    let lastFetchedAt = 0;
+    const POLL_INTERVAL_MS = 60_000;
 
-    const loadStandings = async (force = false) => {
+    const loadStandings = async (forceLeaderboard = false, includeMetadata = false) => {
       try {
-        const [leaderboardRes] = await Promise.allSettled([
-          festService.fetchServerLeaderboard(force),
-          festService.syncPublicMetadata(force),
-        ]);
+        const tasks: Promise<unknown>[] = [
+          festService.fetchServerLeaderboard(forceLeaderboard),
+        ];
+        if (includeMetadata) {
+          tasks.push(festService.syncPublicMetadata(false));
+        }
+
+        const [leaderboardRes] = await Promise.allSettled(tasks);
 
         if (!active) return;
 
@@ -42,6 +48,7 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
         if (cachedColleges.length > 0) {
           setColleges(cachedColleges);
         }
+        lastFetchedAt = Date.now();
       } catch {
         if (!active) return;
         setTopStandings(festService.getLeaderboard().slice(0, 3));
@@ -52,14 +59,36 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
       }
     };
 
-    loadStandings(true);
+    // Initial load: fetch leaderboard + respect 5-min TTL for static public metadata
+    loadStandings(true, true);
+
     const interval = setInterval(() => {
-      loadStandings(true);
-    }, 30000);
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      loadStandings(true, false);
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        Date.now() - lastFetchedAt >= POLL_INTERVAL_MS
+      ) {
+        loadStandings(true, false);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
       active = false;
       clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, []);
 

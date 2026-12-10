@@ -1369,3 +1369,38 @@ textarea:focus {
   animation: gentle-sway-reverse 11s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   transform-origin: top right;
 }
+
+/* ─── Student Portal Scoped Design System (Emerald, Alabaster & Burnished Gold) ─── */
+.student-portal-theme {
+  --sp-canvas: #f7f6f2;
+  --sp-surface: #ffffff;
+  --sp-subtle: #efece4;
+  --sp-ink: #0b221b;
+  --sp-emerald: #0f5132;
+  --sp-emerald-hover: #0b3d26;
+  --sp-emerald-soft: rgba(15, 81, 50, 0.09);
+  --sp-emerald-text: #0b3d26;
+  --sp-gold: #c98a1b;
+  --sp-gold-soft: rgba(201, 138, 27, 0.13);
+  --sp-gold-text: #85580a;
+  --sp-border: rgba(11, 34, 27, 0.1);
+  --sp-pass-bg: linear-gradient(135deg, #0b221b 0%, #11382c 55%, #091a14 100%);
+  --sp-pass-stub: #112a22;
+}
+
+.dark .student-portal-theme {
+  --sp-canvas: #060b09;
+  --sp-surface: #0d1512;
+  --sp-subtle: #13201b;
+  --sp-ink: #ecfdf5;
+  --sp-emerald: #10b981;
+  --sp-emerald-hover: #059669;
+  --sp-emerald-soft: rgba(16, 185, 129, 0.14);
+  --sp-emerald-text: #6ee7b7;
+  --sp-gold: #f59e0b;
+  --sp-gold-soft: rgba(245, 158, 11, 0.14);
+  --sp-gold-text: #fcd34d;
+  --sp-border: rgba(236, 253, 245, 0.1);
+  --sp-pass-bg: linear-gradient(135deg, #081510 0%, #0f2920 55%, #06100c 100%);
+  --sp-pass-stub: #0a1b15;
+}

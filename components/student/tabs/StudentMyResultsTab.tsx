@@ -1,8 +1,6 @@
 'use client';
 
 import React from 'react';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import {
   Sparkles,
   Search,
@@ -10,6 +8,8 @@ import {
   Award,
   Trophy,
   Download,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { Student, formatStudentCategory } from '@/lib/types/fest';
 import { getCanonicalChestNo } from '@/lib/utils/studentIdentity';
@@ -21,6 +21,7 @@ interface StudentMyResultsTabProps {
   setGuestSearchQuery: (q: string) => void;
   setGuestStudent: (stu: Student | null) => void;
   handleGuestLookup: (e: React.FormEvent) => void;
+  guestLookupError?: string | null;
   myResults: any[];
   openPosterForResult: (res: any) => void;
 }
@@ -32,6 +33,7 @@ export function StudentMyResultsTab({
   setGuestSearchQuery,
   setGuestStudent,
   handleGuestLookup,
+  guestLookupError,
   myResults,
   openPosterForResult,
 }: StudentMyResultsTabProps) {
@@ -41,73 +43,79 @@ export function StudentMyResultsTab({
 
   return (
     <div className="space-y-6">
-      {/* Header Action Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-[var(--bg-surface)] p-5 sm:p-7 border border-[var(--border-subtle)] border-l-4 border-l-[var(--f-saffron)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)]">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron-text)] text-[11px] font-heading font-bold uppercase tracking-wider">
-              <Sparkles className="w-3 h-3 text-[var(--f-saffron)]" />
-              <span>Winner Celebration Posters</span>
-            </div>
-            <h2 className="text-lg sm:text-2xl font-heading font-extrabold tracking-tight text-[var(--text-primary)]">
-              My Fest Results &amp; Posters
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] max-w-xl font-sans leading-relaxed">
-              Download high-resolution official achievement posters for published winning results (1st, 2nd, and 3rd prize) to share directly on WhatsApp and Instagram status.
-            </p>
+      {/* Header & Podium Tally */}
+      <div className="rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] text-[11px] font-heading font-bold uppercase tracking-wider">
+            <Sparkles className="w-3 h-3" />
+            <span>Winner Celebration Posters</span>
           </div>
+          <h2 className="text-lg sm:text-xl font-heading font-extrabold tracking-tight text-[var(--sp-ink)]">
+            My Fest Results &amp; Posters
+          </h2>
+          <p className="text-xs text-[var(--text-muted)] max-w-xl font-sans leading-relaxed">
+            Download high-resolution achievement posters for published podium results (1st, 2nd, and 3rd prize) to share on WhatsApp and Instagram.
+          </p>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-center min-w-[64px]">
-              <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold">1st</div>
-              <div className="text-sm font-mono font-extrabold text-amber-600 dark:text-amber-400">{goldCount}</div>
-            </div>
-            <div className="px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-center min-w-[64px]">
-              <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold">2nd</div>
-              <div className="text-sm font-mono font-extrabold text-[var(--text-primary)]">{silverCount}</div>
-            </div>
-            <div className="px-3 py-2 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-center min-w-[64px]">
-              <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold">3rd</div>
-              <div className="text-sm font-mono font-extrabold text-orange-600 dark:text-orange-400">{bronzeCount}</div>
-            </div>
+        <div className="inline-grid grid-cols-3 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)] divide-x divide-[var(--sp-border)] shrink-0 self-start md:self-center">
+          <div className="px-4 py-2.5 text-center min-w-[68px]">
+            <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold uppercase tracking-wider">1st</div>
+            <div className="text-base font-mono font-extrabold tabular-nums text-[var(--sp-gold-text)]">{goldCount}</div>
+          </div>
+          <div className="px-4 py-2.5 text-center min-w-[68px]">
+            <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold uppercase tracking-wider">2nd</div>
+            <div className="text-base font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">{silverCount}</div>
+          </div>
+          <div className="px-4 py-2.5 text-center min-w-[68px]">
+            <div className="text-[10px] text-[var(--text-muted)] font-heading font-semibold uppercase tracking-wider">3rd</div>
+            <div className="text-base font-mono font-extrabold tabular-nums text-orange-600 dark:text-orange-400">{bronzeCount}</div>
           </div>
         </div>
       </div>
 
-      {/* Guest Search Lookup */}
-      <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl p-4">
-        <form onSubmit={handleGuestLookup} className="flex flex-col sm:flex-row items-center gap-3">
+      {/* Participant Lookup Bar */}
+      <div className="rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-4 space-y-3 shadow-sm">
+        <form onSubmit={handleGuestLookup} className="flex flex-col sm:flex-row items-center gap-2.5">
           <div className="relative flex-1 w-full">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
             <input
               type="text"
-              placeholder="Lookup by Chest No, Admission/CIC No or Student Name..."
+              placeholder="Lookup by Chest No, CIC No or Student Name..."
               value={guestSearchQuery}
               onChange={e => setGuestSearchQuery(e.target.value)}
               aria-label="Student lookup search"
-              className="w-full pl-9 pr-4 py-2 text-xs bg-[var(--bg-subtle)] border border-[var(--border-medium)] rounded-xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none font-sans"
+              className="w-full pl-10 pr-4 py-2.5 text-xs bg-[var(--sp-subtle)] border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
             />
           </div>
-          <Button
+          <button
             type="submit"
-            size="sm"
-            className="w-full sm:w-auto text-xs bg-[var(--f-saffron)] hover:bg-[var(--f-saffron-hover)] text-[#090d1a] font-heading font-bold shrink-0 shadow-xs focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] active:scale-[0.98]"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--sp-emerald)] hover:bg-[var(--sp-emerald-hover)] text-white text-xs font-heading font-bold shrink-0 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
           >
-            <Search className="w-3.5 h-3.5 mr-1.5" />
-            Find Student
-          </Button>
+            <Search className="w-3.5 h-3.5" />
+            <span>Find Student</span>
+          </button>
         </form>
 
+        {guestLookupError && (
+          <div className="flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{guestLookupError}</span>
+          </div>
+        )}
+
         {targetStu && (
-          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
+          <div className="pt-3 border-t border-[var(--sp-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[var(--text-muted)] font-sans">Active Profile:</span>
-              <span className="font-heading font-bold text-[var(--text-primary)]">{targetStu.full_name || targetStu.name}</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-300 font-mono text-[11px] font-bold border border-amber-500/30">
+              <span className="font-heading font-bold text-[var(--sp-ink)]">
+                {targetStu.full_name || targetStu.name}
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] font-mono text-[11px] font-bold">
                 Chest #{getCanonicalChestNo(targetStu)}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-heading text-[11px] font-semibold border border-[var(--border-subtle)]">
-                Phase: {formatStudentCategory(targetStu.category || 'General')}
+              <span className="px-2 py-0.5 rounded-md bg-[var(--sp-subtle)] text-[var(--text-secondary)] font-heading text-[11px] font-semibold">
+                {formatStudentCategory(targetStu.phase || targetStu.category || 'General')}
               </span>
             </div>
             {guestStudent && (
@@ -116,88 +124,90 @@ export function StudentMyResultsTab({
                   setGuestStudent(null);
                   setGuestSearchQuery('');
                 }}
-                className="text-[11px] font-heading font-semibold text-rose-500 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-heading font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] rounded"
               >
+                <X className="w-3 h-3" />
                 Clear Filter
               </button>
             )}
           </div>
         )}
-      </Card>
+      </div>
 
-      {/* Results Grid */}
+      {/* Published Honors Grid */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-heading font-bold text-[var(--text-primary)] flex items-center gap-2">
-            <Medal className="w-4 h-4 text-[var(--f-saffron)]" />
-            <span>Published Honors & Prizes</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-mono">
+          <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+            <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
+            <span>Published Honors &amp; Prizes</span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--sp-subtle)] text-[var(--text-secondary)] font-mono tabular-nums">
               {myResults.length}
             </span>
           </h3>
         </div>
 
         {myResults.length === 0 ? (
-          <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl p-8 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 mx-auto flex items-center justify-center border border-amber-500/25 shadow-[0_0_12px_rgba(245,158,11,0.15)]">
-              <Award className="w-7 h-7" />
+          <div className="border border-[var(--sp-border)] bg-[var(--sp-surface)] rounded-3xl p-10 text-center space-y-3 shadow-sm">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] mx-auto flex items-center justify-center">
+              <Award className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h4 className="text-sm font-heading font-bold text-[var(--text-primary)]">
+              <h4 className="text-sm font-heading font-bold text-[var(--sp-ink)]">
                 No Published Results Yet for {targetStu?.full_name || targetStu?.name || 'this participant'}
               </h4>
-              <p className="text-xs font-sans text-[var(--text-muted)] max-w-md mx-auto">
-                Evaluation results are announced live once judge score sheets are published. Celebration posters can be generated here only for published winners (1st, 2nd, or 3rd place).
+              <p className="text-xs font-sans text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
+                Evaluation results appear live once judge score sheets are published. Celebration posters can be generated here for published winners (1st, 2nd, or 3rd place).
               </p>
             </div>
-          </Card>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {myResults.map(res => {
               const isFirst = res.rank === 1;
               const isSecond = res.rank === 2;
               const isThird = res.rank === 3;
-              const rankColor = isFirst
-                ? 'border-amber-500/40 bg-gradient-to-b from-amber-500/8 via-[var(--bg-surface)] to-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]'
+              const topBar = isFirst
+                ? 'bg-amber-400'
                 : isSecond
-                ? 'border-neutral-400/30 bg-gradient-to-b from-neutral-500/5 via-[var(--bg-surface)] to-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]'
+                ? 'bg-slate-400'
                 : isThird
-                ? 'border-orange-500/35 bg-gradient-to-b from-orange-500/5 via-[var(--bg-surface)] to-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]'
-                : 'border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-[var(--bg-surface)] to-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]';
+                ? 'bg-orange-500'
+                : 'bg-[var(--sp-emerald)]';
 
               return (
-                <Card
+                <div
                   key={res.id}
-                  className={`border ${rankColor} rounded-2xl hover:shadow-md transition-all flex flex-col justify-between overflow-hidden`}
+                  className="border border-[var(--sp-border)] bg-[var(--sp-surface)] rounded-2xl flex flex-col justify-between overflow-hidden shadow-sm"
                 >
+                  <div className={`h-1 w-full ${topBar}`} />
                   <div className="p-5 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`px-3 py-1 rounded-full text-xs font-heading font-extrabold flex items-center gap-1.5 ${
+                        className={`px-2.5 py-1 rounded-full text-xs font-heading font-extrabold inline-flex items-center gap-1.5 ${
                           isFirst
-                            ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/35'
+                            ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)]'
                             : isSecond
-                            ? 'bg-neutral-500/15 text-neutral-800 dark:text-neutral-200 border border-neutral-500/30'
+                            ? 'bg-neutral-500/15 text-[var(--sp-ink)]'
                             : isThird
-                            ? 'bg-orange-500/15 text-orange-900 dark:text-orange-300 border border-orange-500/30'
-                            : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20 font-semibold'
+                            ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300'
+                            : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] font-semibold'
                         }`}
                       >
                         <Trophy className="w-3.5 h-3.5" />
-                        {res.prize}
+                        <span>{res.prize || (res.rank ? `Rank #${res.rank}` : 'Merit')}</span>
                       </span>
-                      {res.points && (
-                        <span className="text-xs font-mono font-bold text-amber-900 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md">
+                      {res.points != null && (
+                        <span className="text-xs font-mono font-bold tabular-nums text-[var(--sp-emerald-text)] bg-[var(--sp-emerald-soft)] px-2 py-0.5 rounded-md">
                           +{res.points} Pts
                         </span>
                       )}
                     </div>
 
                     <div>
-                      <div className="text-xs text-[var(--text-muted)] font-mono">
+                      <div className="text-[11px] text-[var(--text-muted)] font-mono">
                         {res.item?.item_code || `ITEM #${res.item?.item_id || ''}`}
                       </div>
-                      <h4 className="text-sm font-heading font-bold text-[var(--text-primary)] mt-0.5">
+                      <h4 className="text-sm font-heading font-bold text-[var(--sp-ink)] mt-0.5">
                         {res.item?.name_eng || res.item?.name || 'Competition Event'}
                       </h4>
                       {res.item?.name_eng && res.item?.name && res.item.name !== res.item.name_eng && (
@@ -208,11 +218,11 @@ export function StudentMyResultsTab({
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
-                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--text-secondary)] font-heading font-semibold border border-[var(--border-subtle)]">
+                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--sp-subtle)] text-[var(--text-secondary)] font-heading font-semibold">
                         {formatStudentCategory(res.item?.phase || res.item?.category || 'General')}
                       </span>
                       {res.grade && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-900 dark:text-amber-300 font-mono font-bold border border-amber-500/30">
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] font-mono font-bold">
                           Grade {res.grade}
                         </span>
                       )}
@@ -220,17 +230,17 @@ export function StudentMyResultsTab({
                   </div>
 
                   {res.published && Number(res.rank) >= 1 && Number(res.rank) <= 3 && (
-                    <div className="p-3 bg-[var(--bg-subtle)] border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
-                      <Button
+                    <div className="p-3 bg-[var(--sp-subtle)]/70 border-t border-[var(--sp-border)]">
+                      <button
                         onClick={() => openPosterForResult(res)}
-                        className="w-full bg-[var(--f-saffron)] hover:bg-[var(--f-saffron-hover)] text-[#090d1a] font-heading font-bold text-xs shadow-xs flex items-center justify-center gap-2 border-0 cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)]"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[var(--sp-emerald)] hover:bg-[var(--sp-emerald-hover)] text-white font-heading font-bold text-xs transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Generate & Download Poster</span>
-                      </Button>
+                        <span>Generate &amp; Download Poster</span>
+                      </button>
                     </div>
                   )}
-                </Card>
+                </div>
               );
             })}
           </div>
@@ -239,4 +249,3 @@ export function StudentMyResultsTab({
     </div>
   );
 }
-

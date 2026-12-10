@@ -40,23 +40,32 @@ export async function GET(req: NextRequest) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: resultsData, error: resErr } = await adminClient
-      .from('results')
-      .select('chest_no, rank, points, published')
-      .eq('college_affl_no', afflNo)
-      .eq('published', true);
+    const [resultsRes, studentsRes] = await Promise.all([
+      adminClient
+        .from('results')
+        .select('chest_no, rank, points, published')
+        .eq('college_affl_no', afflNo)
+        .eq('published', true),
+      adminClient
+        .from('students')
+        .select('id, name, cic_no, phase')
+        .eq('college_affl_no', afflNo),
+    ]);
 
+    const { data: resultsData, error: resErr } = resultsRes;
     if (resErr || !resultsData || resultsData.length === 0) {
-      return NextResponse.json({ stars: [] }, { status: 200 });
+      return NextResponse.json(
+        { stars: [] },
+        { status: 200, headers: { 'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180' } }
+      );
     }
 
-    const { data: studentsData, error: stuErr } = await adminClient
-      .from('students')
-      .select('id, name, cic_no, phase')
-      .eq('college_affl_no', afflNo);
-
+    const { data: studentsData, error: stuErr } = studentsRes;
     if (stuErr || !studentsData || studentsData.length === 0) {
-      return NextResponse.json({ stars: [] }, { status: 200 });
+      return NextResponse.json(
+        { stars: [] },
+        { status: 200, headers: { 'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180' } }
+      );
     }
 
     const cicList = studentsData
@@ -140,7 +149,15 @@ export async function GET(req: NextRequest) {
       })
       .slice(0, 4);
 
-    return NextResponse.json({ stars }, { status: 200 });
+    return NextResponse.json(
+      { stars },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
+        },
+      }
+    );
   } catch (err) {
     console.error('[API /api/notable-stars] Error:', err);
     return NextResponse.json({ stars: [] }, { status: 200 });

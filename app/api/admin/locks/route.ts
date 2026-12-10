@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
 
       const { error } = await auth.db
         .from('events')
-        .update({ is_link_locked: isLinkLocked, updated_at: now })
+        .update({ is_link_locked: isLinkLocked })
         .eq('item_id', itemId);
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -168,7 +168,7 @@ export async function POST(req: NextRequest) {
       const isLinkLocked = Boolean(body?.isLinkLocked);
       const section = body?.section as string | undefined;
 
-      let query = auth.db.from('events').update({ is_link_locked: isLinkLocked, updated_at: now });
+      let query = auth.db.from('events').update({ is_link_locked: isLinkLocked });
       if (section === 'SCREENING') {
         query = query.or('is_screening.eq.true,mode.eq.screening');
       } else if (section === 'SUBMISSION') {

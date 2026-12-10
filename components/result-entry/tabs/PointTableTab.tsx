@@ -218,10 +218,11 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
 
   // Emerging College (Rule 4: Top College from Thamheediyya Oola / 1st year)
   const emergingCollege = useMemo(() => {
-    // Filter for Thamheediyya Oola events or Thamheediyya overall
-    const thStandings = computeStandings('thamheediyya');
+    const thStandings = activeSection === 'thamheediyya'
+      ? currentStandings
+      : computeStandings('thamheediyya');
     return thStandings.find(s => s.points > 0);
-  }, [publishedResults, colleges, itemsById, eventMaxMarks]);
+  }, [activeSection, currentStandings, publishedResults, colleges, itemsById, eventMaxMarks]);
 
   // Filter by search query
   const filteredStandings = useMemo(() => {

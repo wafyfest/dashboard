@@ -5892,7 +5892,33 @@ class FestService {
     }
 
     return this.getLeaderboard();
-    }, force);
+    }, force, 45_000);
+  }
+
+  public async fetchNotableStars(
+    collegeAfflNo: number,
+    force = false
+  ): Promise<Array<{ student: Partial<Student>; points: number; golds: number; silvers: number; bronzes: number }>> {
+    if (!Number.isInteger(collegeAfflNo) || collegeAfflNo <= 0 || !this.isClient) {
+      return [];
+    }
+    return this.dedupeInFlight(
+      `notable-stars:${collegeAfflNo}`,
+      async () => {
+        try {
+          const res = await fetch(
+            `/api/notable-stars?college_affl_no=${encodeURIComponent(String(collegeAfflNo))}`
+          );
+          if (!res.ok) return [];
+          const payload = await res.json();
+          return Array.isArray(payload?.stars) ? payload.stars : [];
+        } catch {
+          return [];
+        }
+      },
+      force,
+      45_000
+    );
   }
 
   public getLeaderboard(): LeaderboardEntry[] {

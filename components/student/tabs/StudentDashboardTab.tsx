@@ -1,12 +1,7 @@
 'use client';
 
-import React from 'react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import React, { useMemo } from 'react';
 import {
-  Sparkles,
-  ChevronLeft,
-  ChevronRight,
   Radio,
   FileText,
   ExternalLink,
@@ -15,22 +10,17 @@ import {
   Trophy,
   Star,
   Medal,
+  ArrowUpRight,
+  Clock,
+  MapPin,
+  Bell,
+  Calendar,
 } from 'lucide-react';
 import { StudentTab } from '@/components/roles/StudentView';
-
-interface SlideItem {
-  title: string;
-  subtitle: string;
-  badge: string;
-  theme: string;
-  accent: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
+import { Announcement, Schedule } from '@/lib/types/fest';
+import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 
 interface StudentDashboardTabProps {
-  slides: SlideItem[];
-  activeSlide: number;
-  setActiveSlide: React.Dispatch<React.SetStateAction<number>>;
   onNavigateTab: (tab: StudentTab) => void;
   rulebookUrl?: string | null;
   studentCollege: any;
@@ -44,12 +34,62 @@ interface StudentDashboardTabProps {
   displayedLatestResults: any[];
   resultsDisplayCount: number;
   setResultsDisplayCount: React.Dispatch<React.SetStateAction<number>>;
+  studentSchedules: Schedule[];
+  allSchedules: Schedule[];
+  announcements: Announcement[];
+  isScheduleLocked: boolean;
+  isLoggedIn: boolean;
+}
+
+function RankBadge({ rank }: { rank: number | null | undefined }) {
+  if (rank === 1) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono font-bold text-[11px] bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/30">
+        1st
+      </span>
+    );
+  }
+  if (rank === 2) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono font-bold text-[11px] bg-neutral-500/12 text-[var(--text-primary)] border border-neutral-500/25">
+        2nd
+      </span>
+    );
+  }
+  if (rank === 3) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono font-bold text-[11px] bg-orange-500/12 text-orange-700 dark:text-orange-300 border border-orange-500/25">
+        3rd
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono font-semibold text-[11px] bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)]">
+      Merit
+    </span>
+  );
+}
+
+function MedalTally({ gold, silver, bronze }: { gold: number; silver: number; bronze: number }) {
+  return (
+    <div className="inline-flex items-center gap-2 font-mono text-[11px] tabular-nums">
+      <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title="First Prizes">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+        {gold}
+      </span>
+      <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title="Second Prizes">
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+        {silver}
+      </span>
+      <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]" title="Third Prizes">
+        <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+        {bronze}
+      </span>
+    </div>
+  );
 }
 
 export function StudentDashboardTab({
-  slides,
-  activeSlide,
-  setActiveSlide,
   onNavigateTab,
   rulebookUrl,
   studentCollege,
@@ -61,426 +101,454 @@ export function StudentDashboardTab({
   displayedLatestResults,
   resultsDisplayCount,
   setResultsDisplayCount,
+  studentSchedules,
+  allSchedules,
+  announcements,
+  isScheduleLocked,
+  isLoggedIn,
 }: StudentDashboardTabProps) {
-  const currentSlide = slides[activeSlide] || slides[0];
+  const nowMs = useCurrentTimeMs();
+
+  const liveStageCount = useMemo(
+    () => allSchedules.filter(s => getEffectiveScheduleStatus(s, nowMs) === 'On_Going').length,
+    [allSchedules, nowMs]
+  );
+
+  const nextPersonalEvent = useMemo(() => {
+    if (!isLoggedIn || isScheduleLocked || studentSchedules.length === 0) return null;
+    const active = studentSchedules
+      .filter(s => getEffectiveScheduleStatus(s, nowMs) !== 'Ended')
+      .sort((a, b) => new Date(a.scheduled_start || a.starting).getTime() - new Date(b.scheduled_start || b.starting).getTime());
+    return active[0] || null;
+  }, [isLoggedIn, isScheduleLocked, studentSchedules, nowMs]);
+
+  const latestAnnouncement = announcements[0] || null;
+  const topLeader = topCollegesDisplay.list[0];
 
   return (
-    <div className="space-y-4">
-      {/* A. Compact Fest Spotlight Banner */}
-      <div className="relative rounded-3xl overflow-hidden shadow-elevated border border-[var(--border-subtle)] [box-shadow:var(--shadow-elevated),var(--glass-highlight)]">
-        <div
-          className={`p-5 sm:p-7 bg-gradient-to-br ${currentSlide.theme} text-white min-h-[155px] flex flex-col justify-between transition-all duration-500 relative`}
-        >
-          <div className="absolute top-0 right-0 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="space-y-2 relative z-10 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 backdrop-blur-md text-amber-300 text-[11px] font-heading font-bold border border-amber-500/35">
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              <span>{currentSlide.badge}</span>
+    <div className="space-y-6">
+      {/* Row 1: 12-Col Bento — Live Stage & Announcements Hub (8 cols) + Quick Actions Stack (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-8 min-w-0 rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] shadow-sm flex flex-col justify-between overflow-hidden">
+          {/* Top Live Fest Pulse Strip */}
+          <div className="px-5 py-3.5 border-b border-[var(--sp-border)] bg-[var(--sp-subtle)]/50 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 text-xs font-heading font-bold text-[var(--sp-ink)]">
+              <span className={`w-2 h-2 rounded-full ${liveStageCount > 0 ? 'bg-[var(--sp-emerald)] animate-pulse' : 'bg-[var(--sp-gold)]'}`} />
+              <span>{liveStageCount > 0 ? `${liveStageCount} Live Stage${liveStageCount > 1 ? 's' : ''} Active` : 'Live Fest Pulse'}</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-heading font-extrabold tracking-tight leading-tight text-white">
-              {currentSlide.title}
-            </h2>
-            <p className="text-xs text-slate-300 leading-relaxed font-sans">
-              {currentSlide.subtitle}
-            </p>
+            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+              <span>{publishedResults.length} Results Published</span>
+              {topLeader && (
+                <span className="hidden sm:inline text-[var(--sp-emerald-text)] font-semibold">
+                  • Lead: {topLeader.college.code || topLeader.college.short_name} ({topLeader.points} pts)
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Slider Controls */}
-          <div className="flex items-center justify-between pt-4 mt-3 border-t border-white/10 relative z-10">
-            <div className="flex items-center gap-2">
-              {slides.map((_, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => setActiveSlide(idx)}
-                  className={`h-2 rounded-full transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none ${
-                    activeSlide === idx ? 'w-8 bg-[var(--f-saffron)] shadow-[0_0_10px_var(--f-saffron)]' : 'w-2 bg-white/30 hover:bg-white/50'
-                  }`}
-                  aria-label={`Go to slide ${idx + 1}`}
-                />
-              ))}
-            </div>
+          {/* Center Dynamic Content: Next Personal Stage Call OR Official Announcement OR Standings Summary */}
+          <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
+            {nextPersonalEvent ? (
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] text-[11px] font-heading font-bold">
+                  <Calendar className="w-3 h-3" />
+                  <span>
+                    {getEffectiveScheduleStatus(nextPersonalEvent, nowMs) === 'On_Going' ? 'On Stage Now' : 'Your Next Stage Call'}
+                  </span>
+                </div>
+                <div>
+                  <h2 className="text-lg sm:text-xl font-heading font-extrabold text-[var(--sp-ink)] leading-snug">
+                    {nextPersonalEvent.item?.name || 'Scheduled Competition'}
+                  </h2>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--sp-gold)]" />
+                      {nextPersonalEvent.stage?.name || 'Stage TBA'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                      <Clock className="w-3.5 h-3.5 text-[var(--sp-emerald)]" />
+                      {new Date(nextPersonalEvent.scheduled_start || nextPersonalEvent.starting).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : latestAnnouncement ? (
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] text-[11px] font-heading font-bold">
+                  <Bell className="w-3 h-3" />
+                  <span>Official Bulletin</span>
+                </div>
+                <h2 className="text-lg sm:text-xl font-heading font-extrabold text-[var(--sp-ink)] leading-snug">
+                  {latestAnnouncement.title}
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--text-secondary)] font-sans leading-relaxed line-clamp-3">
+                  {latestAnnouncement.message}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] text-[11px] font-heading font-bold">
+                  <Trophy className="w-3 h-3" />
+                  <span>Championship Tracker</span>
+                </div>
+                <h2 className="text-lg sm:text-xl font-heading font-extrabold text-[var(--sp-ink)] leading-snug">
+                  {publishedResults.length > 0
+                    ? `${publishedResults.length} Events Ratified & Published`
+                    : 'Competitions & Stage Updates'}
+                </h2>
+                <p className="text-xs sm:text-sm text-[var(--text-muted)] font-sans leading-relaxed">
+                  Track real-time college standings, personal stage timings, and download celebration posters as results are ratified.
+                </p>
+              </div>
+            )}
 
-            <div className="flex items-center gap-1.5">
+            <div className="pt-3 border-t border-[var(--sp-border)] flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                {nextPersonalEvent
+                  ? `${studentSchedules.length} total event${studentSchedules.length !== 1 ? 's' : ''} in your schedule`
+                  : 'Real-time updates synced from stage controllers'}
+              </span>
               <button
-                onClick={() => setActiveSlide(prev => (prev === 0 ? slides.length - 1 : prev - 1))}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none"
-                aria-label="Previous Slide"
+                onClick={() => onNavigateTab(nextPersonalEvent ? 'schedule' : 'results')}
+                className="inline-flex items-center gap-1.5 text-xs font-heading font-bold text-[var(--sp-emerald-text)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] rounded"
               >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setActiveSlide(prev => (prev + 1) % slides.length)}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none"
-                aria-label="Next Slide"
-              >
-                <ChevronRight className="w-4 h-4" />
+                <span>{nextPersonalEvent ? 'View Full Schedule' : 'Browse All Results'}</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* B. Quick Links Bar (Live, Manual, Appeal Form) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          onClick={() => onNavigateTab('schedule')}
-          className="p-4 rounded-2xl bg-[var(--bg-surface)] backdrop-blur-md border border-[var(--border-subtle)] hover:border-amber-500/40 shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] hover:-translate-y-0.5 flex items-center justify-between group transition-all text-left cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 flex items-center justify-center shrink-0">
-              <Radio className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <div className="text-xs font-heading font-bold text-[var(--text-primary)] group-hover:text-[var(--f-saffron-text)] transition-colors">
-                Live Stage Tracking
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)] font-sans">Check current venue timings</div>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--f-saffron-text)] group-hover:translate-x-0.5 transition-all" />
-        </button>
-
-        {rulebookUrl ? (
-          <a
-            href={rulebookUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="p-4 rounded-2xl bg-[var(--bg-surface)] backdrop-blur-md border border-[var(--border-subtle)] hover:border-amber-500/40 shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] hover:-translate-y-0.5 flex items-center justify-between group transition-all text-left focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none"
+        {/* Vertical Quick Actions Command Stack */}
+        <div className="lg:col-span-4 min-w-0 rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] divide-y divide-[var(--sp-border)] flex flex-col justify-between overflow-hidden shadow-sm">
+          <button
+            onClick={() => onNavigateTab('schedule')}
+            className="flex-1 p-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/70 transition-colors text-left cursor-pointer group focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25 flex items-center justify-center shrink-0">
-                <FileText className="w-5 h-5" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] flex items-center justify-center shrink-0">
+                <Radio className="w-4 h-4 animate-pulse" />
               </div>
-              <div>
-                <div className="text-xs font-heading font-bold text-[var(--text-primary)] group-hover:text-[var(--f-saffron-text)] transition-colors">
+              <div className="min-w-0">
+                <div className="text-xs font-heading font-bold text-[var(--sp-ink)] group-hover:text-[var(--sp-emerald-text)] transition-colors truncate">
+                  Live Stage Tracking
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
+                  Check current venue timings
+                </div>
+              </div>
+            </div>
+            <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--sp-emerald-text)] shrink-0" />
+          </button>
+
+          {rulebookUrl ? (
+            <a
+              href={rulebookUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 p-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/70 transition-colors text-left group focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-heading font-bold text-[var(--sp-ink)] group-hover:text-[var(--sp-emerald-text)] transition-colors truncate">
+                    Official Fest Manual
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
+                    Download rulebook &amp; criteria
+                  </div>
+                </div>
+              </div>
+              <ExternalLink className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--sp-emerald-text)] shrink-0" />
+            </a>
+          ) : (
+            <div className="flex-1 p-4 flex items-center gap-3 opacity-60">
+              <div className="w-9 h-9 rounded-xl bg-[var(--sp-subtle)] text-[var(--text-muted)] flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-heading font-bold text-[var(--sp-ink)] truncate">
                   Official Fest Manual
                 </div>
-                <div className="text-[11px] text-[var(--text-muted)] font-sans">Download rulebook & criteria</div>
+                <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
+                  Distributed via College Coordinator
+                </div>
               </div>
             </div>
-            <ExternalLink className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--f-saffron-text)] group-hover:translate-x-0.5 transition-all" />
-          </a>
-        ) : (
-          <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] opacity-70 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/25 flex items-center justify-center shrink-0">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-heading font-bold text-[var(--text-primary)]">Official Fest Manual</div>
-              <div className="text-[11px] text-[var(--text-muted)] font-sans">Distributed via College Coordinator</div>
-            </div>
-          </div>
-        )}
+          )}
 
-        <button
-          onClick={() => onNavigateTab('my_results')}
-          className="p-4 rounded-2xl bg-[var(--bg-surface)] backdrop-blur-md border border-[var(--border-subtle)] hover:border-amber-500/40 shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] hover:-translate-y-0.5 flex items-center justify-between group transition-all text-left cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 flex items-center justify-center shrink-0">
-              <Award className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-heading font-bold text-[var(--text-primary)] group-hover:text-[var(--f-saffron-text)] transition-colors">
-                My Results & Social Poster
+          <button
+            onClick={() => onNavigateTab('my_results')}
+            className="flex-1 p-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/70 transition-colors text-left cursor-pointer group focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] flex items-center justify-center shrink-0">
+                <Award className="w-4 h-4" />
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] font-sans">Download & share achievement poster</div>
+              <div className="min-w-0">
+                <div className="text-xs font-heading font-bold text-[var(--sp-ink)] group-hover:text-[var(--sp-emerald-text)] transition-colors truncate">
+                  My Results &amp; Social Poster
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
+                  Download &amp; share achievement poster
+                </div>
+              </div>
             </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--f-saffron-text)] group-hover:translate-x-0.5 transition-all" />
-        </button>
+            <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--sp-emerald-text)] shrink-0" />
+          </button>
+        </div>
       </div>
 
-      {/* C. Two Column Section: My College Results & Notable Stars */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* My College Results */}
-        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-sm font-heading font-bold flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-[var(--f-saffron)]" />
-                  <span>My College Results</span>
-                </CardTitle>
-                <CardDescription className="text-xs mt-0.5 font-sans">
-                  Published ranks won by <strong>{studentCollege?.short_name || studentCollege?.name || 'My College'}</strong>
-                </CardDescription>
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-300 font-mono text-xs font-bold border border-amber-500/30">
-                {myCollegeResults.length} Wins
-              </span>
+      {/* Row 2: Latest Results (7 cols) + Top Colleges Standings (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <section className="lg:col-span-7 rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm">
+          <div className="px-5 py-4 border-b border-[var(--sp-border)] flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+                <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
+                <span>Latest Competition Results</span>
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+                Recently ratified stage rankings
+              </p>
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {myCollegeResults.length === 0 ? (
-              <div className="p-8 text-center space-y-1.5">
-                <Trophy className="w-7 h-7 text-[var(--text-muted)] mx-auto opacity-40" />
-                <p className="text-xs text-[var(--text-muted)] font-medium font-sans">
-                  No published results for your college yet.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {myCollegeResults.slice(0, 5).map(res => (
-                  <div key={res.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-heading font-bold text-[var(--text-primary)] truncate">
-                        {res.item?.name}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                        {res.chest_no} • {res.grade ? `Grade ${res.grade}` : 'Published'}
-                      </div>
+            <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] bg-[var(--sp-subtle)] px-2.5 py-1 rounded-lg">
+              {displayedLatestResults.length} / {publishedResults.length}
+            </span>
+          </div>
+
+          {displayedLatestResults.length === 0 ? (
+            <div className="p-10 text-center text-xs text-[var(--text-muted)] font-sans">
+              No results have been officially published yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--sp-border)]">
+              {displayedLatestResults.map(res => (
+                <div key={res.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-[var(--sp-subtle)]/40 transition-colors">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-heading font-bold text-xs sm:text-sm text-[var(--sp-ink)] truncate">
+                      {res.item?.name}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-mono font-bold text-xs ${
-                          res.rank === 1
-                            ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/35'
-                            : res.rank === 2
-                            ? 'bg-neutral-500/15 text-neutral-800 dark:text-neutral-200 border border-neutral-500/30'
-                            : 'bg-orange-500/15 text-orange-900 dark:text-orange-300 border border-orange-500/30'
-                        }`}
-                      >
-                        {res.rank === 1 ? '🥇 1st' : res.rank === 2 ? '🥈 2nd' : '🥉 3rd'}
-                      </span>
-                      <span className="font-mono font-extrabold text-[var(--text-primary)]">
-                        +{res.points || 0} pts
-                      </span>
+                    <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
+                      <span className="font-heading font-semibold text-[var(--text-secondary)]">
+                        {res.college?.code || res.college?.short_name}
+                      </span>{' '}
+                      • Chest {res.chest_no} • {res.item?.phase}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Notable Stars */}
-        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-sm font-heading font-bold flex items-center gap-2">
-                  <Star className="w-4 h-4 text-[var(--f-saffron)]" />
-                  <span>Notable Stars</span>
-                </CardTitle>
-                <CardDescription className="text-xs mt-0.5 font-sans">
-                  Leading point contributors for <strong>{studentCollege?.short_name || 'My College'}</strong>
-                </CardDescription>
-              </div>
-              <span className="text-[11px] font-heading font-semibold text-[var(--f-saffron-text)]">
-                Leaderboard
-              </span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <RankBadge rank={res.rank} />
+                    <span className="font-mono font-bold text-xs tabular-nums text-[var(--sp-emerald-text)] min-w-[46px] text-right">
+                      +{res.points} pts
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {notableStars.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <Star className="w-8 h-8 text-[var(--text-muted)] mx-auto opacity-40" />
-                <p className="text-xs text-[var(--text-muted)] font-medium font-sans">
-                  Points tally will appear as competitions conclude.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {notableStars.map((star, idx) => (
-                  <div key={star.student.id || idx} className="p-3.5 flex items-center justify-between gap-3 text-xs">
+          )}
+
+          {publishedResults.length > 5 && (
+            <div className="p-3 border-t border-[var(--sp-border)] text-center bg-[var(--sp-subtle)]/50">
+              {resultsDisplayCount < publishedResults.length ? (
+                <button
+                  onClick={() => setResultsDisplayCount(prev => prev + 5)}
+                  className="text-xs font-heading font-bold text-[var(--sp-emerald-text)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none rounded"
+                >
+                  Show More ({publishedResults.length - resultsDisplayCount} remaining)
+                </button>
+              ) : (
+                <button
+                  onClick={() => setResultsDisplayCount(5)}
+                  className="text-xs font-heading font-semibold text-[var(--text-muted)] hover:text-[var(--sp-ink)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none rounded"
+                >
+                  Show Less
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="lg:col-span-5 rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm">
+          <div className="px-5 py-4 border-b border-[var(--sp-border)]">
+            <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
+              <span>Top Colleges Standings</span>
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+              Overall trophy race &amp; aggregate points
+            </p>
+          </div>
+
+          {topCollegesDisplay.list.length === 0 ? (
+            <div className="p-10 text-center text-xs text-[var(--text-muted)] font-sans">
+              Leaderboard will populate as stage results are ratified.
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--sp-border)]">
+              {topCollegesDisplay.list.map((entry, index) => {
+                const isUserCol = Number(entry.college.affl_no) === Number(userAfflNo);
+                return (
+                  <div
+                    key={entry.college.id || index}
+                    className={`px-5 py-3.5 flex items-center justify-between gap-3 ${
+                      isUserCol ? 'bg-[var(--sp-emerald-soft)]' : ''
+                    }`}
+                  >
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-xs ${
-                          idx === 0
-                            ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/35'
-                            : idx === 1
-                            ? 'bg-neutral-500/15 text-neutral-800 dark:text-neutral-200 border border-neutral-500/30'
-                            : idx === 2
-                            ? 'bg-orange-500/15 text-orange-900 dark:text-orange-300 border border-orange-500/30'
-                            : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center font-mono font-bold text-xs shrink-0 ${
+                          entry.rank === 1
+                            ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/35'
+                            : entry.rank === 2
+                            ? 'bg-neutral-500/15 text-[var(--text-primary)] border border-neutral-500/25'
+                            : entry.rank === 3
+                            ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/25'
+                            : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)]'
                         }`}
                       >
-                        {idx + 1}
+                        #{entry.rank}
                       </span>
                       <div className="min-w-0">
-                        <div className="font-heading font-bold text-[var(--text-primary)] truncate">
-                          {star.student.full_name || star.student.name}
+                        <div className="font-heading font-bold text-xs text-[var(--sp-ink)] flex items-center gap-1.5">
+                          <span className="truncate">{entry.college.code || entry.college.short_name}</span>
+                          {isUserCol && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--sp-emerald)] text-white font-heading font-semibold shrink-0">
+                              My College
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                          CIC: {star.student.cic_no || star.student.admission_no || '—'} • {star.student.phase}
+                        <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[170px] font-sans">
+                          {entry.college.name}
                         </div>
                       </div>
                     </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-mono font-black text-sm text-[var(--text-primary)]">
-                        {star.points} pts
+                    <div className="text-right shrink-0 space-y-0.5">
+                      <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
+                        {entry.points}
                       </div>
-                      <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                        🥇{star.golds} 🥈{star.silvers} 🥉{star.bronzes}
-                      </div>
+                      <MedalTally gold={entry.gold} silver={entry.silver} bronze={entry.bronze} />
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
-      {/* D. Two Column Section: Top Colleges & Latest Published Results */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Top Colleges */}
-        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-[var(--border-subtle)]">
+      {/* Row 3: My College Results (6 cols) + Notable Stars (6 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <section className="rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm">
+          <div className="px-5 py-4 border-b border-[var(--sp-border)] flex items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-sm font-heading font-bold flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-[var(--f-saffron)]" />
-                <span>Top Colleges Standings</span>
-              </CardTitle>
-              <CardDescription className="text-xs mt-0.5 font-sans">
-                Overall trophy race & aggregate points table
-              </CardDescription>
+              <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[var(--sp-emerald)]" />
+                <span>My College Results</span>
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+                Published ranks won by <strong>{studentCollege?.short_name || studentCollege?.name || 'My College'}</strong>
+              </p>
             </div>
-          </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="font-heading font-semibold">Rank & College</TableHead>
-                  <TableHead className="text-right font-heading font-semibold">Medals</TableHead>
-                  <TableHead className="text-right font-heading font-semibold">Points</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {topCollegesDisplay.list.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={3} className="text-center py-8 text-xs text-[var(--text-muted)] font-sans">
-                      Leaderboard will populate as stage results are ratified.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  topCollegesDisplay.list.map((entry, index) => {
-                    const isUserCol = Number(entry.college.affl_no) === Number(userAfflNo);
-                    return (
-                      <TableRow
-                        key={entry.college.id || index}
-                        className={isUserCol ? 'bg-amber-500/10 dark:bg-amber-500/15 font-semibold' : ''}
-                      >
-                        <TableCell>
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-xs ${
-                                entry.rank === 1
-                                  ? 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/35'
-                                  : entry.rank === 2
-                                  ? 'bg-neutral-500/15 text-neutral-800 dark:text-neutral-200 border border-neutral-500/30'
-                                  : entry.rank === 3
-                                  ? 'bg-orange-500/15 text-orange-900 dark:text-orange-300 border border-orange-500/30'
-                                  : 'bg-amber-500/15 text-amber-900 dark:text-amber-300 border border-amber-500/30 font-bold'
-                              }`}
-                            >
-                              #{entry.rank}
-                            </span>
-                            <div>
-                              <div className="font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                                <span>{entry.college.code || entry.college.short_name}</span>
-                                {isUserCol && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-300 font-heading font-semibold border border-amber-500/30">
-                                    My College
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[180px] font-sans">
-                                {entry.college.name}
-                              </div>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right text-[11px] font-mono text-[var(--text-secondary)]">
-                          🥇{entry.gold} 🥈{entry.silver} 🥉{entry.bronze}
-                        </TableCell>
-                        <TableCell className="text-right font-black font-mono text-sm text-[var(--text-primary)]">
-                          {entry.points}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+            <span className="px-2.5 py-0.5 rounded-full bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] font-mono text-xs font-bold tabular-nums">
+              {myCollegeResults.length} Wins
+            </span>
+          </div>
 
-        {/* Latest Published Results */}
-        <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
-          <CardHeader className="pb-3 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-sm font-heading font-bold flex items-center gap-2">
-                  <Medal className="w-4 h-4 text-[var(--f-saffron)]" />
-                  <span>Latest Competition Results</span>
-                </CardTitle>
-                <CardDescription className="text-xs mt-0.5 font-sans">
-                  Recently ratified stage rankings
-                </CardDescription>
-              </div>
-              <span className="text-xs font-mono text-[var(--text-muted)]">
-                Showing {displayedLatestResults.length} of {publishedResults.length}
-              </span>
+          {myCollegeResults.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <Trophy className="w-7 h-7 text-[var(--text-muted)] mx-auto opacity-40" />
+              <p className="text-xs text-[var(--text-muted)] font-sans">
+                No published results for your college yet.
+              </p>
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            {displayedLatestResults.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[var(--text-muted)] font-sans">
-                No results have been officially published yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {displayedLatestResults.map(res => (
-                  <div key={res.id} className="p-3.5 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-heading font-bold text-[var(--text-primary)]">
-                        {res.item?.name}
-                      </span>
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {res.item?.phase} • {res.item?.item_code}
-                      </span>
+          ) : (
+            <div className="divide-y divide-[var(--sp-border)]">
+              {myCollegeResults.slice(0, 5).map(res => (
+                <div key={res.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[var(--sp-subtle)]/40 transition-colors">
+                  <div className="min-w-0">
+                    <div className="font-heading font-bold text-[var(--sp-ink)] truncate">
+                      {res.item?.name}
                     </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[var(--text-secondary)] font-sans">
-                        Winner: <strong className="text-[var(--text-primary)] font-heading">{res.college?.code || res.college?.short_name}</strong> ({res.chest_no})
-                      </span>
-                      <span className="font-heading font-semibold text-[var(--f-saffron-text)]">
-                        Rank #{res.rank} ({res.points} pts)
-                      </span>
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
+                      {res.chest_no} {res.grade && res.grade !== 'None' ? `• Grade ${res.grade}` : '• Published'}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <RankBadge rank={res.rank} />
+                    <span className="font-mono font-extrabold tabular-nums text-[var(--sp-ink)] min-w-[54px] text-right">
+                      +{res.points || 0} pts
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-            {/* Show More / Show Less Button */}
-            {publishedResults.length > 5 && (
-              <div className="p-3 border-t border-[var(--border-subtle)] text-center bg-[var(--bg-subtle)]">
-                {resultsDisplayCount < publishedResults.length ? (
-                  <button
-                    onClick={() => setResultsDisplayCount(prev => prev + 5)}
-                    className="text-xs font-heading font-bold text-[var(--f-saffron-text)] hover:text-[var(--f-saffron-text-strong)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)]"
-                  >
-                    Show More Results ({publishedResults.length - resultsDisplayCount} remaining) ↓
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => setResultsDisplayCount(5)}
-                    className="text-xs font-heading font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)]"
-                  >
-                    Show Less ↑
-                  </button>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <section className="rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm">
+          <div className="px-5 py-4 border-b border-[var(--sp-border)] flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+                <Star className="w-4 h-4 text-[var(--sp-gold)]" />
+                <span>Notable Stars</span>
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+                Leading point contributors for <strong>{studentCollege?.short_name || 'My College'}</strong>
+              </p>
+            </div>
+            <span className="text-[11px] font-heading font-semibold text-[var(--sp-emerald-text)]">
+              Top Contributors
+            </span>
+          </div>
+
+          {notableStars.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <Star className="w-7 h-7 text-[var(--text-muted)] mx-auto opacity-40" />
+              <p className="text-xs text-[var(--text-muted)] font-sans">
+                Points tally will appear as competitions conclude.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--sp-border)]">
+              {notableStars.map((star, idx) => (
+                <div key={star.student.id || idx} className="px-5 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[var(--sp-subtle)]/40 transition-colors">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-xs shrink-0 ${
+                        idx === 0
+                          ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/30'
+                          : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)]'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-heading font-bold text-[var(--sp-ink)] truncate">
+                        {star.student.full_name || star.student.name}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                        CIC {star.student.cic_no || star.student.admission_no || '—'} • {star.student.phase}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
+                      {star.points} pts
+                    </div>
+                    <MedalTally gold={star.golds} silver={star.silvers} bronze={star.bronzes} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );
 }
-

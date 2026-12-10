@@ -872,21 +872,21 @@ export function SupervisorView({
         createPortal(
           <div className="fixed inset-0 z-[9999] h-dvh w-full bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col overflow-hidden">
             {/* Top Bar */}
-            <header className="px-3 sm:px-6 py-2 sm:py-3 [@media(max-height:500px)]:py-1.5 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 sm:gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr] [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_auto_1fr] [@media(max-height:500px)]:gap-2 shrink-0">
-              <div className="flex items-center gap-2 sm:gap-3 min-w-0 order-1">
-                <div className="hidden sm:flex [@media(max-height:500px)]:hidden p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron)] shrink-0">
-                  <Sparkles className="w-5 h-5" />
+            <header className="px-2.5 sm:px-4 py-1.5 sm:py-2 [@media(max-height:500px)]:py-1 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2.5 lg:grid lg:grid-cols-[1fr_auto_1fr] [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-[auto_auto_1fr] [@media(max-height:500px)]:gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 order-1">
+                <div className="hidden sm:flex [@media(max-height:500px)]:hidden p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron)] shrink-0">
+                  <Sparkles className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <h1 className="text-sm sm:text-xl [@media(max-height:500px)]:text-sm font-heading font-black tracking-tight truncate">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h1 className="text-xs sm:text-base lg:text-lg [@media(max-height:500px)]:text-xs font-heading font-black tracking-tight truncate">
                       Live Off-Stage Topics
                     </h1>
                     <Badge variant="saffron" size="sm">
                       {filteredTopics.length} Active
                     </Badge>
                   </div>
-                  <p className="hidden sm:block [@media(max-height:500px)]:hidden text-[11px] text-[var(--text-muted)]">
+                  <p className="hidden lg:block [@media(max-height:500px)]:hidden text-[10px] text-[var(--text-muted)] leading-tight">
                     Presentation Schedule &amp; Time-Bounded Topics
                   </p>
                 </div>
@@ -905,21 +905,21 @@ export function SupervisorView({
                 </div>
               </div>
 
-              <div className="w-full lg:w-auto [@media(max-height:500px)]:w-auto flex items-center justify-between lg:justify-end [@media(max-height:500px)]:justify-end gap-1.5 sm:gap-2.5 order-3 min-w-0">
-                <div className="flex items-center gap-1.5 sm:gap-2.5 overflow-x-auto sm:overflow-visible [@media(max-height:500px)]:overflow-x-auto sm:flex-wrap [@media(max-height:500px)]:flex-nowrap min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="w-full lg:w-auto [@media(max-height:500px)]:w-auto flex items-center justify-between lg:justify-end [@media(max-height:500px)]:justify-end gap-1.5 order-3 min-w-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto sm:overflow-visible [@media(max-height:500px)]:overflow-x-auto sm:flex-wrap [@media(max-height:500px)]:flex-nowrap min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {/* Layout Mode Toggle: Fit All vs Paged Auto-Rotate */}
-                <div className="inline-flex items-center rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0">
+                <div className="inline-flex items-center rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setFsLayoutMode('fit')}
-                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors ${
                       fsLayoutMode === 'fit'
                         ? 'bg-[var(--f-saffron)] text-black'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                     title="Fit all active topics on one screen without scrolling"
                   >
-                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <LayoutGrid className="w-3 h-3" />
                     Fit All
                   </button>
                   <button
@@ -928,58 +928,58 @@ export function SupervisorView({
                       setFsLayoutMode('paged');
                       setFsPage(0);
                     }}
-                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-semibold transition-colors ${
                       fsLayoutMode === 'paged'
                         ? 'bg-[var(--f-saffron)] text-black'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                     title="Show 6 topics per screen with auto-rotate"
                   >
-                    <Layers className="w-3.5 h-3.5" />
+                    <Layers className="w-3 h-3" />
                     Paged
                   </button>
                 </div>
 
                 {/* Paged Controls */}
                 {fsLayoutMode === 'paged' && fsTotalPages > 1 && (
-                  <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-1.5 sm:px-2 py-0.5 sm:py-1 shrink-0">
+                  <div className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-1 py-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => setFsPage(prev => (prev - 1 + fsTotalPages) % fsTotalPages)}
-                      className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+                      className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
                       title="Previous page"
                     >
-                      <ChevronLeft className="w-4 h-4" />
+                      <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-xs font-mono font-bold px-1.5 tabular-nums">
+                    <span className="text-[11px] font-mono font-bold px-1 tabular-nums">
                       {fsPage + 1}/{fsTotalPages}
                     </span>
                     <button
                       type="button"
                       onClick={() => setFsPage(prev => (prev + 1) % fsTotalPages)}
-                      className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+                      className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
                       title="Next page"
                     >
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setFsAutoRotate(prev => !prev)}
-                      className="p-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--f-saffron)]"
+                      className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--f-saffron)]"
                       title={fsAutoRotate ? 'Pause auto-rotate' : 'Resume auto-rotate'}
                     >
-                      {fsAutoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      {fsAutoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                     </button>
                   </div>
                 )}
 
                 {/* Multi-select Phase Filter in Full Screen */}
                 {availablePhases.length > 0 && (
-                  <div className="inline-flex items-center gap-1 flex-nowrap sm:flex-wrap rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 sm:p-1 shrink-0">
+                  <div className="inline-flex items-center gap-0.5 flex-nowrap sm:flex-wrap rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => setSelectedPhases([])}
-                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
+                      className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-semibold whitespace-nowrap transition-colors ${
                         selectedPhases.length === 0
                           ? 'bg-[var(--f-saffron)] text-black'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -994,7 +994,7 @@ export function SupervisorView({
                           key={ph}
                           type="button"
                           onClick={() => togglePhase(ph)}
-                          className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors ${
+                          className={`px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-semibold whitespace-nowrap transition-colors ${
                             isSelected
                               ? 'bg-[var(--f-saffron)] text-black'
                               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1012,10 +1012,10 @@ export function SupervisorView({
                   variant="outline"
                   size="sm"
                   onClick={exitFullScreen}
-                  className="gap-1 sm:gap-1.5 px-2.5 sm:px-3 shrink-0"
+                  className="h-7 gap-1 px-2 text-[11px] shrink-0"
                   title="Exit full screen"
                 >
-                  <Minimize2 className="w-4 h-4" />
+                  <Minimize2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Exit</span>
                 </Button>
               </div>
