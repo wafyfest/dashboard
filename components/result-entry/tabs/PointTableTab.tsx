@@ -115,6 +115,21 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
     });
   };
 
+  // Determine eligible events for a specific phase/section
+  const getEligiblePhaseEvents = (section: PointTableViewMode): Item[] => {
+    return items.filter(itm => {
+      if (isNonTabulationEvent(itm)) return false;
+      const normPhase = normalizeCategoryKey(itm.phase || itm.category);
+      if (section === 'foundation') {
+        return normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION';
+      }
+      if (section === 'thamheediyya') return normPhase === 'THAMHEEDIYYA';
+      if (section === 'aliya') return normPhase === 'ALIYA';
+      if (section === 'general') return normPhase === 'GENERAL';
+      return false;
+    });
+  };
+
   // Compute standings per phase/section
   const computeStandings = (section: PointTableViewMode): CollegeStanding[] => {
     const eligibleColleges = colleges.filter(c => collegeHasPhase(c, section));
@@ -165,13 +180,16 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
     const list: CollegeStanding[] = eligibleColleges.map(col => {
       const stats = map.get(col.affl_no) || { points: 0, gold: 0, silver: 0, bronze: 0, events: new Set() };
       
-      // Compute percentage metrics for Overall Championship (Rule 1 & 2)
+      // Compute percentage metrics for Overall & Phase Championships
       let eligibleEventsCount = 0;
       let maxPossibleMarks = 0;
       let percentage = 0;
 
-      if (section === 'overall') {
-        const eligibleEvents = getEligibleOverallEventsForCollege(col);
+      if (section !== 'special') {
+        const eligibleEvents =
+          section === 'overall'
+            ? getEligibleOverallEventsForCollege(col)
+            : getEligiblePhaseEvents(section);
         eligibleEventsCount = eligibleEvents.length;
         maxPossibleMarks = eligibleEvents.reduce((acc, itm) => acc + (eventMaxMarks.get(Number(itm.item_id || itm.id)) || 0), 0);
         if (maxPossibleMarks > 0) {
@@ -194,10 +212,10 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
     });
 
     // Sorting:
-    // If Overall Championship: Sort primarily by Percentage (%) DESC, then by points DESC
-    // If Phase Standings: Sort by Points DESC, then gold DESC
+    // Overall & Phase Championships: Sort primarily by Percentage (%) DESC, then by points DESC
+    // Special Events: Sort by Points DESC, then gold DESC
     list.sort((a, b) => {
-      if (section === 'overall') {
+      if (section !== 'special') {
         if (Math.abs(b.percentage - a.percentage) > 0.001) {
           return b.percentage - a.percentage;
         }
@@ -285,8 +303,8 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               </Badge>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              {activeSection === 'overall'
-                ? 'Overall Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.'
+              {activeSection !== 'special'
+                ? 'Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.'
                 : 'Championship points aggregated from published results for this section.'}
             </p>
           </div>
@@ -311,7 +329,7 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               </span>
               <span className="text-xs font-bold text-amber-500 truncate max-w-[180px] inline-block">
                 {topLeader?.college.short_name || topLeader?.college.name || 'Pending'}
-                {activeSection === 'overall' && topLeader?.percentage
+                {activeSection !== 'special' && topLeader?.percentage
                   ? ` (${topLeader.percentage.toFixed(1)}%)`
                   : ` (${topLeader?.points || 0} pts)`}
               </span>
@@ -484,7 +502,7 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
           </div>
 
           <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] font-mono">
-            {activeSection === 'overall' && (
+            {activeSection !== 'special' && (
               <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
                 Formula: (ലഭിച്ച മാർക്ക് / പരമാവധി മാർക്ക്) × 100
               </span>
@@ -522,8 +540,18 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                     <TableHead className="w-20 text-center">🥇 1st</TableHead>
                     <TableHead className="w-20 text-center">🥈 2nd</TableHead>
                     <TableHead className="w-20 text-center">🥉 3rd</TableHead>
-                    <TableHead className="w-24 text-center">Events</TableHead>
-                    <TableHead className="w-32 text-right pr-6">Phase Points</TableHead>
+                    <TableHead className="w-20 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
+                      Eligible
+                    </TableHead>
+                    <TableHead className="w-24 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
+                      Max Marks
+                    </TableHead>
+                    <TableHead className="w-24 text-center" title="ലഭിച്ച മാർക്ക്">
+                      Obtained
+                    </TableHead>
+                    <TableHead className="w-28 text-center" title="ശതമാനം">
+                      Percentage (%)
+                    </TableHead>
                   </>
                 )}
               </TableRow>
@@ -532,7 +560,7 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               {filteredStandings.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={activeSection === 'overall' ? 7 : 8}
+                    colSpan={activeSection === 'overall' ? 7 : 10}
                     className="text-center py-8 text-xs text-[var(--text-muted)]"
                   >
                     No colleges match your search query.
@@ -640,15 +668,31 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                             {standing.bronze}
                           </TableCell>
 
-                          {/* Events Count */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
-                            {standing.eventsCount}
+                          {/* Eligible Events Count */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)]">
+                            {standing.eligibleEventsCount}
                           </TableCell>
 
-                          {/* Total Points */}
-                          <TableCell className="text-right pr-6 font-mono font-black text-sm text-[var(--text-primary)]">
-                            <span className={standing.points > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--text-muted)]'}>
-                              {standing.points}
+                          {/* Max Possible Marks */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
+                            {standing.maxPossibleMarks}
+                          </TableCell>
+
+                          {/* Obtained Points */}
+                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)]">
+                            {standing.points}
+                          </TableCell>
+
+                          {/* Percentage (%) */}
+                          <TableCell className="text-center font-mono font-black text-sm">
+                            <span
+                              className={
+                                standing.percentage > 0
+                                  ? 'text-amber-600 dark:text-amber-400 font-extrabold px-2 py-0.5 rounded-md bg-amber-500/10'
+                                  : 'text-[var(--text-muted)]'
+                              }
+                            >
+                              {standing.percentage > 0 ? `${standing.percentage.toFixed(2)}%` : '0.00%'}
                             </span>
                           </TableCell>
                         </>
