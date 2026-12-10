@@ -93,6 +93,8 @@ export function PreFestEventsCollegeTab({
   const [submissionModalTarget, setSubmissionModalTarget] = useState<{
     item: Item;
     rosterParticipants: Student[];
+    targetParticipant?: Student;
+    targetChestNo?: string;
     registrationId?: string;
     existingUrl?: string | null;
     isLocked?: boolean;
@@ -189,23 +191,56 @@ export function PreFestEventsCollegeTab({
     return map;
   }, [registrations]);
 
-  // Map of submissions by item_id (synthesized from preFestSubs and submissions)
+  // Map of submissions by item_id + chest_no (for per-participant individual event submissions)
+  const submissionsByItemAndChest = useMemo(() => {
+    const map = new Map<string, { url: string; status?: string }>();
+    for (const s of submissions) {
+      const itmId = Number(s.item_id);
+      const chest = String(s.chest_no || '').trim().toUpperCase();
+      if (!isNaN(itmId) && chest && s.file_url) {
+        map.set(`${itmId}:${chest}`, { url: s.file_url, status: s.status });
+      }
+    }
+    return map;
+  }, [submissions]);
+
+  // Map of submissions by item_id (synthesized from submissions and preFestSubs fallback)
   const submissionsByItemId = useMemo(() => {
     const map = new Map<number, { url: string; status?: string }>();
     for (const s of submissions) {
       const itmId = Number(s.item_id);
-      if (!isNaN(itmId) && s.file_url) {
+      if (!isNaN(itmId) && s.file_url && !map.has(itmId)) {
         map.set(itmId, { url: s.file_url, status: s.status });
       }
     }
     for (const ps of preFestSubs) {
       const itm = items.find(i => String(i.id) === String(ps.event_id) || Number(i.item_id) === Number(ps.event_id));
-      if (itm && ps.youtube_url) {
-        map.set(Number(itm.item_id || itm.id), { url: ps.youtube_url, status: ps.submission_status || 'submitted' });
+      const itmId = itm ? Number(itm.item_id || itm.id) : NaN;
+      if (!isNaN(itmId) && ps.youtube_url && !map.has(itmId)) {
+        map.set(itmId, { url: ps.youtube_url, status: ps.submission_status || 'submitted' });
       }
     }
     return map;
   }, [submissions, preFestSubs, items]);
+
+  const resolveParticipantChest = (p: Student): string => {
+    const canonical = getCanonicalChestNo(p);
+    if (canonical && canonical !== '—') return canonical;
+    return String(p.chest_no || p.cic_no || p.admission_no || p.id || '').trim();
+  };
+
+  const getParticipantSubmission = (
+    itmId: number,
+    p: Student,
+    allowEventFallback: boolean
+  ): { url: string; status?: string } | undefined => {
+    const chest = resolveParticipantChest(p).toUpperCase();
+    if (chest) {
+      const exact = submissionsByItemAndChest.get(`${itmId}:${chest}`);
+      if (exact) return exact;
+    }
+    return allowEventFallback ? submissionsByItemId.get(itmId) : undefined;
+  };
 
   // Telemetry metrics
   const registeredCount = useMemo(() => {
@@ -263,14 +298,17 @@ export function PreFestEventsCollegeTab({
   }, [sectionEvents, registrationsByItemId, submissionsByItemId, statusFilter, selectedMode, selectedCategory, searchQuery]);
 
   // Handle open submission modal
-  const handleOpenSubmissionModal = (item: Item, roster: Student[]) => {
+  const handleOpenSubmissionModal = (item: Item, roster: Student[], targetParticipant?: Student) => {
     const itmId = Number(item.item_id || item.id);
     const linkLockCheck = festService.isLinkSubmissionOpen(currentCollegeAfflNo || currentCollegeId || 0, itmId);
     if (!linkLockCheck.canSubmitLink) {
       alert(`Link submission is locked (${linkLockCheck.reason || 'Locked by Administration'}).`);
       return;
     }
-    const existingSub = submissionsByItemId.get(itmId);
+    const targetChestNo = targetParticipant ? resolveParticipantChest(targetParticipant) : undefined;
+    const existingSub = targetParticipant
+      ? getParticipantSubmission(itmId, targetParticipant, roster.length <= 1)
+      : submissionsByItemId.get(itmId);
 
     // Find prefest_registration id if exists
     const pfReg = preFestRegs.find(
@@ -280,6 +318,8 @@ export function PreFestEventsCollegeTab({
     setSubmissionModalTarget({
       item,
       rosterParticipants: roster,
+      targetParticipant,
+      targetChestNo,
       registrationId: pfReg?.id,
       existingUrl: existingSub?.url || null,
       isLocked: !linkLockCheck.canSubmitLink,
@@ -311,28 +351,48 @@ export function PreFestEventsCollegeTab({
     setSubmitError(null);
 
     try {
-      let regId = submissionModalTarget.registrationId;
+      const targetItem = submissionModalTarget.item;
+      const isGroupItem =
+        isSpecialGroupEvent(targetItem) ||
+        String(targetItem.point_type || '').toLowerCase() === 'group' ||
+        String(targetItem.item_type || '').toLowerCase() === 'group';
+      const isIndividualSubmission = !isGroupItem && isSubmissionEvent(targetItem);
+      const targetChestNo = submissionModalTarget.targetChestNo;
 
-      // If no prefest_registration id yet, ensure one is registered on the server first
-      if (!regId) {
-        const regRes = await festService.registerPreFestEvent(
-          submissionModalTarget.item.id,
-          currentCollegeId || `col-${currentCollegeAfflNo}`,
-          currentCollegeAfflNo || 0
-        );
-        if (!regRes.success) {
-          throw new Error(regRes.error || 'Failed to initialize pre-fest registration record.');
+      if (isIndividualSubmission && targetChestNo) {
+        const res = await festService.submitEntryLink({
+          collegeAfflNo: Number(currentCollegeAfflNo || currentCollegeId),
+          chestNo: targetChestNo,
+          itemId: itmId,
+          fileUrl: trimmedUrl,
+        });
+        if (!res.success) {
+          throw new Error(res.error || 'Failed to submit YouTube link.');
         }
-        regId = regRes.registration?.id;
-      }
+      } else {
+        let regId = submissionModalTarget.registrationId;
 
-      if (!regId) {
-        throw new Error('Registration ID could not be resolved.');
-      }
+        // If no prefest_registration id yet, ensure one is registered on the server first
+        if (!regId) {
+          const regRes = await festService.registerPreFestEvent(
+            submissionModalTarget.item.id,
+            currentCollegeId || `col-${currentCollegeAfflNo}`,
+            currentCollegeAfflNo || 0
+          );
+          if (!regRes.success) {
+            throw new Error(regRes.error || 'Failed to initialize pre-fest registration record.');
+          }
+          regId = regRes.registration?.id;
+        }
 
-      const res = await festService.submitPreFestYouTube(regId, trimmedUrl);
-      if (!res.success) {
-        throw new Error(res.error || 'Failed to submit YouTube link.');
+        if (!regId) {
+          throw new Error('Registration ID could not be resolved.');
+        }
+
+        const res = await festService.submitPreFestYouTube(regId, trimmedUrl);
+        if (!res.success) {
+          throw new Error(res.error || 'Failed to submit YouTube link.');
+        }
       }
 
       setSubmissionModalTarget(null);
@@ -640,11 +700,27 @@ export function PreFestEventsCollegeTab({
                   ? (isSpecialGroup ? 1 : actualRosterParticipants.length)
                   : 0;
 
-                return (
-                  <TableRow key={item.id} className={isRegistered ? 'bg-amber-500/[0.02]' : undefined}>
+                const isGroupItem = isSpecialGroup || itemType === 'Group';
+                const isIndividualSubmission = isRegistered && !isGroupItem && isSubmissionEvent(item) && actualRosterParticipants.length > 0;
+                const rowSlots: Array<Student | undefined> = isIndividualSubmission
+                  ? actualRosterParticipants
+                  : [undefined];
+
+                return rowSlots.map((slotParticipant, slotIdx) => {
+                  const slotChest = slotParticipant ? resolveParticipantChest(slotParticipant) : '';
+                  const slotSub = slotParticipant
+                    ? getParticipantSubmission(itmId, slotParticipant, actualRosterParticipants.length <= 1)
+                    : subEntry;
+                  const slotRowKey = slotParticipant
+                    ? `${item.id}-slot-${slotParticipant.id || slotChest || slotIdx}`
+                    : String(item.id);
+                  const slotRosterToDisplay = slotParticipant ? [slotParticipant] : actualRosterParticipants;
+
+                  return (
+                  <TableRow key={slotRowKey} className={isRegistered ? 'bg-amber-500/[0.02]' : undefined}>
                     {/* Index */}
                     <TableCell className="text-center font-mono font-medium text-[var(--text-muted)]">
-                      {index + 1}
+                      {rowSlots.length > 1 ? `${index + 1}.${slotIdx + 1}` : index + 1}
                     </TableCell>
 
                     {/* Event Name & Active Roster */}
@@ -658,7 +734,7 @@ export function PreFestEventsCollegeTab({
                         </div>
                       )}
 
-                      {/* Display registered participants */}
+                      {/* Display registered participant(s) */}
                       {isRegistered && (
                         <div className="text-[11px] font-sans text-[var(--text-muted)] mt-1.5 flex items-center gap-1.5 flex-wrap">
                           {isSpecialGroupEvent(item) ? (
@@ -675,10 +751,10 @@ export function PreFestEventsCollegeTab({
                             <>
                               <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
                                 <CheckCircle2 className="w-3 h-3" />
-                                Roster:
+                                {slotParticipant ? 'Participant:' : 'Roster:'}
                               </span>
-                              {actualRosterParticipants.length > 0 ? (
-                                actualRosterParticipants.map((p, pIdx) => {
+                              {slotRosterToDisplay.length > 0 ? (
+                                slotRosterToDisplay.map((p, pIdx) => {
                                   const chest = getCanonicalChestNo(p);
                                   const idLabel = chest !== '—' ? `#${chest}` : `CIC: ${p.admission_no || p.cic_no || (p as any).cic_number || 'N/A'}`;
                                   const isBlocked = Boolean(p.is_blocked);
@@ -733,11 +809,22 @@ export function PreFestEventsCollegeTab({
                     {/* Registered Status */}
                     <TableCell className="text-center">
                       {isRegistered ? (
-                        <div className="inline-flex flex-col items-center">
+                        <div className="inline-flex flex-col items-center gap-0.5">
                           {isSpecialGroupEvent(item) ? (
                             <span className="font-sans font-bold text-[10.5px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                               College Entry
                             </span>
+                          ) : slotParticipant ? (
+                            <>
+                              <span className="font-sans font-bold text-[10.5px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                Registered
+                              </span>
+                              {rowSlots.length > 1 && (
+                                <span className="font-mono text-[9.5px] text-[var(--text-muted)]">
+                                  Entry {slotIdx + 1}/{rowSlots.length}
+                                </span>
+                              )}
+                            </>
                           ) : actualRosterParticipants.length > 0 ? (
                             <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                               {registeredCount}/{isOpenParticipants ? 'Open' : maxCount}
@@ -761,14 +848,16 @@ export function PreFestEventsCollegeTab({
                     {/* YouTube Video Column */}
                     <TableCell className="text-center">
                       {isRegistered ? (
-                        subEntry?.url ? (
+                        slotSub?.url ? (
                           <div className="inline-flex flex-col items-center gap-1">
                             <button
                               type="button"
                               onClick={() => {
                                 setWatchModalVideo({
-                                  url: subEntry.url,
-                                  itemName: item.name_eng || item.name || 'Event Video',
+                                  url: slotSub.url,
+                                  itemName: slotParticipant
+                                    ? `${item.name_eng || item.name || 'Event Video'} (${slotParticipant.full_name || slotParticipant.name || (slotChest ? `#${slotChest}` : '')})`
+                                    : (item.name_eng || item.name || 'Event Video'),
                                   itemCode: item.item_code || item.code || ''
                                 });
                               }}
@@ -779,14 +868,14 @@ export function PreFestEventsCollegeTab({
                               <span>Watch Video</span>
                             </button>
                             <span
-                              className={`px-1.5 py-0.2 rounded text-[9.5px] font-semibold border ${subEntry.status === 'late'
+                              className={`px-1.5 py-0.2 rounded text-[9.5px] font-semibold border ${slotSub.status === 'late'
                                 ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                                : subEntry.status === 'fine'
+                                : slotSub.status === 'fine'
                                   ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
                                   : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                                 }`}
                             >
-                              {subEntry.status === 'late' ? 'Late' : subEntry.status === 'fine' ? 'Late Fine' : 'Submitted'}
+                              {slotSub.status === 'late' ? 'Late' : slotSub.status === 'fine' ? 'Late Fine' : 'Submitted'}
                             </span>
                           </div>
                         ) : isLinkLocked ? (
@@ -813,7 +902,7 @@ export function PreFestEventsCollegeTab({
 
                     {/* Actions Column */}
                     <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-1.5">
+                      <div className="flex items-center justify-center gap-1.5 flex-wrap">
                         {isRegistered ? (
                           <>
                             {/* Submit / Edit YouTube Link Button */}
@@ -830,11 +919,11 @@ export function PreFestEventsCollegeTab({
                                     ? `Link submission opens on ${formatIstDisplay(linkScheduleStatus.deadlineIso)}`
                                     : !linkScheduleStatus.canSubmitLink
                                       ? 'Link submission deadline has passed (Locked)'
-                                      : subEntry?.url
-                                        ? 'Edit Submitted YouTube Link'
-                                        : 'Submit YouTube Video Link'
+                                      : slotSub?.url
+                                        ? `Edit Submitted YouTube Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
+                                        : `Submit YouTube Video Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
                               }
-                              onClick={() => !isLinkLocked && linkScheduleStatus.canSubmitLink && handleOpenSubmissionModal(item, rosterParticipants)}
+                              onClick={() => !isLinkLocked && linkScheduleStatus.canSubmitLink && handleOpenSubmissionModal(item, actualRosterParticipants, slotParticipant)}
                             >
                               {isLinkLocked ? (
                                 <Lock className="w-3.5 h-3.5 mr-1 text-[var(--text-muted)]" />
@@ -843,7 +932,7 @@ export function PreFestEventsCollegeTab({
                               )}
                               {isLinkLocked
                                 ? 'Locked'
-                                : subEntry?.url
+                                : slotSub?.url
                                   ? 'Edit Link'
                                   : linkScheduleStatus.tier === 'upcoming'
                                     ? `Opens ${formatIstDisplay(linkScheduleStatus.deadlineIso, { showDateOnly: true, includeTzLabel: false })}`
@@ -912,7 +1001,8 @@ export function PreFestEventsCollegeTab({
                       </div>
                     </TableCell>
                   </TableRow>
-                );
+                  );
+                });
               })
             )}
           </TableBody>
@@ -942,13 +1032,17 @@ export function PreFestEventsCollegeTab({
               </ul>
             </div>
 
-            {/* Enrolled participants list */}
+            {/* Enrolled participant / roster */}
             <div className="text-xs bg-[var(--bg-subtle)] p-2.5 rounded-xl border border-[var(--border-subtle)]">
-              <span className="font-heading font-semibold text-[var(--text-secondary)]">Assigned Roster: </span>
+              <span className="font-heading font-semibold text-[var(--text-secondary)]">
+                {submissionModalTarget.targetParticipant ? 'Participant: ' : 'Assigned Roster: '}
+              </span>
               <span className="text-[var(--text-primary)] font-medium">
-                {submissionModalTarget.rosterParticipants.length > 0
-                  ? submissionModalTarget.rosterParticipants.map(p => `${p.full_name || p.name} (${getCanonicalChestNo(p) !== '—' ? `#${getCanonicalChestNo(p)}` : `CIC:${p.admission_no || p.cic_no || 'N/A'}`})`).join(', ')
-                  : 'College Team / Participants'}
+                {submissionModalTarget.targetParticipant
+                  ? `${submissionModalTarget.targetParticipant.full_name || submissionModalTarget.targetParticipant.name} (${getCanonicalChestNo(submissionModalTarget.targetParticipant) !== '—' ? `#${getCanonicalChestNo(submissionModalTarget.targetParticipant)}` : `CIC:${submissionModalTarget.targetParticipant.admission_no || submissionModalTarget.targetParticipant.cic_no || 'N/A'}`})`
+                  : submissionModalTarget.rosterParticipants.length > 0
+                    ? submissionModalTarget.rosterParticipants.map(p => `${p.full_name || p.name} (${getCanonicalChestNo(p) !== '—' ? `#${getCanonicalChestNo(p)}` : `CIC:${p.admission_no || p.cic_no || 'N/A'}`})`).join(', ')
+                    : 'College Team / Participants'}
               </span>
             </div>
 

@@ -52,6 +52,7 @@ import {
   ScreeningStatus,
   isSubmissionEvent,
   isScreeningEvent,
+  isSpecialGroupEvent,
   getEffectiveStageMode
 } from '@/lib/types/fest';
 import {
@@ -232,9 +233,9 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         if (existingIdx >= 0) {
           mergedSubs[existingIdx] = {
             ...mergedSubs[existingIdx],
-            file_url: ps.youtube_url || mergedSubs[existingIdx].file_url,
-            status: ps.submission_status || mergedSubs[existingIdx].status,
-            submitted_at: ps.submitted_at || mergedSubs[existingIdx].submitted_at
+            file_url: mergedSubs[existingIdx].file_url || ps.youtube_url,
+            status: mergedSubs[existingIdx].status || ps.submission_status,
+            submitted_at: mergedSubs[existingIdx].submitted_at || ps.submitted_at
           };
         } else {
           mergedSubs.push(subRecord);
@@ -303,27 +304,101 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
   }, [sectionEvents]);
 
   // Deduplicated registrations for active section
+  // For individual submission events, keep each participant as a separate registration row
   const sectionRegistrations = useMemo(() => {
-    // Unique by college_affl_no + item_id
+    const eventById = new Map<number, Item>();
+    for (const ev of sectionEvents) {
+      eventById.set(Number(ev.item_id || ev.id), ev);
+    }
+
     const map = new Map<string, Registration>();
+    const hasRealParticipantForColEvent = new Set<string>();
+
     for (const r of registrationsList) {
       const itmId = Number(r.item_id);
-      if (sectionEventIds.has(itmId)) {
+      if (!sectionEventIds.has(itmId)) continue;
+      const ev = eventById.get(itmId);
+      const isGroup = Boolean(
+        ev &&
+          (isSpecialGroupEvent(ev) ||
+            String(ev.point_type || '').toLowerCase() === 'group' ||
+            String(ev.item_type || '').toLowerCase() === 'group')
+      );
+      const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+
+      if (!isIndivSub) {
         const key = `${r.college_affl_no}:${itmId}`;
         if (!map.has(key)) {
           map.set(key, r);
         }
+        continue;
+      }
+
+      if (r.participants && r.participants.length > 0) {
+        r.participants.forEach((p, idx) => {
+          const chestOrCic = String(p.chest_no || (p as any).cic_no || p.admission_no || p.id || `p-${idx}`).trim();
+          const colEventKey = `${r.college_affl_no}:${itmId}`;
+          hasRealParticipantForColEvent.add(colEventKey);
+          const key = `${colEventKey}:${chestOrCic.toUpperCase()}`;
+          if (!map.has(key)) {
+            map.set(key, {
+              ...r,
+              id: `${r.id || colEventKey}-${chestOrCic}`,
+              chest_no: p.chest_no || r.chest_no,
+              cic_no: (p as any).cic_no || p.admission_no || r.cic_no,
+              student: p,
+              participants: [p],
+            });
+          }
+        });
+      } else {
+        const colEventKey = `${r.college_affl_no}:${itmId}`;
+        const chestOrCic = String(r.chest_no || r.cic_no || '').trim();
+        if (chestOrCic && chestOrCic !== '—') {
+          hasRealParticipantForColEvent.add(colEventKey);
+          const key = `${colEventKey}:${chestOrCic.toUpperCase()}`;
+          if (!map.has(key)) {
+            map.set(key, r);
+          }
+        } else {
+          const key = `${colEventKey}:__PLACEHOLDER__`;
+          if (!map.has(key)) {
+            map.set(key, r);
+          }
+        }
       }
     }
-    return Array.from(map.values());
-  }, [registrationsList, sectionEventIds]);
 
-  // Submissions map by college_affl_no + item_id
+    return Array.from(map.entries())
+      .filter(([key]) => {
+        if (key.endsWith(':__PLACEHOLDER__')) {
+          const colEventKey = key.replace(':__PLACEHOLDER__', '');
+          return !hasRealParticipantForColEvent.has(colEventKey);
+        }
+        return true;
+      })
+      .map(([, reg]) => reg);
+  }, [registrationsList, sectionEventIds, sectionEvents]);
+
+  // Submissions map by college_affl_no + item_id (and per-chest map for multi-participant individual events)
   const submissionsMap = useMemo(() => {
     const map = new Map<string, SubmissionEntry>();
     for (const s of submissionsList) {
       const key = `${s.college_affl_no}:${s.item_id}`;
-      map.set(key, s);
+      if (!map.has(key) || s.file_url) {
+        map.set(key, s);
+      }
+    }
+    return map;
+  }, [submissionsList]);
+
+  const submissionsByItemChestMap = useMemo(() => {
+    const map = new Map<string, SubmissionEntry>();
+    for (const s of submissionsList) {
+      const chest = String(s.chest_no || '').trim().toUpperCase();
+      if (chest && chest !== '—') {
+        map.set(`${s.college_affl_no}:${s.item_id}:${chest}`, s);
+      }
     }
     return map;
   }, [submissionsList]);
@@ -335,8 +410,20 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
     const totalRegs = sectionRegistrations.length;
     let totalSubs = 0;
     for (const r of sectionRegistrations) {
-      const key = `${r.college_affl_no}:${r.item_id}`;
-      const sub = submissionsMap.get(key);
+      const itmId = Number(r.item_id);
+      const ev = sectionEvents.find(e => Number(e.item_id || e.id) === itmId);
+      const isGroup = Boolean(
+        ev &&
+          (isSpecialGroupEvent(ev) ||
+            String(ev.point_type || '').toLowerCase() === 'group' ||
+            String(ev.item_type || '').toLowerCase() === 'group')
+      );
+      const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+      const p = r.participants?.[0] || r.student;
+      const chest = p ? getCanonicalChestNo(p) : String(r.chest_no || '').trim();
+      const sub = isIndivSub && chest && chest !== '—'
+        ? submissionsByItemChestMap.get(`${r.college_affl_no}:${itmId}:${chest.toUpperCase()}`)
+        : submissionsMap.get(`${r.college_affl_no}:${itmId}`);
       if (sub && Boolean(sub.file_url)) totalSubs++;
     }
     const pendingSubs = Math.max(0, totalRegs - totalSubs);
@@ -437,16 +524,25 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
           ? 'Off Stage (Submission)'
           : 'Off Stage'
         : '—';
-      const link = sub?.file_url || 'Not Submitted';
-
       if (rosterParticipants.length > 0) {
         rosterParticipants.forEach(p => {
           const chest = getCanonicalChestNo(p);
           const finalChest = chest !== '—' ? chest : (reg.chest_no || `COL-${colAffl}`);
+          const isGroup = Boolean(
+            ev &&
+              (isSpecialGroupEvent(ev) ||
+                String(ev.point_type || '').toLowerCase() === 'group' ||
+                String(ev.item_type || '').toLowerCase() === 'group')
+          );
+          const pSub =
+            ev && !isGroup && isSubmissionEvent(ev)
+              ? submissionsByItemChestMap.get(`${colAffl}:${itmId}:${String(finalChest).trim().toUpperCase()}`) ||
+                (rosterParticipants.length === 1 ? sub : undefined)
+              : sub;
           rows.push([
             itemCode,
             String(finalChest),
-            link,
+            pSub?.file_url || 'Not Submitted',
             eventName,
             category,
             modeLabel
@@ -457,7 +553,7 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         rows.push([
           itemCode,
           String(finalChest),
-          link,
+          sub?.file_url || 'Not Submitted',
           eventName,
           category,
           modeLabel
@@ -1079,7 +1175,6 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                     const ev = sectionEvents.find(e => Number(e.item_id || e.id) === itmId);
                     const col = collegesList.find(c => Number(c.affl_no) === colAffl);
                     const subKey = `${colAffl}:${itmId}`;
-                    const sub = submissionsMap.get(subKey);
 
                     // Resolve roster participants
                     const rosterParticipants: Student[] = [];
@@ -1095,6 +1190,21 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                       const found = findStudentByIdentifier(studentsList, reg.cic_no || reg.chest_no, colAffl);
                       if (found && !rosterParticipants.some(rp => rp.id === found.id)) rosterParticipants.push(found);
                     }
+
+                    const isGroup = Boolean(
+                      ev &&
+                        (isSpecialGroupEvent(ev) ||
+                          String(ev.point_type || '').toLowerCase() === 'group' ||
+                          String(ev.item_type || '').toLowerCase() === 'group')
+                    );
+                    const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+                    const singleParticipant = rosterParticipants[0];
+                    const singleChest = singleParticipant
+                      ? getCanonicalChestNo(singleParticipant)
+                      : String(reg.chest_no || '').trim();
+                    const sub = isIndivSub && singleChest && singleChest !== '—'
+                      ? submissionsByItemChestMap.get(`${colAffl}:${itmId}:${singleChest.toUpperCase()}`)
+                      : submissionsMap.get(subKey);
 
                     return (
                       <TableRow key={reg.id || idx} className="border-b border-[var(--border-subtle)]/40 hover:bg-[var(--bg-hover)]">
@@ -1137,7 +1247,49 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                           <ItemModeBadge mode={ev?.mode} />
                         </TableCell>
                         <TableCell className="text-center">
-                          {sub?.file_url ? (
+                          {isIndivSub && rosterParticipants.length > 1 ? (
+                            <div className="flex flex-col items-center gap-1.5">
+                              {rosterParticipants.map((p, pIdx) => {
+                                const chest = getCanonicalChestNo(p);
+                                const lookupChest = chest !== '—' ? chest : String(p.chest_no || p.cic_no || p.admission_no || '').trim();
+                                const pSub = lookupChest
+                                  ? submissionsByItemChestMap.get(`${reg.college_affl_no}:${reg.item_id}:${lookupChest.toUpperCase()}`)
+                                  : undefined;
+                                const tag = chest !== '—' ? `#${chest}` : (p.full_name || p.name || `P${pIdx + 1}`).split(' ')[0];
+                                return (
+                                  <div key={p.id || lookupChest || pIdx} className="inline-flex items-center gap-1.5">
+                                    <span className="font-mono text-[10px] font-bold text-[var(--text-muted)]">{tag}:</span>
+                                    {pSub?.file_url ? (
+                                      isValidYouTubeUrl(pSub.file_url) ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPreviewYouTubeUrl(pSub.file_url || null)}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                        >
+                                          <YouTubeIcon className="w-3 h-3" />
+                                          <span>Watch</span>
+                                        </button>
+                                      ) : (
+                                        <a
+                                          href={pSub.file_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-indigo-500/40 bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                        >
+                                          <ExternalLink className="w-3 h-3" />
+                                          <span>Open</span>
+                                        </a>
+                                      )
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-400">
+                                        Pending
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : sub?.file_url ? (
                             <div className="inline-flex flex-col items-center gap-1">
                               {isValidYouTubeUrl(sub.file_url) ? (
                                 <button
