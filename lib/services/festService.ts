@@ -6843,6 +6843,7 @@ class FestService {
 
   public async createTopic(data: {
     item_id: number;
+    college_affl_no?: number | null;
     outing_time: string;
     closing_time?: string | null;
     hide?: boolean;
@@ -6872,6 +6873,7 @@ class FestService {
     id: number,
     data: {
       item_id?: number;
+      college_affl_no?: number | null;
       outing_time?: string;
       closing_time?: string | null;
       hide?: boolean;

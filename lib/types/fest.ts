@@ -630,6 +630,7 @@ export interface Topic {
   id: number;
   created_at?: string;
   item_id: number;
+  college_affl_no?: number | null;
   outing_time: string;
   closing_time?: string | null;
   hide: boolean;

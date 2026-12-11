@@ -17,7 +17,8 @@ async function syncTopicToSupervisorDb(action: 'upsert' | 'delete', rowOrId: any
     if (action === 'delete') {
       await supDb.from('topics').delete().eq('id', rowOrId);
     } else if (rowOrId) {
-      await supDb.from('topics').upsert(rowOrId, { onConflict: 'id' });
+      const { college_affl_no: _omitCollege, ...supRow } = rowOrId;
+      await supDb.from('topics').upsert(supRow, { onConflict: 'id' });
     }
   } catch (err) {
     console.warn('[topics] Failed to mirror topic change to Supervisor DB:', err);
@@ -72,6 +73,19 @@ async function checkHasHideSupervisorColumn(db: any): Promise<boolean> {
   return _hasHideSupervisorColumn;
 }
 
+// Cached check whether 'college_affl_no' column exists on the topics table
+let _hasCollegeAfflNoColumn: boolean | null = null;
+async function checkHasCollegeAfflNoColumn(db: any): Promise<boolean> {
+  if (_hasCollegeAfflNoColumn !== null) return _hasCollegeAfflNoColumn;
+  try {
+    const { error } = await db.from('topics').select('college_affl_no').limit(1);
+    _hasCollegeAfflNoColumn = !error || !error.message.includes('college_affl_no');
+  } catch {
+    _hasCollegeAfflNoColumn = false;
+  }
+  return _hasCollegeAfflNoColumn;
+}
+
 /**
  * GET /api/topics
  * - Admins receive all topic configurations (including future and hidden).
@@ -92,6 +106,7 @@ export async function GET(req: NextRequest) {
     const audienceParam = req.nextUrl.searchParams.get('audience');
     let isAdmin = false;
     let callerRole: string | null = null;
+    let callerCollegeAfflNo: number | null = null;
     const supSessionFromCookie = verifySupervisorToken(
       req.cookies.get(SUPERVISOR_TOKEN_COOKIE)?.value
     );
@@ -107,10 +122,22 @@ export async function GET(req: NextRequest) {
           if (user) {
             const { data: profile } = await sessionClient
               .from('profiles')
-              .select('role')
+              .select('role, college_affl_no')
               .eq('id', user.id)
               .maybeSingle();
             callerRole = profile?.role ? String(profile.role) : null;
+            if (profile?.college_affl_no !== undefined && profile?.college_affl_no !== null) {
+              callerCollegeAfflNo = Number(profile.college_affl_no);
+            } else if (callerRole === 'college' && user.email) {
+              const { data: matchedCollege } = await adminDb
+                .from('colleges')
+                .select('affl_no')
+                .eq('email', user.email.toLowerCase())
+                .maybeSingle();
+              if (matchedCollege?.affl_no !== undefined && matchedCollege?.affl_no !== null) {
+                callerCollegeAfflNo = Number(matchedCollege.affl_no);
+              }
+            }
             if (callerRole === 'admin' || callerRole === 'convenor') {
               isAdmin = true;
             }
@@ -133,12 +160,13 @@ export async function GET(req: NextRequest) {
     const nowIso = new Date().toISOString();
     const hasClosingCol = callerRole === 'supervisor' ? true : await checkHasClosingTimeColumn(queryDb);
     const hasHideSupCol = callerRole === 'supervisor' ? true : await checkHasHideSupervisorColumn(queryDb);
+    const hasCollegeAfflCol = callerRole === 'supervisor' ? false : await checkHasCollegeAfflNoColumn(queryDb);
     let query = queryDb.from('topics').select('*');
 
     if (!isAdmin) {
       // Non-admin view-only filter:
       // - supervisor checks hide_supervisor independently of college hide
-      // - college and other non-admins check hide
+      // - college and other non-admins check hide and college_affl_no isolation
       // - outing_time must have arrived, and closing_time (if set) must be in the future.
       if (callerRole === 'supervisor') {
         if (hasHideSupCol) {
@@ -148,6 +176,13 @@ export async function GET(req: NextRequest) {
         }
       } else {
         query = query.eq('hide', false);
+        if (hasCollegeAfflCol) {
+          if (callerRole === 'college' && callerCollegeAfflNo !== null && !Number.isNaN(callerCollegeAfflNo)) {
+            query = query.or(`college_affl_no.is.null,college_affl_no.eq.${callerCollegeAfflNo}`);
+          } else {
+            query = query.is('college_affl_no', null);
+          }
+        }
       }
       query = query.lte('outing_time', nowIso);
       if (hasClosingCol) {
@@ -221,7 +256,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const isPublicResponse = !isAdmin && callerRole !== 'supervisor';
+    const isPublicResponse = !isAdmin && callerRole !== 'supervisor' && callerRole !== 'college';
 
     return NextResponse.json(
       {
@@ -259,6 +294,14 @@ export async function POST(req: NextRequest) {
     const hide = Boolean(body?.hide);
     const hideSupervisor = Boolean(body?.hide_supervisor);
     const topicText = body?.topic !== undefined ? String(body?.topic).trim() : null;
+    let collegeAfflNo: number | null = null;
+    if (body?.college_affl_no !== undefined && body?.college_affl_no !== null && String(body.college_affl_no).trim() !== '') {
+      const parsedAffl = Number(body.college_affl_no);
+      if (!Number.isInteger(parsedAffl) || parsedAffl <= 0) {
+        return NextResponse.json({ error: 'Invalid college affiliation number.' }, { status: 400 });
+      }
+      collegeAfflNo = parsedAffl;
+    }
 
     if (!itemId || Number.isNaN(itemId)) {
       return NextResponse.json({ error: 'A valid subject (item_id) is required.' }, { status: 400 });
@@ -305,6 +348,11 @@ export async function POST(req: NextRequest) {
     const hasHideSupCol = await checkHasHideSupervisorColumn(auth.db);
     if (hasHideSupCol) {
       payload.hide_supervisor = hideSupervisor;
+    }
+
+    const hasCollegeAfflCol = await checkHasCollegeAfflNoColumn(auth.db);
+    if (hasCollegeAfflCol) {
+      payload.college_affl_no = collegeAfflNo;
     }
 
     const { data, error } = await auth.db
@@ -402,6 +450,19 @@ export async function PUT(req: NextRequest) {
     const hasTopicCol = await checkHasTopicColumn(auth.db);
     if (hasTopicCol && body.topic !== undefined) {
       payload.topic = body.topic ? String(body.topic).trim() : null;
+    }
+
+    const hasCollegeAfflCol = await checkHasCollegeAfflNoColumn(auth.db);
+    if (hasCollegeAfflCol && body.college_affl_no !== undefined) {
+      if (body.college_affl_no === null || String(body.college_affl_no).trim() === '') {
+        payload.college_affl_no = null;
+      } else {
+        const parsedAffl = Number(body.college_affl_no);
+        if (!Number.isInteger(parsedAffl) || parsedAffl <= 0) {
+          return NextResponse.json({ error: 'Invalid college affiliation number.' }, { status: 400 });
+        }
+        payload.college_affl_no = parsedAffl;
+      }
     }
 
     const { data, error } = await auth.db

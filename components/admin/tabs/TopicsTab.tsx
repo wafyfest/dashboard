@@ -39,9 +39,10 @@ import {
   Lock,
   Unlock,
   AlertTriangle,
-  Info
+  Info,
+  Building2
 } from 'lucide-react';
-import { Topic, Item, isTopicOuted, formatStudentCategory } from '@/lib/types/fest';
+import { Topic, Item, College, isTopicOuted, formatStudentCategory } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 
@@ -53,6 +54,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const { showConfirm } = useThemedAlert();
   const [topics, setTopics] = useState<Topic[]>(() => festService.getTopics());
   const [items, setItems] = useState<Item[]>(() => festService.getItems());
+  const [colleges, setColleges] = useState<College[]>(() => festService.getColleges());
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
@@ -61,6 +63,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'released' | 'scheduled' | 'expired' | 'hidden'>('all');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
+  const [collegeFilter, setCollegeFilter] = useState<string>('all');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -68,6 +71,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
 
   // Form State
   const [formItemId, setFormItemId] = useState<string>('');
+  const [formCollegeAfflNo, setFormCollegeAfflNo] = useState<string>('');
   const [formOutingTime, setFormOutingTime] = useState<string>('');
   const [formClosingTime, setFormClosingTime] = useState<string>('');
   const [formHide, setFormHide] = useState<boolean>(false);
@@ -88,6 +92,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const loadData = useCallback(async (showIndicator = false) => {
     if (showIndicator) setIsSyncing(true);
     setItems(festService.getItems());
+    setColleges(festService.getColleges());
     try {
       const freshTopics = await festService.fetchAllTopics(true, 'admin');
       setTopics(freshTopics);
@@ -106,6 +111,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const handleOpenCreateModal = () => {
     setEditingTopic(null);
     setFormItemId(items.length > 0 ? String(items[0].item_id) : '');
+    setFormCollegeAfflNo('');
     // Default outing time: current local time rounded to minute
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -123,6 +129,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const handleOpenEditModal = (topic: Topic) => {
     setEditingTopic(topic);
     setFormItemId(String(topic.item_id));
+    setFormCollegeAfflNo(topic.college_affl_no ? String(topic.college_affl_no) : '');
     // Format to datetime-local format
     try {
       const d = new Date(topic.outing_time);
@@ -257,10 +264,13 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         closingIso = closingDate.toISOString();
       }
 
+      const parsedCollegeAffl = formCollegeAfflNo ? Number(formCollegeAfflNo) : null;
+
       if (editingTopic) {
         // Update existing
         const res = await festService.updateTopic(editingTopic.id, {
           item_id: itemIdNum,
+          college_affl_no: parsedCollegeAffl,
           outing_time: outingDate.toISOString(),
           closing_time: closingIso,
           hide: formHide,
@@ -276,6 +286,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         // Create new
         const res = await festService.createTopic({
           item_id: itemIdNum,
+          college_affl_no: parsedCollegeAffl,
           outing_time: outingDate.toISOString(),
           closing_time: closingIso,
           hide: formHide,
@@ -395,6 +406,16 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     return Array.from(set).sort();
   }, [items]);
 
+  const sortedColleges = useMemo(() => {
+    return [...colleges].sort((a, b) => Number(a.affl_no) - Number(b.affl_no));
+  }, [colleges]);
+
+  const collegeByAffl = useMemo(() => {
+    const map = new Map<number, College>();
+    colleges.forEach(c => map.set(Number(c.affl_no), c));
+    return map;
+  }, [colleges]);
+
   // Filtered Topics Table
   const filteredTopics = useMemo(() => {
     return topics.filter(t => {
@@ -407,6 +428,8 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
         const topicTxt = (t.topic || '').toLowerCase();
         const phaseTxt = (t.item?.phase || '').toLowerCase();
         const modeTxt = (t.item?.mode || '').toLowerCase();
+        const colObj = t.college_affl_no ? collegeByAffl.get(Number(t.college_affl_no)) : undefined;
+        const colTxt = colObj ? `${colObj.affl_no} ${colObj.name} ${colObj.short_name}`.toLowerCase() : 'all colleges';
         const matches =
           itemNameEng.includes(q) ||
           itemNameMal.includes(q) ||
@@ -414,8 +437,18 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
           topicTxt.includes(q) ||
           phaseTxt.includes(q) ||
           modeTxt.includes(q) ||
+          colTxt.includes(q) ||
           String(t.item_id).includes(q);
         if (!matches) return false;
+      }
+
+      // College filter
+      if (collegeFilter !== 'all') {
+        if (collegeFilter === 'global') {
+          if (t.college_affl_no !== null && t.college_affl_no !== undefined) return false;
+        } else {
+          if (Number(t.college_affl_no) !== Number(collegeFilter)) return false;
+        }
       }
 
       // Phase filter (strictly filtering by phase)
@@ -440,7 +473,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
 
       return true;
     });
-  }, [topics, searchQuery, phaseFilter, statusFilter, currentTime]);
+  }, [topics, searchQuery, collegeFilter, phaseFilter, statusFilter, currentTime, collegeByAffl]);
 
   // Metrics Counts
   const metrics = useMemo(() => {
@@ -609,6 +642,28 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
               </select>
             </div>
 
+            {/* Target College Selector */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center justify-between">
+                <span>Target College</span>
+                <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                  Only the selected college sees this topic
+                </span>
+              </label>
+              <select
+                value={formCollegeAfflNo}
+                onChange={e => setFormCollegeAfflNo(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+              >
+                <option value="">All Colleges (Global)</option>
+                {sortedColleges.map(col => (
+                  <option key={col.affl_no} value={String(col.affl_no)}>
+                    #{col.affl_no} — {col.short_name || col.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Phase Filter */}
             {availablePhases.length > 0 && (
               <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
@@ -627,6 +682,25 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                 </select>
               </div>
             )}
+
+            {/* College Filter */}
+            <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <Building2 className="w-3.5 h-3.5" />
+              <span>College:</span>
+              <select
+                value={collegeFilter}
+                onChange={e => setCollegeFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] max-w-[200px]"
+              >
+                <option value="all">All Targets</option>
+                <option value="global">All Colleges (Global)</option>
+                {sortedColleges.map(col => (
+                  <option key={col.affl_no} value={String(col.affl_no)}>
+                    #{col.affl_no} · {col.short_name || col.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </Card>
@@ -707,6 +781,19 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                               {item.name_mal}
                             </div>
                           )}
+                          <div className="pt-0.5">
+                            {topic.college_affl_no ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25">
+                                <Building2 className="w-3 h-3 shrink-0" />
+                                #{topic.college_affl_no} · {collegeByAffl.get(Number(topic.college_affl_no))?.short_name || collegeByAffl.get(Number(topic.college_affl_no))?.name || 'Specific College'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
+                                <Building2 className="w-3 h-3 shrink-0" />
+                                All Colleges (Global)
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </TableCell>
 
@@ -899,6 +986,28 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
                 {filteredEventsForSelect.map(it => (
                   <option key={it.item_id} value={it.item_id}>
                     [{it.item_code}] {it.name_eng} {it.category ? `(${it.category})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Target College Selector */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center justify-between">
+                <span>Target College</span>
+                <span className="text-[10px] text-[var(--text-muted)] font-normal">
+                  Only the selected college sees this topic
+                </span>
+              </label>
+              <select
+                value={formCollegeAfflNo}
+                onChange={e => setFormCollegeAfflNo(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)]"
+              >
+                <option value="">All Colleges (Global)</option>
+                {sortedColleges.map(col => (
+                  <option key={col.affl_no} value={String(col.affl_no)}>
+                    #{col.affl_no} — {col.short_name || col.name}
                   </option>
                 ))}
               </select>
