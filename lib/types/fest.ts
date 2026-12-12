@@ -667,6 +667,8 @@ export interface MaxParticipation {
   group_max: number;
 }
 
+export type AttendanceStatus = 'pending' | 'present' | 'absent';
+
 export interface Registration {
   id: string;
   item_id: number;
@@ -675,6 +677,8 @@ export interface Registration {
   cic_no?: number | string;
   chest_no: string;
   code_letter?: string | null;
+  attendance_status?: AttendanceStatus;
+  attendance_marked_at?: string | null;
   screening_status?: ScreeningStatus;
   screening_remarks?: string | null;
   screening_updated_at?: string | null;

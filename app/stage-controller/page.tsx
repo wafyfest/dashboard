@@ -24,21 +24,28 @@ export default function StageControllerPage() {
   }, []);
 
   useEffect(() => {
-    if (stages.length > 0 && !activeTab.startsWith('stage-')) {
+    if (stages.length > 0 && activeTab !== 'outdoor' && !activeTab.startsWith('stage-')) {
       setActiveTab(`stage-${stages[0].stage_number}`);
     }
   }, [stages, activeTab]);
 
-  // Sidebar navigation: Stages from the stages table
+  // Sidebar navigation: Stages from the stages table (Stage 1 renamed to Active Events) + Outdoor tab
   const navItems: NavItem[] = useMemo(() => {
-    return stages.map(st => ({
+    const stageItems: NavItem[] = stages.map(st => ({
       id: `stage-${st.stage_number}`,
-      label: st.name,
+      label: st.stage_number === 1 ? 'Active Events' : st.name,
       icon: Radio
     }));
+    stageItems.push({
+      id: 'outdoor',
+      label: 'Outdoor',
+      icon: MapPin
+    });
+    return stageItems;
   }, [stages]);
 
-  const activeStageNumber = useMemo(() => {
+  const activeStageNumber = useMemo<number | null>(() => {
+    if (activeTab === 'outdoor') return null;
     if (activeTab.startsWith('stage-')) {
       const num = parseInt(activeTab.replace('stage-', ''), 10);
       return isNaN(num) ? 1 : num;
@@ -75,7 +82,7 @@ export default function StageControllerPage() {
         <div className="max-w-7xl mx-auto">
           <StageControllerResultView
             selectedStageNumber={activeStageNumber}
-            onSelectStageNumber={(num) => setActiveTab(`stage-${num}`)}
+            onSelectStageNumber={(num) => setActiveTab(num === null ? 'outdoor' : `stage-${num}`)}
           />
         </div>
       </DashboardLayout>

@@ -28,6 +28,7 @@ import {
   StageStatus,
   AppealStatus,
   ScreeningStatus,
+  AttendanceStatus,
   SubmissionStatus,
   formatStudentCategory,
   normalizeCategoryKey,
@@ -89,6 +90,10 @@ export interface RegistrationStatus {
 
 class FestService {
   private isClient = typeof window !== 'undefined';
+  private inFlightEventParticipantFetches = new Map<
+    number,
+    Promise<{ registrations: Registration[]; codeLetters: CodeLetter[] }>
+  >();
   private cache: Record<string, any> = {
     festSettings: null,
     colleges: [],
@@ -1063,11 +1068,9 @@ class FestService {
         } else if (activeRole === 'stage_controller') {
           await Promise.allSettled([
             syncFestSettings(),
-            syncDeadlines(),
             syncColleges(),
             syncEvents(),
             syncChestNo(),
-            syncStudents(),
             syncStagesAndSchedules(),
             syncRegistrations(),
             syncCodeLetters(),
@@ -4131,7 +4134,10 @@ class FestService {
     return this.getCodeLetters(itemId);
   }
 
-  public async fetchEventParticipantsData(itemId: number | string): Promise<{
+  public async fetchEventParticipantsData(
+    itemId: number | string,
+    options?: { force?: boolean }
+  ): Promise<{
     registrations: Registration[];
     codeLetters: CodeLetter[];
   }> {
@@ -4143,51 +4149,40 @@ class FestService {
       };
     }
 
-    try {
-      const client = supabase;
+    const inFlight = this.inFlightEventParticipantFetches.get(numItemId);
+    if (inFlight && !options?.force) {
+      return inFlight;
+    }
 
-      // 1. Fetch registrations for this event
-      const { data: regRows, error: regErr } = await client
-        .from('registrations')
-        .select('*')
-        .eq('item_id', numItemId);
-
-      if (regErr) {
-        console.warn('Error fetching event registrations:', regErr.message);
-      }
-
-      // 2. Fetch late registrations for this event
-      let lateRows: any[] = [];
+    const run = (async () => {
       try {
-        const { data: lateData, error: lateErr } = await client
-          .from('late_registrations')
-          .select('*')
-          .eq('item_id', numItemId);
-        if (!lateErr && lateData) {
-          lateRows = lateData;
+        const client = supabase;
+        const targetItem = this.getItem(numItemId);
+        const needsSubmissions = Boolean(targetItem && requiresPreFestSubmission(targetItem));
+
+        // 1-3.5 Fetch registrations, late_registrations, code_letters, and (only if needed) submission_entries in parallel
+        const [regRes, lateRes, codeRes, subRes] = await Promise.all([
+          client.from('registrations').select('*').eq('item_id', numItemId),
+          client.from('late_registrations').select('*').eq('item_id', numItemId).then((r: any) => r, () => ({ data: null, error: null })),
+          client.from('code_letters').select('*').eq('item_id', numItemId),
+          needsSubmissions
+            ? client.from('submission_entries').select('*').eq('item_id', numItemId).then((r: any) => r, () => ({ data: null, error: null }))
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+
+        const { data: regRows, error: regErr } = regRes;
+        if (regErr) {
+          console.warn('Error fetching event registrations:', regErr.message);
         }
-      } catch (e) {
-        // late_registrations table optional
-      }
 
-      // 3. Fetch code_letters for this event
-      const { data: codeRows, error: codeErr } = await client
-        .from('code_letters')
-        .select('*')
-        .eq('item_id', numItemId);
+        const lateRows: any[] = (!lateRes.error && lateRes.data) ? lateRes.data : [];
+        const { data: codeRows, error: codeErr } = codeRes;
+        if (codeErr) {
+          console.warn('Error fetching event code letters:', codeErr.message);
+        }
 
-      if (codeErr) {
-        console.warn('Error fetching event code letters:', codeErr.message);
-      }
-
-      // 3.5. Fetch submission_entries for this event (video / digital links)
-      try {
-        const { data: subRows, error: subErr } = await client
-          .from('submission_entries')
-          .select('*')
-          .eq('item_id', numItemId);
-        if (!subErr && subRows) {
-          const normalizedSubs: SubmissionEntry[] = subRows.map((s: Record<string, any>) => ({
+        if (needsSubmissions && !subRes.error && subRes.data) {
+          const normalizedSubs: SubmissionEntry[] = subRes.data.map((s: Record<string, any>) => ({
             id: s.id,
             college_affl_no: Number(s.college_affl_no),
             chest_no: s.chest_no,
@@ -4200,145 +4195,156 @@ class FestService {
           const otherSubs = existingSubs.filter(s => Number(s.item_id) !== numItemId);
           this.setStorage('submissions', [...otherSubs, ...normalizedSubs]);
         }
-      } catch (e) {
-        // submission_entries optional
-      }
 
-      // 4. Fetch chest_no mapping table (authenticated only)
-      let chestMapRows: any[] = [];
-      try {
-        const { data: sessionData } = await client.auth.getSession();
-        if (sessionData?.session) {
-          const { data: cData } = await client.from('chest_no').select('*');
-          if (cData) {
-            chestMapRows = this.normalizeChestRows(cData);
-            this.setStorage('chest_no', chestMapRows);
+        // 4. Reuse cached chest_no mapping if already hydrated; otherwise fetch once
+        let chestMapRows: any[] = this.getStorage<any[]>('chest_no', []);
+        if (chestMapRows.length === 0 || options?.force) {
+          try {
+            const { data: cData } = await client.from('chest_no').select('*');
+            if (cData) {
+              chestMapRows = this.normalizeChestRows(cData);
+              this.setStorage('chest_no', chestMapRows);
+            }
+          } catch {
+            // chest_no table optional
           }
         }
-      } catch (e) {
-        // chest_no table optional
-      }
 
-      // Collect all chest numbers from registrations
-      const combinedRegs = [...(regRows || []), ...lateRows];
-      const chestNos = Array.from(new Set(combinedRegs.map(r => r.chest_no).filter(Boolean)));
+        // Collect all chest numbers from registrations
+        const combinedRegs = [...(regRows || []), ...lateRows];
+        const chestNos = Array.from(new Set(combinedRegs.map(r => r.chest_no).filter(Boolean)));
 
-      // 5. Fetch students details for these chest numbers / cic_nos
-      let fetchedStudents: Student[] = [];
-      if (chestNos.length > 0) {
-        const chestSet = new Set(chestNos.map(c => String(c).trim().toUpperCase()));
-        const mappedCicNos = chestMapRows
-          .filter(c => chestSet.has(String(c.chest_no || '').trim().toUpperCase()) && c.cic_no != null)
-          .map(c => Number(c.cic_no))
-          .filter(n => Number.isFinite(n));
-
-        const extractedCics = chestNos
-          .map(cn => String(cn).trim().replace(/^(ST-|CH-)/i, ''))
-          .filter(str => /^\d+$/.test(str))
-          .map(str => Number(str))
-          .filter(n => Number.isFinite(n));
-
-        const cicLookupKeys = Array.from(new Set([...mappedCicNos, ...extractedCics]));
-        if (cicLookupKeys.length > 0) {
-          try {
-            const { data: stuByCic } = await client
-              .from('students')
-              .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
-              .in('cic_no', cicLookupKeys);
-            if (stuByCic && stuByCic.length > 0) {
-              fetchedStudents = [
-                ...fetchedStudents,
-                ...stuByCic.map((s: Record<string, any>) => this.sanitizeStudentRow(s)),
-              ];
-            }
-          } catch (e) { }
-        }
-
-        // Legacy UUID fallback when registrations store students.id
-        const uuidKeys = chestNos.filter(cn => isUuid(cn));
-        if (uuidKeys.length > 0) {
-          try {
-            const { data: stuById } = await client
-              .from('students')
-              .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
-              .in('id', uuidKeys);
-            if (stuById && stuById.length > 0) {
-              fetchedStudents = [
-                ...fetchedStudents,
-                ...stuById.map((s: Record<string, any>) => this.sanitizeStudentRow(s)),
-              ];
-            }
-          } catch (e) { }
-        }
-      }
-
-      // Update in-memory students storage (keyed once per unique student to avoid duplicates)
-      if (fetchedStudents.length > 0) {
+        // 5. Fetch ONLY missing students details for these chest numbers / cic_nos
         const existingStudents = this.getStorage<Student[]>('students', []);
-        const studentMap = new Map<string, Student>();
+        const cachedCics = new Set<number>();
+        const cachedIds = new Set<string>();
         existingStudents.forEach(s => {
-          const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
-          if (key) studentMap.set(String(key), s);
+          if (s.cic_no != null) cachedCics.add(Number(s.cic_no));
+          if (s.id) cachedIds.add(String(s.id));
         });
-        fetchedStudents.forEach(s => {
-          const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
-          if (key) studentMap.set(String(key), s);
-        });
-        this.setStorage('students', Array.from(studentMap.values()));
-      }
 
-      // Format code letters
-      const newCodeLetters: CodeLetter[] = (codeRows || []).map((cl: any) => ({
-        id: cl.id,
-        item_id: Number(cl.item_id),
-        college_affl_no: Number(cl.college_affl_no),
-        chest_no: cl.chest_no,
-        code_letter: cl.code_letter,
-        created_at: cl.created_at
-      }));
+        let fetchedStudents: Student[] = [];
+        if (chestNos.length > 0) {
+          const chestSet = new Set(chestNos.map(c => String(c).trim().toUpperCase()));
+          const mappedCicNos = chestMapRows
+            .filter(c => chestSet.has(String(c.chest_no || '').trim().toUpperCase()) && c.cic_no != null)
+            .map(c => Number(c.cic_no))
+            .filter(n => Number.isFinite(n));
 
-      // Update in-memory code_letters storage
-      const storedCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
-      const otherCodeLetters = storedCodeLetters.filter(cl => Number(cl.item_id) !== numItemId);
-      this.setStorage('code_letters', [...otherCodeLetters, ...newCodeLetters]);
+          const extractedCics = chestNos
+            .map(cn => String(cn).trim().replace(/^(ST-|CH-)/i, ''))
+            .filter(str => /^\d+$/.test(str))
+            .map(str => Number(str))
+            .filter(n => Number.isFinite(n));
 
-      // Map code letters to registrations
-      const codeLetterMap = new Map<string, string>();
-      newCodeLetters.forEach(cl => {
-        if (cl.chest_no && cl.code_letter) {
-          codeLetterMap.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+          const missingCics = Array.from(new Set([...mappedCicNos, ...extractedCics]))
+            .filter(cic => !cachedCics.has(cic));
+          const missingUuids = chestNos.filter(cn => isUuid(cn) && !cachedIds.has(String(cn)));
+
+          const studentQueries: Promise<any>[] = [];
+          if (missingCics.length > 0) {
+            studentQueries.push(
+              client
+                .from('students')
+                .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
+                .in('cic_no', missingCics)
+                .then((r: any) => r, () => ({ data: null }))
+            );
+          }
+          if (missingUuids.length > 0) {
+            studentQueries.push(
+              client
+                .from('students')
+                .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
+                .in('id', missingUuids)
+                .then((r: any) => r, () => ({ data: null }))
+            );
+          }
+
+          if (studentQueries.length > 0) {
+            const stuResults = await Promise.all(studentQueries);
+            for (const res of stuResults) {
+              if (res?.data && res.data.length > 0) {
+                fetchedStudents.push(
+                  ...res.data.map((s: Record<string, any>) => this.sanitizeStudentRow(s))
+                );
+              }
+            }
+          }
         }
-      });
 
-      const normalizedRegs: Registration[] = combinedRegs.map((r: any) => {
-        const cleanChest = (r.chest_no || '').trim().toUpperCase();
-        const activeLetter = codeLetterMap.get(cleanChest) || r.code_letter || null;
+        // Update in-memory students storage (keyed once per unique student to avoid duplicates)
+        if (fetchedStudents.length > 0) {
+          const studentMap = new Map<string, Student>();
+          existingStudents.forEach(s => {
+            const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
+            if (key) studentMap.set(String(key), s);
+          });
+          fetchedStudents.forEach(s => {
+            const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
+            if (key) studentMap.set(String(key), s);
+          });
+          this.setStorage('students', Array.from(studentMap.values()));
+        }
+
+        // Format code letters
+        const newCodeLetters: CodeLetter[] = (codeRows || []).map((cl: any) => ({
+          id: cl.id,
+          item_id: Number(cl.item_id),
+          college_affl_no: Number(cl.college_affl_no),
+          chest_no: cl.chest_no,
+          code_letter: cl.code_letter,
+          created_at: cl.created_at
+        }));
+
+        // Update in-memory code_letters storage
+        const storedCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
+        const otherCodeLetters = storedCodeLetters.filter(cl => Number(cl.item_id) !== numItemId);
+        this.setStorage('code_letters', [...otherCodeLetters, ...newCodeLetters]);
+
+        // Map code letters to registrations
+        const codeLetterMap = new Map<string, string>();
+        newCodeLetters.forEach(cl => {
+          if (cl.chest_no && cl.code_letter) {
+            codeLetterMap.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+          }
+        });
+
+        const normalizedRegs: Registration[] = combinedRegs.map((r: any) => {
+          const cleanChest = (r.chest_no || '').trim().toUpperCase();
+          const activeLetter = codeLetterMap.get(cleanChest) || r.code_letter || null;
+          return {
+            ...r,
+            id: r.id || `reg-${numItemId}-${r.chest_no}`,
+            item_id: numItemId,
+            college_affl_no: Number(r.college_affl_no),
+            chest_no: r.chest_no,
+            code_letter: activeLetter
+          };
+        });
+
+        // Update in-memory registrations storage
+        const existingRegs = this.getStorage<Registration[]>('registrations', []);
+        const otherItemRegs = existingRegs.filter(r => Number(r.item_id) !== numItemId);
+        this.setStorage('registrations', [...otherItemRegs, ...normalizedRegs]);
+
         return {
-          ...r,
-          id: r.id || `reg-${numItemId}-${r.chest_no}`,
-          item_id: numItemId,
-          college_affl_no: Number(r.college_affl_no),
-          chest_no: r.chest_no,
-          code_letter: activeLetter
+          registrations: normalizedRegs,
+          codeLetters: newCodeLetters
         };
-      });
+      } catch (err) {
+        console.error('Failed to fetch event participants data:', err);
+        return {
+          registrations: this.getRegistrations().filter(r => Number(r.item_id) === numItemId),
+          codeLetters: this.getCodeLetters(numItemId)
+        };
+      } finally {
+        this.inFlightEventParticipantFetches.delete(numItemId);
+      }
+    })();
 
-      // Update in-memory registrations storage
-      const existingRegs = this.getStorage<Registration[]>('registrations', []);
-      const otherItemRegs = existingRegs.filter(r => Number(r.item_id) !== numItemId);
-      this.setStorage('registrations', [...otherItemRegs, ...normalizedRegs]);
-
-      return {
-        registrations: normalizedRegs,
-        codeLetters: newCodeLetters
-      };
-    } catch (err) {
-      console.error('Failed to fetch event participants data:', err);
-      return {
-        registrations: this.getRegistrations().filter(r => Number(r.item_id) === numItemId),
-        codeLetters: this.getCodeLetters(numItemId)
-      };
-    }
+    this.inFlightEventParticipantFetches.set(numItemId, run);
+    return run;
   }
 
   private getLetterForIndex(idx: number): string {
@@ -4379,15 +4385,18 @@ class FestService {
       return { success: false, error: 'No participants registered for this event.' };
     }
 
-    const targetItem = this.getItems().find(i => Number(i.item_id) === numItemId);
-    const screeningActive = Boolean(targetItem && isScreeningEvent(targetItem));
-    const qualifiedRegs = screeningActive
-      ? itemRegs.filter(r => r.screening_status === 'qualified')
-      : itemRegs;
-    const poolRegs = qualifiedRegs.length > 0 ? qualifiedRegs : itemRegs;
+    const targetReg = itemRegs.find(r => (r.chest_no || '').trim().toUpperCase() === cleanChestNo);
+    if (targetReg && targetReg.attendance_status !== 'present') {
+      return {
+        success: false,
+        error: 'Only present students can be allotted a code letter. Mark attendance as Present first.',
+      };
+    }
 
-    // Determine the full alphabet pool starting from A up to active participants count
-    const poolSize = Math.max(poolRegs.length, 1);
+    const presentRegs = itemRegs.filter(r => r.attendance_status === 'present');
+
+    // Determine the alphabet pool strictly from Present participants count (zero wastage)
+    const poolSize = Math.max(presentRegs.length, 1);
     const alphabetPool: string[] = [];
     for (let i = 0; i < poolSize; i++) {
       alphabetPool.push(this.getLetterForIndex(i));
@@ -4415,17 +4424,46 @@ class FestService {
       available = [this.getLetterForIndex(alphabetPool.length)];
     }
 
-    const randomLetter = available[Math.floor(Math.random() * available.length)];
+    // Pick a cryptographically random fallback letter (used only if offline)
+    const getCryptoRandomIndex = (max: number): number => {
+      if (max <= 1) return 0;
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        crypto.getRandomValues(arr);
+        return arr[0] % max;
+      }
+      return Math.floor(Math.random() * max);
+    };
 
-    // 1. Update in-memory registrations
+    let assignedLetter = available[getCryptoRandomIndex(available.length)];
+
+    // 1. Persist to Supabase via server API first (server draws with crypto.randomInt & enforces uniqueness)
+    if (supabase) {
+      try {
+        const res: any = await this.postServerApi('/api/code-letters', {
+          action: 'assign',
+          itemId: numItemId,
+          collegeAfflNo: numAffl,
+          chestNo: cleanChestNo,
+          codeLetter: 'AUTO',
+        });
+        if (res?.codeLetter) {
+          assignedLetter = String(res.codeLetter).trim().toUpperCase();
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to persist code letter to database.' };
+      }
+    }
+
+    // 2. Update in-memory registrations
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.code_letter = randomLetter;
+        r.code_letter = assignedLetter;
       }
     });
     this.setStorage('registrations', regs);
 
-    // 2. Update in-memory code_letters
+    // 3. Update in-memory code_letters
     const remainingCodeLetters = existingCodeLetters.filter(
       cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
     );
@@ -4434,27 +4472,12 @@ class FestService {
       item_id: numItemId,
       college_affl_no: numAffl,
       chest_no: cleanChestNo,
-      code_letter: randomLetter
+      code_letter: assignedLetter
     };
     remainingCodeLetters.push(newEntry);
     this.setStorage('code_letters', remainingCodeLetters);
 
-    // 3. Persist to Supabase via server API if connected
-    if (supabase) {
-      try {
-        await this.postServerApi('/api/code-letters', {
-          action: 'assign',
-          itemId: numItemId,
-          collegeAfflNo: numAffl,
-          chestNo: cleanChestNo,
-          codeLetter: randomLetter,
-        });
-      } catch (err: any) {
-        console.warn('Supabase code_letters persistence notice:', err.message);
-      }
-    }
-
-    return { success: true, codeLetter: randomLetter };
+    return { success: true, codeLetter: assignedLetter };
   }
 
   /**
@@ -4522,12 +4545,105 @@ class FestService {
     return { success: true, assignments };
   }
 
+  public async updateRegistrationAttendance(
+    itemId: number,
+    chestNo: string,
+    attendanceStatus: AttendanceStatus
+  ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNo = chestNo.trim().toUpperCase();
+    let markedAt: string | null = attendanceStatus === 'pending' ? null : new Date().toISOString();
+
+    if (supabase) {
+      try {
+        const res: any = await this.postServerApi('/api/registrations', {
+          action: 'update_attendance',
+          itemId: numItemId,
+          chestNo: cleanChestNo,
+          attendanceStatus,
+        });
+        if (res?.attendance_marked_at !== undefined) {
+          markedAt = res.attendance_marked_at;
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update attendance.' };
+      }
+    }
+
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
+        r.attendance_status = attendanceStatus;
+        r.attendance_marked_at = markedAt;
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true, attendance_marked_at: markedAt };
+  }
+
+  public async bulkUpdateRegistrationAttendance(
+    itemId: number,
+    chestNos: string[],
+    attendanceStatus: AttendanceStatus
+  ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNos = Array.from(
+      new Set(chestNos.map(c => c.trim().toUpperCase()).filter(Boolean))
+    );
+    if (cleanChestNos.length === 0) {
+      return { success: true, attendance_marked_at: null };
+    }
+
+    let markedAt: string | null = attendanceStatus === 'pending' ? null : new Date().toISOString();
+
+    if (supabase) {
+      try {
+        const res: any = await this.postServerApi('/api/registrations', {
+          action: 'bulk_update_attendance',
+          itemId: numItemId,
+          chestNos: cleanChestNos,
+          attendanceStatus,
+        });
+        if (res?.attendance_marked_at !== undefined) {
+          markedAt = res.attendance_marked_at;
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update attendance in bulk.' };
+      }
+    }
+
+    const chestSet = new Set(cleanChestNos);
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && chestSet.has((r.chest_no || '').trim().toUpperCase())) {
+        r.attendance_status = attendanceStatus;
+        r.attendance_marked_at = markedAt;
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true, attendance_marked_at: markedAt };
+  }
+
   public async removeCodeLetter(
     itemId: number,
     chestNo: string
-  ): Promise<{ success: boolean }> {
+  ): Promise<{ success: boolean; error?: string }> {
     const numItemId = Number(itemId);
     const cleanChestNo = chestNo.trim().toUpperCase();
+
+    if (supabase) {
+      try {
+        await this.postServerApi('/api/code-letters', {
+          action: 'remove',
+          itemId: numItemId,
+          chestNo: cleanChestNo,
+        });
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to reset code letter in database.' };
+      }
+    }
 
     const regs = this.getStorage<Registration[]>('registrations', []);
     regs.forEach(r => {
@@ -4541,18 +4657,6 @@ class FestService {
     this.setStorage('code_letters', codeLetters.filter(
       cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
     ));
-
-    if (supabase) {
-      try {
-        await this.postServerApi('/api/code-letters', {
-          action: 'remove',
-          itemId: numItemId,
-          chestNo: cleanChestNo,
-        });
-      } catch (err: any) {
-        console.warn('Supabase removeCodeLetter notice:', err.message);
-      }
-    }
 
     return { success: true };
   }

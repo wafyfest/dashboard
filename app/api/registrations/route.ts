@@ -66,6 +66,134 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = body?.action as string;
 
+    if (action === 'update_attendance') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can mark attendance.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNo = String(body?.chestNo ?? '').trim().toUpperCase();
+      const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+
+      if (!itemId || Number.isNaN(itemId) || !chestNo) {
+        return NextResponse.json({ error: 'Valid itemId and chestNo are required.' }, { status: 400 });
+      }
+      if (!['present', 'absent', 'pending'].includes(attendanceStatus)) {
+        return NextResponse.json({ error: 'Invalid attendanceStatus. Must be present, absent, or pending.' }, { status: 400 });
+      }
+
+      if (attendanceStatus === 'absent') {
+        const { data: existingCode } = await auth.db
+          .from('code_letters')
+          .select('code_letter')
+          .match({ item_id: itemId, chest_no: chestNo })
+          .maybeSingle();
+
+        if (existingCode?.code_letter) {
+          return NextResponse.json(
+            { error: `Reset code letter "${existingCode.code_letter}" before marking this participant absent.` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
+      const [{ error: updErr }, { error: lateUpdErr }] = await Promise.all([
+        auth.db
+          .from('registrations')
+          .update({
+            attendance_status: attendanceStatus,
+            attendance_marked_at: markedAt,
+          })
+          .match({ item_id: itemId, chest_no: chestNo }),
+        auth.db
+          .from('late_registrations')
+          .update({
+            attendance_status: attendanceStatus,
+            attendance_marked_at: markedAt,
+          })
+          .match({ item_id: itemId, chest_no: chestNo }),
+      ]);
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      }
+      if (lateUpdErr) {
+        return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, attendance_marked_at: markedAt });
+    }
+
+    if (action === 'bulk_update_attendance') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can mark attendance.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNos: string[] = Array.isArray(body?.chestNos)
+        ? body.chestNos.map((c: unknown) => String(c ?? '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+
+      if (!itemId || Number.isNaN(itemId) || chestNos.length === 0) {
+        return NextResponse.json({ error: 'Valid itemId and chestNos are required.' }, { status: 400 });
+      }
+      if (!['present', 'absent', 'pending'].includes(attendanceStatus)) {
+        return NextResponse.json({ error: 'Invalid attendanceStatus.' }, { status: 400 });
+      }
+
+      if (attendanceStatus === 'absent') {
+        const { data: existingCodes } = await auth.db
+          .from('code_letters')
+          .select('chest_no, code_letter')
+          .eq('item_id', itemId)
+          .in('chest_no', chestNos);
+
+        if (existingCodes && existingCodes.length > 0) {
+          return NextResponse.json(
+            { error: `Reset code letters before marking participants absent (${existingCodes.map((c: any) => c.chest_no).join(', ')}).` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
+      const [{ error: updErr }, { error: lateUpdErr }] = await Promise.all([
+        auth.db
+          .from('registrations')
+          .update({
+            attendance_status: attendanceStatus,
+            attendance_marked_at: markedAt,
+          })
+          .eq('item_id', itemId)
+          .in('chest_no', chestNos),
+        auth.db
+          .from('late_registrations')
+          .update({
+            attendance_status: attendanceStatus,
+            attendance_marked_at: markedAt,
+          })
+          .eq('item_id', itemId)
+          .in('chest_no', chestNos),
+      ]);
+
+      if (updErr) {
+        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      }
+      if (lateUpdErr) {
+        return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, attendance_marked_at: markedAt });
+    }
+
     if (action === 'update_screening') {
       if (auth.role !== 'admin' && auth.role !== 'convenor') {
         return NextResponse.json(
