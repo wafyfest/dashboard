@@ -2476,7 +2476,10 @@ class FestService {
     }
   }
 
-  public async setAllEntryLocks(isOpen: boolean): Promise<void> {
+  public async setAllEntryLocks(isOpen: boolean, targetItemIds?: number[]): Promise<void> {
+    const targetSet = targetItemIds ? new Set(targetItemIds.map(Number)) : null;
+    if (targetSet && targetSet.size === 0) return;
+
     const items = this.getStorage<Item[]>('items', []);
     const colleges = this.getColleges();
     const locks = this.getEntryLocks();
@@ -2491,6 +2494,8 @@ class FestService {
     const bulkRows: Array<{ item_id: number; college_affl_no: number; is_open: boolean; updated_at: string }> = [];
 
     items.forEach(itm => {
+      if (targetSet && !targetSet.has(Number(itm.item_id))) return;
+
       itm.is_locked = !isOpen;
       (itm as any).updated_at = now;
       colleges.forEach(col => {
@@ -2522,7 +2527,7 @@ class FestService {
 
     this.setStorage('items', items);
     this.setStorage('entryLocks', locks);
-    this.broadcastGlobalSync('locks', { isOpen, all: true });
+    this.broadcastGlobalSync('locks', { isOpen, all: !targetSet, itemIds: targetItemIds });
 
     const client = supabase;
     if (client && bulkRows.length > 0) {
@@ -2531,6 +2536,7 @@ class FestService {
           action: 'set_all',
           isOpen,
           rows: bulkRows,
+          ...(targetItemIds ? { itemIds: targetItemIds } : {}),
         });
       } catch (err) {
         console.warn('Supabase bulk entry_locks upsert notice:', err);
@@ -2629,12 +2635,18 @@ class FestService {
    */
   public async setAllPreFestLinkLocks(
     isLocked: boolean,
-    section?: 'SCREENING' | 'SUBMISSION'
+    section?: 'SCREENING' | 'SUBMISSION',
+    targetItemIds?: number[]
   ): Promise<void> {
+    const targetSet = targetItemIds ? new Set(targetItemIds.map(Number)) : null;
+    if (targetSet && targetSet.size === 0) return;
+
     const items = this.getStorage<Item[]>('items', []);
     const now = new Date().toISOString();
 
     items.forEach(itm => {
+      if (targetSet && !targetSet.has(Number(itm.item_id))) return;
+
       const mode = (itm.mode || '').toLowerCase();
       const isScreening = Boolean(itm.is_screening || mode === 'screening');
       const isSubmission = Boolean(itm.is_submission || mode === 'submission');
@@ -2655,7 +2667,7 @@ class FestService {
     });
 
     this.setStorage('items', items);
-    this.broadcastGlobalSync('link_locks', { isLocked, section, all: true });
+    this.broadcastGlobalSync('link_locks', { isLocked, section, all: !targetSet, itemIds: targetItemIds });
 
     if (supabase) {
       try {
@@ -2663,6 +2675,7 @@ class FestService {
           action: 'set_link_all',
           isLinkLocked: isLocked,
           section,
+          ...(targetItemIds ? { itemIds: targetItemIds } : {}),
         });
       } catch (err) {
         console.warn('Supabase setAllPreFestLinkLocks error:', err);

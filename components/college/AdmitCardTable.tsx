@@ -52,24 +52,31 @@ export function AdmitCardTable({
   useEffect(() => {
     if (propSchedules && propSchedules.length > 0) {
       setLocalSchedules(propSchedules);
-      return;
+    } else {
+      const cached = festService.getSchedules();
+      if (cached.length > 0) {
+        setLocalSchedules(cached);
+      }
     }
-    const cached = festService.getSchedules();
-    if (cached.length > 0) {
-      setLocalSchedules(cached);
-      return;
-    }
+
+    // Always refresh schedules from Supabase when not explicitly supplied by parent
+    // so newly updated event dates/times appear immediately on Hall Tickets.
+    if (propSchedules && propSchedules.length > 0) return;
     const client = createClient();
     if (!client) return;
+    let cancelled = false;
     client
       .from('schedules')
       .select('*')
       .then(({ data }: { data: Schedule[] | null }) => {
-        if (data && data.length > 0) {
+        if (!cancelled && data && data.length > 0) {
           festService.setStorage('schedules', data);
           setLocalSchedules(data);
         }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [propSchedules]);
 
   // Derive stable canonical chest number for each student
@@ -83,15 +90,19 @@ export function AdmitCardTable({
       ? festSettings.hall_ticket_mode
       : 'offstage';
 
-  // Filter registrations according to active Hall Ticket mode
+  // When admin unlocks both modes ('both'), allow college to download Both, Off-Stage Only, or On-Stage Only
+  const [selectedDownloadMode, setSelectedDownloadMode] = useState<'both' | 'offstage' | 'onstage'>('both');
+  const effectiveHallTicketMode = hallTicketMode === 'both' ? selectedDownloadMode : hallTicketMode;
+
+  // Filter registrations according to effective Hall Ticket mode
   const modeFilteredRegistrations = useMemo(() => {
-    if (hallTicketMode === 'both') return registrations || [];
+    if (effectiveHallTicketMode === 'both') return registrations || [];
     return (registrations || []).filter(r => {
       const mode = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
       const isOnstage = mode === 'onstage' || mode === 'on_stage' || mode === 'on stage';
-      return hallTicketMode === 'onstage' ? isOnstage : !isOnstage;
+      return effectiveHallTicketMode === 'onstage' ? isOnstage : !isOnstage;
     });
-  }, [registrations, hallTicketMode]);
+  }, [registrations, effectiveHallTicketMode]);
 
   // Filter students to ONLY those who have active registrations matching the current mode (O(1) Set lookup)
   const registeredStudents = useMemo(() => {
@@ -180,14 +191,27 @@ export function AdmitCardTable({
       }
       const chestNo = getChestNo(student);
 
+      let schedulesForPdf = localSchedules.length > 0 ? localSchedules : festService.getSchedules();
+      if (schedulesForPdf.length === 0) {
+        const client = createClient();
+        if (client) {
+          const { data } = await client.from('schedules').select('*');
+          if (data && data.length > 0) {
+            festService.setStorage('schedules', data);
+            setLocalSchedules(data);
+            schedulesForPdf = data;
+          }
+        }
+      }
+
       const doc = await generateAdmitCardPdf({
         student,
         college,
         registrations: studentRegs,
         festSettings,
         chestNo,
-        hallTicketMode,
-        schedules: localSchedules
+        hallTicketMode: effectiveHallTicketMode,
+        schedules: schedulesForPdf
       });
 
       const cleanName = (student.name || student.full_name || 'student')
@@ -235,9 +259,34 @@ export function AdmitCardTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <Badge variant="default" size="md" className="font-mono font-bold uppercase">
-            {hallTicketMode === 'onstage' ? 'On-Stage Only' : hallTicketMode === 'both' ? 'All Events' : 'Off-Stage Only'}
-          </Badge>
+          {hallTicketMode === 'both' ? (
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+              {(
+                [
+                  { id: 'both', label: 'All Events' },
+                  { id: 'offstage', label: 'Off-Stage' },
+                  { id: 'onstage', label: 'On-Stage' },
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedDownloadMode(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-heading font-bold transition-colors ${
+                    selectedDownloadMode === opt.id
+                      ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <Badge variant="default" size="md" className="font-mono font-bold uppercase">
+              {hallTicketMode === 'onstage' ? 'On-Stage Only' : 'Off-Stage Only'}
+            </Badge>
+          )}
           <Badge variant="saffron" size="md" className="font-mono font-bold">
             {registeredStudents.length} Registered
           </Badge>

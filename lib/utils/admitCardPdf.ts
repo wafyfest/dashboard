@@ -616,9 +616,15 @@ export async function generateAdmitCardPdf({
     doc.setTextColor(107, 114, 128);
     doc.text('No registered events for this category.', centerX, ry + 6.2, { align: 'center' });
   } else {
-    const scheduleByItemId = new Map<number, Schedule>(
-      (schedules || []).map(s => [Number(s.item_id), s])
-    );
+    const scheduleByItemId = new Map<number, Schedule>();
+    for (const s of schedules || []) {
+      const id = Number(s.item_id);
+      if (!id) continue;
+      const existing = scheduleByItemId.get(id);
+      if (!existing || (!(existing.starting || existing.scheduled_start) && (s.starting || s.scheduled_start))) {
+        scheduleByItemId.set(id, s);
+      }
+    }
 
     displayEvents.forEach((reg, i) => {
       const yTop = rowsStartY + i * rowHeight;
@@ -630,7 +636,8 @@ export async function generateAdmitCardPdf({
 
       let timeStr = '';
       const regAny = reg as any;
-      const sched = regAny.schedule || scheduleByItemId.get(Number(reg.item_id));
+      const itemIdNum = Number(reg.item_id || reg.item?.item_id);
+      const sched = regAny.schedule || scheduleByItemId.get(itemIdNum);
       const rawStart = sched?.starting || sched?.scheduled_start;
       if (rawStart) {
         try {

@@ -34,7 +34,8 @@ export function FestSettingsTab() {
   const [feeSaveSuccess, setFeeSaveSuccess] = useState(false);
   const [togglingLock, setTogglingLock] = useState<
     | 'hall_ticket'
-    | 'hall_ticket_mode'
+    | 'hall_ticket_offstage'
+    | 'hall_ticket_onstage'
     | 'schedule_lock'
     | 'volunteer'
     | 'fine_payment'
@@ -55,6 +56,10 @@ export function FestSettingsTab() {
   const hallTicketMode = (settings.hall_ticket_mode === 'onstage' || settings.hall_ticket_mode === 'both')
     ? settings.hall_ticket_mode
     : 'offstage';
+  const isOffstageHallTicketUnlocked =
+    isHallTicketUnlocked && (hallTicketMode === 'offstage' || hallTicketMode === 'both');
+  const isOnstageHallTicketUnlocked =
+    isHallTicketUnlocked && (hallTicketMode === 'onstage' || hallTicketMode === 'both');
   const isScheduleLocked = settings.schedule_locked !== false;
   const isVolunteerLocked = Boolean(settings.volunteer_reg_locked);
   const isFinePaymentBlocked = Boolean(settings.fine_payment_blocked);
@@ -100,21 +105,24 @@ export function FestSettingsTab() {
   const handleToggleHallTicket = async () => {
     const nextState = !isHallTicketUnlocked;
     const msg = nextState
-      ? 'Unlock Hall Ticket generation for all colleges?'
-      : 'Lock Hall Ticket generation for all colleges?';
+      ? 'Unlock Hall Ticket generation for BOTH Off-Stage and On-Stage events across all colleges?'
+      : 'Lock Hall Ticket generation for ALL modes across all colleges?';
 
     const confirmed = await ((window as any).showThemedConfirm?.({
-      title: nextState ? 'Unlock Hall Tickets' : 'Lock Hall Tickets',
+      title: nextState ? 'Unlock All Hall Tickets' : 'Lock All Hall Tickets',
       message: msg,
       type: nextState ? 'info' : 'warning',
-      confirmText: nextState ? 'Unlock' : 'Lock',
+      confirmText: nextState ? 'Unlock Both' : 'Lock All',
     }) ?? window.confirm(msg));
 
     if (!confirmed) return;
 
     try {
       setTogglingLock('hall_ticket');
-      await festService.setHallTicketDownloadEnabled(nextState);
+      await festService.updateFestSettings({
+        hall_ticket_download_enabled: nextState,
+        ...(nextState ? { hall_ticket_mode: 'both' } : {}),
+      });
       startTransition(() => {
         triggerRefresh();
       });
@@ -125,20 +133,44 @@ export function FestSettingsTab() {
     }
   };
 
-  const handleChangeHallTicketMode = async (mode: 'offstage' | 'onstage' | 'both') => {
-    if (mode === hallTicketMode) return;
+  const handleToggleHallTicketModeLock = async (mode: 'offstage' | 'onstage') => {
+    const nextOffstage =
+      mode === 'offstage' ? !isOffstageHallTicketUnlocked : isOffstageHallTicketUnlocked;
+    const nextOnstage =
+      mode === 'onstage' ? !isOnstageHallTicketUnlocked : isOnstageHallTicketUnlocked;
+
+    const isUnlocking = mode === 'offstage' ? nextOffstage : nextOnstage;
+    const label = mode === 'offstage' ? 'Off-Stage' : 'On-Stage';
+    const msg = isUnlocking
+      ? `Unlock ${label} Hall Ticket downloads for all colleges?`
+      : `Lock ${label} Hall Ticket downloads for all colleges?`;
+
+    const confirmed = await ((window as any).showThemedConfirm?.({
+      title: isUnlocking ? `Unlock ${label} Hall Tickets` : `Lock ${label} Hall Tickets`,
+      message: msg,
+      type: isUnlocking ? 'info' : 'warning',
+      confirmText: isUnlocking ? 'Unlock' : 'Lock',
+    }) ?? window.confirm(msg));
+
+    if (!confirmed) return;
+
+    const payload: Partial<FestSettings> =
+      nextOffstage && nextOnstage
+        ? { hall_ticket_download_enabled: true, hall_ticket_mode: 'both' }
+        : nextOffstage
+          ? { hall_ticket_download_enabled: true, hall_ticket_mode: 'offstage' }
+          : nextOnstage
+            ? { hall_ticket_download_enabled: true, hall_ticket_mode: 'onstage' }
+            : { hall_ticket_download_enabled: false };
+
     try {
-      setTogglingLock('hall_ticket_mode');
-      if (typeof festService.setHallTicketMode === 'function') {
-        await festService.setHallTicketMode(mode);
-      } else {
-        await festService.updateFestSettings({ hall_ticket_mode: mode });
-      }
+      setTogglingLock(mode === 'offstage' ? 'hall_ticket_offstage' : 'hall_ticket_onstage');
+      await festService.updateFestSettings(payload);
       startTransition(() => {
         triggerRefresh();
       });
     } catch (err) {
-      console.error('Failed to update hall ticket mode:', err);
+      console.error(`Failed to toggle ${mode} hall ticket lock:`, err);
     } finally {
       setTogglingLock(null);
     }
@@ -440,7 +472,7 @@ export function FestSettingsTab() {
         <Card className="border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 rounded-2xl flex flex-col justify-between gap-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-sm font-heading font-bold text-[var(--text-primary)]">
                   Hall Ticket Downloads
                 </span>
@@ -451,55 +483,86 @@ export function FestSettingsTab() {
                       : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
                   }`}
                 >
-                  {isHallTicketUnlocked ? 'Unlocked' : 'Locked'}
+                  {!isHallTicketUnlocked
+                    ? 'All Locked'
+                    : isOffstageHallTicketUnlocked && isOnstageHallTicketUnlocked
+                      ? 'Both Unlocked'
+                      : isOnstageHallTicketUnlocked
+                        ? 'On-Stage Only'
+                        : 'Off-Stage Only'}
                 </span>
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                Controls student &amp; college PDF hall ticket downloads.
+                Lock or unlock Off-Stage and On-Stage hall tickets independently.
               </p>
             </div>
           </div>
 
-          {/* Event Scope Selector: Off-Stage Only / On-Stage Only / Both */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-muted)]">
-              <span>Included Events</span>
-              {togglingLock === 'hall_ticket_mode' && (
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--f-saffron-text)]" />
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-              {(
-                [
-                  { id: 'offstage', label: 'Off-Stage' },
-                  { id: 'onstage', label: 'On-Stage' },
-                  { id: 'both', label: 'Both' },
-                ] as const
-              ).map((opt) => {
-                const active = hallTicketMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={togglingLock === 'hall_ticket_mode'}
-                    onClick={() => handleChangeHallTicketMode(opt.id)}
-                    className={`px-2 py-1.5 rounded-lg text-[11px] font-heading font-bold transition-colors ${
-                      active
-                        ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+          {/* Separate Per-Mode Locks: Off-Stage & On-Stage */}
+          <div className="space-y-2">
+            {(
+              [
+                {
+                  id: 'offstage',
+                  label: 'Off-Stage',
+                  unlocked: isOffstageHallTicketUnlocked,
+                  loadingKey: 'hall_ticket_offstage',
+                },
+                {
+                  id: 'onstage',
+                  label: 'On-Stage',
+                  unlocked: isOnstageHallTicketUnlocked,
+                  loadingKey: 'hall_ticket_onstage',
+                },
+              ] as const
+            ).map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    {item.label}
+                  </span>
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold uppercase tracking-wider ${
+                      item.unlocked
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
+                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30'
                     }`}
                   >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+                    {item.unlocked ? 'Unlocked' : 'Locked'}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={item.unlocked ? 'destructive' : 'saffron'}
+                  disabled={togglingLock === item.loadingKey || togglingLock === 'hall_ticket'}
+                  onClick={() => handleToggleHallTicketModeLock(item.id)}
+                  className="font-heading font-bold text-[11px] shrink-0"
+                >
+                  {togglingLock === item.loadingKey ? (
+                    <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                  ) : item.unlocked ? (
+                    <Lock className="w-3 h-3 mr-1" />
+                  ) : (
+                    <Unlock className="w-3 h-3 mr-1" />
+                  )}
+                  {item.unlocked ? 'Lock' : 'Unlock'}
+                </Button>
+              </div>
+            ))}
           </div>
 
           <Button
             variant={isHallTicketUnlocked ? 'destructive' : 'saffron'}
             size="sm"
-            disabled={togglingLock === 'hall_ticket'}
+            disabled={
+              togglingLock === 'hall_ticket' ||
+              togglingLock === 'hall_ticket_offstage' ||
+              togglingLock === 'hall_ticket_onstage'
+            }
             onClick={handleToggleHallTicket}
             className="w-full font-heading font-bold text-xs"
           >
@@ -510,7 +573,7 @@ export function FestSettingsTab() {
             ) : (
               <Unlock className="w-3.5 h-3.5 mr-1.5" />
             )}
-            <span>{isHallTicketUnlocked ? 'Lock Downloads' : 'Unlock Downloads'}</span>
+            <span>{isHallTicketUnlocked ? 'Lock All Modes' : 'Unlock Both Modes'}</span>
           </Button>
         </Card>
 

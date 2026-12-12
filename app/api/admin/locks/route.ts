@@ -70,6 +70,14 @@ export async function POST(req: NextRequest) {
     if (action === 'set_all') {
       const isOpen = Boolean(body?.isOpen);
       const rows = Array.isArray(body?.rows) ? body.rows : [];
+      const rawItemIds = Array.isArray(body?.itemIds) ? body.itemIds : null;
+      const itemIds = rawItemIds
+        ? rawItemIds.map((id: unknown) => Number(id)).filter((id: number) => !Number.isNaN(id) && id > 0)
+        : null;
+
+      if (rawItemIds && (!itemIds || itemIds.length === 0)) {
+        return NextResponse.json({ success: true });
+      }
 
       if (rows.length > 0) {
         const cleanRows = rows.map((r: Record<string, unknown>) => ({
@@ -89,8 +97,12 @@ export async function POST(req: NextRequest) {
           );
         }
 
+        const eventsQuery = itemIds && itemIds.length > 0
+          ? auth.db.from('events').update({ is_locked: !isOpen }).in('item_id', itemIds)
+          : auth.db.from('events').update({ is_locked: !isOpen }).gte('item_id', 0);
+
         const [evtRes, ...lockResults] = await Promise.all([
-          auth.db.from('events').update({ is_locked: !isOpen }).gte('item_id', 0),
+          eventsQuery,
           ...lockChunks,
         ]);
 
@@ -167,9 +179,19 @@ export async function POST(req: NextRequest) {
     if (action === 'set_link_all') {
       const isLinkLocked = Boolean(body?.isLinkLocked);
       const section = body?.section as string | undefined;
+      const rawItemIds = Array.isArray(body?.itemIds) ? body.itemIds : null;
+      const itemIds = rawItemIds
+        ? rawItemIds.map((id: unknown) => Number(id)).filter((id: number) => !Number.isNaN(id) && id > 0)
+        : null;
+
+      if (rawItemIds && (!itemIds || itemIds.length === 0)) {
+        return NextResponse.json({ success: true });
+      }
 
       let query = auth.db.from('events').update({ is_link_locked: isLinkLocked });
-      if (section === 'SCREENING') {
+      if (itemIds && itemIds.length > 0) {
+        query = query.in('item_id', itemIds);
+      } else if (section === 'SCREENING') {
         query = query.or('is_screening.eq.true,mode.eq.screening');
       } else if (section === 'SUBMISSION') {
         query = query.or('is_submission.eq.true,mode.eq.submission');
