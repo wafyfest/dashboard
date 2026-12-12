@@ -30,7 +30,9 @@ export default function StageControllerPage() {
   }, [stages, activeTab]);
 
   // Sidebar navigation: Stages from the stages table (Stage 1 renamed to Active Events) + Outdoor tab
+  // Guard with isMounted so SSR and initial client hydration render identical navItems (prevents React #418)
   const navItems: NavItem[] = useMemo(() => {
+    if (!isMounted) return [];
     const stageItems: NavItem[] = stages.map(st => ({
       id: `stage-${st.stage_number}`,
       label: st.stage_number === 1 ? 'Active Events' : st.name,
@@ -42,7 +44,7 @@ export default function StageControllerPage() {
       icon: MapPin
     });
     return stageItems;
-  }, [stages]);
+  }, [isMounted, stages]);
 
   const activeStageNumber = useMemo<number | null>(() => {
     if (activeTab === 'outdoor') return null;

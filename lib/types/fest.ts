@@ -679,6 +679,10 @@ export interface Registration {
   code_letter?: string | null;
   attendance_status?: AttendanceStatus;
   attendance_marked_at?: string | null;
+  round2_qualified?: boolean;
+  round2_attendance_status?: AttendanceStatus;
+  round2_attendance_marked_at?: string | null;
+  round2_code_letter?: string | null;
   screening_status?: ScreeningStatus;
   screening_remarks?: string | null;
   screening_updated_at?: string | null;
@@ -769,6 +773,7 @@ export interface CodeLetter {
   college_affl_no: number;
   chest_no: string;
   code_letter: string;
+  round?: number;
 }
 
 export interface SubmissionEntry {

@@ -969,24 +969,31 @@ class FestService {
             const normalizedCodes = codeData.map((c: any) => ({
               ...c,
               item_id: Number(c.item_id),
-              college_affl_no: Number(c.college_affl_no)
+              college_affl_no: Number(c.college_affl_no),
+              round: Number(c.round || 1)
             }));
             this.setStorage('code_letters', normalizedCodes);
 
             const regs = this.getStorage<Registration[]>('registrations', []);
             if (regs.length > 0) {
-              const codeMap = new Map<string, string>();
+              const codeMapR1 = new Map<string, string>();
+              const codeMapR2 = new Map<string, string>();
               normalizedCodes.forEach((c: any) => {
                 if (c.chest_no && c.code_letter) {
-                  codeMap.set(`${c.item_id}:${c.chest_no.trim().toUpperCase()}`, c.code_letter.trim());
+                  const key = `${c.item_id}:${c.chest_no.trim().toUpperCase()}`;
+                  if (Number(c.round || 1) === 2) {
+                    codeMapR2.set(key, c.code_letter.trim());
+                  } else {
+                    codeMapR1.set(key, c.code_letter.trim());
+                  }
                 }
               });
               regs.forEach(r => {
                 const cleanChest = (r.chest_no || '').trim().toUpperCase();
-                const foundCode = codeMap.get(`${r.item_id}:${cleanChest}`);
-                if (foundCode) {
-                  r.code_letter = foundCode;
-                }
+                const foundR1 = codeMapR1.get(`${r.item_id}:${cleanChest}`);
+                const foundR2 = codeMapR2.get(`${r.item_id}:${cleanChest}`);
+                if (foundR1) r.code_letter = foundR1;
+                if (foundR2) r.round2_code_letter = foundR2;
               });
               this.setStorage('registrations', regs);
             }
@@ -4294,6 +4301,7 @@ class FestService {
           college_affl_no: Number(cl.college_affl_no),
           chest_no: cl.chest_no,
           code_letter: cl.code_letter,
+          round: Number(cl.round || 1),
           created_at: cl.created_at
         }));
 
@@ -4302,24 +4310,31 @@ class FestService {
         const otherCodeLetters = storedCodeLetters.filter(cl => Number(cl.item_id) !== numItemId);
         this.setStorage('code_letters', [...otherCodeLetters, ...newCodeLetters]);
 
-        // Map code letters to registrations
-        const codeLetterMap = new Map<string, string>();
+        // Map code letters to registrations (Round 1 & Round 2)
+        const codeLetterMapR1 = new Map<string, string>();
+        const codeLetterMapR2 = new Map<string, string>();
         newCodeLetters.forEach(cl => {
           if (cl.chest_no && cl.code_letter) {
-            codeLetterMap.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+            if (Number(cl.round || 1) === 2) {
+              codeLetterMapR2.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+            } else {
+              codeLetterMapR1.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+            }
           }
         });
 
         const normalizedRegs: Registration[] = combinedRegs.map((r: any) => {
           const cleanChest = (r.chest_no || '').trim().toUpperCase();
-          const activeLetter = codeLetterMap.get(cleanChest) || r.code_letter || null;
+          const activeLetter = codeLetterMapR1.get(cleanChest) || r.code_letter || null;
+          const activeR2Letter = codeLetterMapR2.get(cleanChest) || r.round2_code_letter || null;
           return {
             ...r,
             id: r.id || `reg-${numItemId}-${r.chest_no}`,
             item_id: numItemId,
             college_affl_no: Number(r.college_affl_no),
             chest_no: r.chest_no,
-            code_letter: activeLetter
+            code_letter: activeLetter,
+            round2_code_letter: activeR2Letter
           };
         });
 
@@ -4363,16 +4378,20 @@ class FestService {
   public async assignRandomCodeLetter(
     itemId: number,
     collegeAfflNo: number,
-    chestNo: string
+    chestNo: string,
+    round: 1 | 2 = 1
   ): Promise<{ success: boolean; codeLetter?: string; error?: string }> {
     const numItemId = Number(itemId);
     const numAffl = Number(collegeAfflNo);
     const cleanChestNo = chestNo.trim().toUpperCase();
 
-    // 0. Check if this participant already has a code letter assigned (One-time only rule)
+    // 0. Check if this participant already has a code letter assigned for this round (One-time only rule)
     const existingCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
     const alreadyAssigned = existingCodeLetters.find(
-      cl => Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
+      cl =>
+        Number(cl.item_id) === numItemId &&
+        Number(cl.round || 1) === round &&
+        (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
     );
     if (alreadyAssigned && alreadyAssigned.code_letter) {
       return { success: true, codeLetter: alreadyAssigned.code_letter };
@@ -4385,15 +4404,23 @@ class FestService {
       return { success: false, error: 'No participants registered for this event.' };
     }
 
-    const targetReg = itemRegs.find(r => (r.chest_no || '').trim().toUpperCase() === cleanChestNo);
-    if (targetReg && targetReg.attendance_status !== 'present') {
+    const scopedRegs = round === 2
+      ? itemRegs.filter(r => Boolean(r.round2_qualified))
+      : itemRegs.filter(r => !r.round2_qualified);
+    const targetReg = scopedRegs.find(r => (r.chest_no || '').trim().toUpperCase() === cleanChestNo);
+    const attStatus = round === 2 ? targetReg?.round2_attendance_status : targetReg?.attendance_status;
+
+    if (round === 2 && !targetReg) {
+      return { success: false, error: 'Participant is not marked as qualified for Round 2.' };
+    }
+    if (targetReg && attStatus !== 'present') {
       return {
         success: false,
-        error: 'Only present students can be allotted a code letter. Mark attendance as Present first.',
+        error: `Only Round ${round} Present students can be allotted a code letter. Mark attendance as Present first.`,
       };
     }
 
-    const presentRegs = itemRegs.filter(r => r.attendance_status === 'present');
+    const presentRegs = scopedRegs.filter(r => (round === 2 ? r.round2_attendance_status : r.attendance_status) === 'present');
 
     // Determine the alphabet pool strictly from Present participants count (zero wastage)
     const poolSize = Math.max(presentRegs.length, 1);
@@ -4402,17 +4429,18 @@ class FestService {
       alphabetPool.push(this.getLetterForIndex(i));
     }
 
-    // Find code letters currently assigned to other participants of this item
+    // Find code letters currently assigned to other participants of this item & round
     const usedLetters = new Set<string>();
-    itemRegs.forEach(r => {
+    scopedRegs.forEach(r => {
       const isOther = (r.chest_no || '').trim().toUpperCase() !== cleanChestNo;
-      if (isOther && r.code_letter) {
-        usedLetters.add(r.code_letter.trim().toUpperCase());
+      const rCode = round === 2 ? r.round2_code_letter : r.code_letter;
+      if (isOther && rCode) {
+        usedLetters.add(rCode.trim().toUpperCase());
       }
     });
     existingCodeLetters.forEach(cl => {
       const isOther = (cl.chest_no || '').trim().toUpperCase() !== cleanChestNo;
-      if (Number(cl.item_id) === numItemId && isOther && cl.code_letter) {
+      if (Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && isOther && cl.code_letter) {
         usedLetters.add(cl.code_letter.trim().toUpperCase());
       }
     });
@@ -4420,11 +4448,9 @@ class FestService {
     // Pick an available letter from the pool
     let available = alphabetPool.filter(l => !usedLetters.has(l));
     if (available.length === 0) {
-      // Fallback: next unused letter
       available = [this.getLetterForIndex(alphabetPool.length)];
     }
 
-    // Pick a cryptographically random fallback letter (used only if offline)
     const getCryptoRandomIndex = (max: number): number => {
       if (max <= 1) return 0;
       if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
@@ -4446,6 +4472,7 @@ class FestService {
           collegeAfflNo: numAffl,
           chestNo: cleanChestNo,
           codeLetter: 'AUTO',
+          round,
         });
         if (res?.codeLetter) {
           assignedLetter = String(res.codeLetter).trim().toUpperCase();
@@ -4458,21 +4485,26 @@ class FestService {
     // 2. Update in-memory registrations
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.code_letter = assignedLetter;
+        if (round === 2) {
+          r.round2_code_letter = assignedLetter;
+        } else {
+          r.code_letter = assignedLetter;
+        }
       }
     });
     this.setStorage('registrations', regs);
 
     // 3. Update in-memory code_letters
     const remainingCodeLetters = existingCodeLetters.filter(
-      cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
+      cl => !(Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
     );
     const newEntry: CodeLetter = {
-      id: `cl-${Date.now()}-${cleanChestNo}`,
+      id: `cl-${Date.now()}-${round}-${cleanChestNo}`,
       item_id: numItemId,
       college_affl_no: numAffl,
       chest_no: cleanChestNo,
-      code_letter: assignedLetter
+      code_letter: assignedLetter,
+      round
     };
     remainingCodeLetters.push(newEntry);
     this.setStorage('code_letters', remainingCodeLetters);
@@ -4548,7 +4580,8 @@ class FestService {
   public async updateRegistrationAttendance(
     itemId: number,
     chestNo: string,
-    attendanceStatus: AttendanceStatus
+    attendanceStatus: AttendanceStatus,
+    round: 1 | 2 = 1
   ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
     const numItemId = Number(itemId);
     const cleanChestNo = chestNo.trim().toUpperCase();
@@ -4561,6 +4594,7 @@ class FestService {
           itemId: numItemId,
           chestNo: cleanChestNo,
           attendanceStatus,
+          round,
         });
         if (res?.attendance_marked_at !== undefined) {
           markedAt = res.attendance_marked_at;
@@ -4573,8 +4607,13 @@ class FestService {
     const regs = this.getStorage<Registration[]>('registrations', []);
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.attendance_status = attendanceStatus;
-        r.attendance_marked_at = markedAt;
+        if (round === 2) {
+          r.round2_attendance_status = attendanceStatus;
+          r.round2_attendance_marked_at = markedAt;
+        } else {
+          r.attendance_status = attendanceStatus;
+          r.attendance_marked_at = markedAt;
+        }
       }
     });
     this.setStorage('registrations', regs);
@@ -4585,7 +4624,8 @@ class FestService {
   public async bulkUpdateRegistrationAttendance(
     itemId: number,
     chestNos: string[],
-    attendanceStatus: AttendanceStatus
+    attendanceStatus: AttendanceStatus,
+    round: 1 | 2 = 1
   ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
     const numItemId = Number(itemId);
     const cleanChestNos = Array.from(
@@ -4604,6 +4644,7 @@ class FestService {
           itemId: numItemId,
           chestNos: cleanChestNos,
           attendanceStatus,
+          round,
         });
         if (res?.attendance_marked_at !== undefined) {
           markedAt = res.attendance_marked_at;
@@ -4617,8 +4658,13 @@ class FestService {
     const regs = this.getStorage<Registration[]>('registrations', []);
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && chestSet.has((r.chest_no || '').trim().toUpperCase())) {
-        r.attendance_status = attendanceStatus;
-        r.attendance_marked_at = markedAt;
+        if (round === 2) {
+          r.round2_attendance_status = attendanceStatus;
+          r.round2_attendance_marked_at = markedAt;
+        } else {
+          r.attendance_status = attendanceStatus;
+          r.attendance_marked_at = markedAt;
+        }
       }
     });
     this.setStorage('registrations', regs);
@@ -4626,9 +4672,46 @@ class FestService {
     return { success: true, attendance_marked_at: markedAt };
   }
 
+  public async updateRound2Qualified(
+    itemId: number,
+    chestNos: string[],
+    qualified: boolean
+  ): Promise<{ success: boolean; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNos = Array.from(
+      new Set(chestNos.map(c => c.trim().toUpperCase()).filter(Boolean))
+    );
+    if (cleanChestNos.length === 0) return { success: true };
+
+    if (supabase) {
+      try {
+        await this.postServerApi('/api/registrations', {
+          action: 'update_round2_qualified',
+          itemId: numItemId,
+          chestNos: cleanChestNos,
+          qualified,
+        });
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update Round 2 qualification.' };
+      }
+    }
+
+    const chestSet = new Set(cleanChestNos);
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && chestSet.has((r.chest_no || '').trim().toUpperCase())) {
+        r.round2_qualified = qualified;
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true };
+  }
+
   public async removeCodeLetter(
     itemId: number,
-    chestNo: string
+    chestNo: string,
+    round: 1 | 2 = 1
   ): Promise<{ success: boolean; error?: string }> {
     const numItemId = Number(itemId);
     const cleanChestNo = chestNo.trim().toUpperCase();
@@ -4639,6 +4722,7 @@ class FestService {
           action: 'remove',
           itemId: numItemId,
           chestNo: cleanChestNo,
+          round,
         });
       } catch (err: any) {
         return { success: false, error: err?.message || 'Failed to reset code letter in database.' };
@@ -4648,14 +4732,18 @@ class FestService {
     const regs = this.getStorage<Registration[]>('registrations', []);
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.code_letter = null as any;
+        if (round === 2) {
+          r.round2_code_letter = null;
+        } else {
+          r.code_letter = null as any;
+        }
       }
     });
     this.setStorage('registrations', regs);
 
     const codeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
     this.setStorage('code_letters', codeLetters.filter(
-      cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
+      cl => !(Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
     ));
 
     return { success: true };

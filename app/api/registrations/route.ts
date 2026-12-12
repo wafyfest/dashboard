@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
       const itemId = Number(body?.itemId);
       const chestNo = String(body?.chestNo ?? '').trim().toUpperCase();
       const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+      const round = Number(body?.round) === 2 ? 2 : 1;
 
       if (!itemId || Number.isNaN(itemId) || !chestNo) {
         return NextResponse.json({ error: 'Valid itemId and chestNo are required.' }, { status: 400 });
@@ -89,39 +90,54 @@ export async function POST(req: NextRequest) {
         const { data: existingCode } = await auth.db
           .from('code_letters')
           .select('code_letter')
-          .match({ item_id: itemId, chest_no: chestNo })
+          .match({ item_id: itemId, chest_no: chestNo, round })
           .maybeSingle();
 
         if (existingCode?.code_letter) {
           return NextResponse.json(
-            { error: `Reset code letter "${existingCode.code_letter}" before marking this participant absent.` },
+            { error: `Reset Round ${round} code letter "${existingCode.code_letter}" before marking this participant absent.` },
             { status: 400 }
           );
         }
       }
 
       const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
-      const [{ error: updErr }, { error: lateUpdErr }] = await Promise.all([
-        auth.db
-          .from('registrations')
+      const statusCol = round === 2 ? 'round2_attendance_status' : 'attendance_status';
+      const markedCol = round === 2 ? 'round2_attendance_marked_at' : 'attendance_marked_at';
+
+      const updateRowWithFallback = async (table: 'registrations' | 'late_registrations') => {
+        let { error } = await auth.db
+          .from(table)
           .update({
-            attendance_status: attendanceStatus,
-            attendance_marked_at: markedAt,
+            [statusCol]: attendanceStatus,
+            [markedCol]: markedAt,
           })
-          .match({ item_id: itemId, chest_no: chestNo }),
-        auth.db
-          .from('late_registrations')
-          .update({
-            attendance_status: attendanceStatus,
-            attendance_marked_at: markedAt,
-          })
-          .match({ item_id: itemId, chest_no: chestNo }),
+          .match({ item_id: itemId, chest_no: chestNo });
+
+        if (error?.message?.includes(markedCol)) {
+          ({ error } = await auth.db
+            .from(table)
+            .update({ [statusCol]: attendanceStatus })
+            .match({ item_id: itemId, chest_no: chestNo }));
+        }
+        return error;
+      };
+
+      const [updErr, lateUpdErr] = await Promise.all([
+        updateRowWithFallback('registrations'),
+        updateRowWithFallback('late_registrations'),
       ]);
 
       if (updErr) {
+        if (updErr.message?.includes(statusCol)) {
+          return NextResponse.json(
+            { error: 'Attendance columns are missing on this database. Run the attendance migration in Supabase SQL Editor.' },
+            { status: 500 }
+          );
+        }
         return NextResponse.json({ error: updErr.message }, { status: 500 });
       }
-      if (lateUpdErr) {
+      if (lateUpdErr && !lateUpdErr.message?.includes(statusCol)) {
         return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
       }
 
@@ -141,6 +157,7 @@ export async function POST(req: NextRequest) {
         ? body.chestNos.map((c: unknown) => String(c ?? '').trim().toUpperCase()).filter(Boolean)
         : [];
       const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+      const round = Number(body?.round) === 2 ? 2 : 1;
 
       if (!itemId || Number.isNaN(itemId) || chestNos.length === 0) {
         return NextResponse.json({ error: 'Valid itemId and chestNos are required.' }, { status: 400 });
@@ -154,44 +171,107 @@ export async function POST(req: NextRequest) {
           .from('code_letters')
           .select('chest_no, code_letter')
           .eq('item_id', itemId)
+          .eq('round', round)
           .in('chest_no', chestNos);
 
         if (existingCodes && existingCodes.length > 0) {
           return NextResponse.json(
-            { error: `Reset code letters before marking participants absent (${existingCodes.map((c: any) => c.chest_no).join(', ')}).` },
+            { error: `Reset Round ${round} code letters before marking participants absent (${existingCodes.map((c: any) => c.chest_no).join(', ')}).` },
             { status: 400 }
           );
         }
       }
 
       const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
-      const [{ error: updErr }, { error: lateUpdErr }] = await Promise.all([
-        auth.db
-          .from('registrations')
+      const statusCol = round === 2 ? 'round2_attendance_status' : 'attendance_status';
+      const markedCol = round === 2 ? 'round2_attendance_marked_at' : 'attendance_marked_at';
+
+      const bulkUpdateWithFallback = async (table: 'registrations' | 'late_registrations') => {
+        let { error } = await auth.db
+          .from(table)
           .update({
-            attendance_status: attendanceStatus,
-            attendance_marked_at: markedAt,
+            [statusCol]: attendanceStatus,
+            [markedCol]: markedAt,
           })
           .eq('item_id', itemId)
-          .in('chest_no', chestNos),
-        auth.db
-          .from('late_registrations')
-          .update({
-            attendance_status: attendanceStatus,
-            attendance_marked_at: markedAt,
-          })
-          .eq('item_id', itemId)
-          .in('chest_no', chestNos),
+          .in('chest_no', chestNos);
+
+        if (error?.message?.includes(markedCol)) {
+          ({ error } = await auth.db
+            .from(table)
+            .update({ [statusCol]: attendanceStatus })
+            .eq('item_id', itemId)
+            .in('chest_no', chestNos));
+        }
+        return error;
+      };
+
+      const [updErr, lateUpdErr] = await Promise.all([
+        bulkUpdateWithFallback('registrations'),
+        bulkUpdateWithFallback('late_registrations'),
       ]);
 
       if (updErr) {
+        if (updErr.message?.includes(statusCol)) {
+          return NextResponse.json(
+            { error: 'Attendance columns are missing on this database. Run the attendance migration in Supabase SQL Editor.' },
+            { status: 500 }
+          );
+        }
         return NextResponse.json({ error: updErr.message }, { status: 500 });
       }
-      if (lateUpdErr) {
+      if (lateUpdErr && !lateUpdErr.message?.includes(statusCol)) {
         return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
       }
 
       return NextResponse.json({ success: true, attendance_marked_at: markedAt });
+    }
+
+    if (action === 'update_round2_qualified') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can update Round 2 qualification.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNos: string[] = Array.isArray(body?.chestNos)
+        ? body.chestNos.map((c: unknown) => String(c ?? '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const qualified = Boolean(body?.qualified);
+
+      if (!itemId || Number.isNaN(itemId) || chestNos.length === 0) {
+        return NextResponse.json({ error: 'Valid itemId and chestNos are required.' }, { status: 400 });
+      }
+
+      if (!qualified) {
+        const { data: existingR2Codes } = await auth.db
+          .from('code_letters')
+          .select('chest_no, code_letter')
+          .eq('item_id', itemId)
+          .eq('round', 2)
+          .in('chest_no', chestNos);
+
+        if (existingR2Codes && existingR2Codes.length > 0) {
+          return NextResponse.json(
+            { error: `Reset Round 2 code letter before removing participant (${existingR2Codes.map((c: any) => c.chest_no).join(', ')}).` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const [{ error: regErr }, { error: lateErr }] = await Promise.all([
+        auth.db.from('registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
+        auth.db.from('late_registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
+      ]);
+
+      if (regErr) return NextResponse.json({ error: regErr.message }, { status: 500 });
+      if (lateErr && !lateErr.message?.includes('round2_qualified')) {
+        return NextResponse.json({ error: lateErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true });
     }
 
     if (action === 'update_screening') {

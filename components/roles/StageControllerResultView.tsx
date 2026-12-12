@@ -159,6 +159,25 @@ export function StageControllerResultView({
   const [isLoadingParticipants, setIsLoadingParticipants] = useState<boolean>(false);
   const [showAllScreening, setShowAllScreening] = useState<boolean>(false);
   const [eventWorkflowTab, setEventWorkflowTab] = useState<'attendance' | 'code_letters'>('attendance');
+  const [activeRound, setActiveRound] = useState<1 | 2>(1);
+  const [showRound2Selector, setShowRound2Selector] = useState<boolean>(false);
+
+  const isDebate = Boolean(
+    selectedItem && String(selectedItem.name_eng || selectedItem.name || '').toLowerCase().includes('debate')
+  );
+  const debateConfig = useMemo(() => {
+    if (!isDebate || !selectedItem) return null;
+    const isAliya =
+      String(selectedItem.phase || '').toLowerCase().includes('aliya') ||
+      String(selectedItem.item_code || '').toUpperCase().startsWith('A');
+    return isAliya ? { r1Target: 8, r2Target: 6 } : { r1Target: 10, r2Target: 8 };
+  }, [isDebate, selectedItem]);
+  const effectiveRound: 1 | 2 = isDebate ? activeRound : 1;
+
+  useEffect(() => {
+    setActiveRound(1);
+    setShowRound2Selector(false);
+  }, [selectedEventId]);
 
   // Fetch event-specific registrations, chest numbers, and code letters only when selectedEventId changes
   useEffect(() => {
@@ -198,7 +217,7 @@ export function StageControllerResultView({
   }, [allEventRegistrations]);
 
   // Registered participants for selected event (only Qualified finalists by default for screening events)
-  const eventParticipants = useMemo(() => {
+  const allRoundParticipants = useMemo(() => {
     if (!selectedEventId) return [];
     const screeningActive = isScreeningEvent(selectedItem);
     const eventRegs = screeningActive && !showAllScreening
@@ -214,10 +233,23 @@ export function StageControllerResultView({
       const col = colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
       const stu = reg.student || findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
       const cleanChest = (reg.chest_no || '').trim().toUpperCase();
-      const letterEntry = codeLetters.find(
-        cl => Number(cl.item_id) === Number(selectedEventId) && (cl.chest_no || '').trim().toUpperCase() === cleanChest
+      const letterEntryR1 = codeLetters.find(
+        cl =>
+          Number(cl.item_id) === Number(selectedEventId) &&
+          Number(cl.round || 1) === 1 &&
+          (cl.chest_no || '').trim().toUpperCase() === cleanChest
       );
-      const activeCodeLetter = reg.code_letter || letterEntry?.code_letter || null;
+      const letterEntryR2 = codeLetters.find(
+        cl =>
+          Number(cl.item_id) === Number(selectedEventId) &&
+          Number(cl.round || 1) === 2 &&
+          (cl.chest_no || '').trim().toUpperCase() === cleanChest
+      );
+      const r1CodeLetter = reg.code_letter || letterEntryR1?.code_letter || null;
+      const r2CodeLetter = reg.round2_code_letter || letterEntryR2?.code_letter || null;
+      const r1Attendance: AttendanceStatus = reg.attendance_status || 'pending';
+      const r2Attendance: AttendanceStatus = reg.round2_attendance_status || 'pending';
+      const round2Qualified = Boolean(reg.round2_qualified);
 
       // Chest mapping lookup for cic_no
       const chestMapping = chestNosMapping.find(
@@ -248,11 +280,32 @@ export function StageControllerResultView({
         chestNo: reg.chest_no,
         canonicalChestNo: stu ? getCanonicalChestNo(stu) : (reg.chest_no || '—'),
         admissionNo: stu?.admission_no || stu?.cic_no || chestMapping?.cic_no || 'N/A',
-        codeLetter: activeCodeLetter,
+        codeLetter: effectiveRound === 2 ? r2CodeLetter : r1CodeLetter,
+        attendanceStatus: effectiveRound === 2 ? r2Attendance : r1Attendance,
+        r1CodeLetter,
+        r2CodeLetter,
+        r1Attendance,
+        r2Attendance,
+        round2Qualified,
         submissionEntry
       };
     });
-  }, [selectedEventId, selectedItem, showAllScreening, allEventRegistrations, colleges, students, codeLetters, chestNosMapping, submissions]);
+  }, [selectedEventId, selectedItem, showAllScreening, effectiveRound, allEventRegistrations, colleges, students, codeLetters, chestNosMapping, submissions]);
+
+  const round2QualifiedCount = useMemo(
+    () => allRoundParticipants.filter(p => p.round2Qualified).length,
+    [allRoundParticipants]
+  );
+  const round1Count = allRoundParticipants.length - round2QualifiedCount;
+
+  const eventParticipants = useMemo(() => {
+    if (isDebate) {
+      return effectiveRound === 2
+        ? allRoundParticipants.filter(p => p.round2Qualified)
+        : allRoundParticipants.filter(p => !p.round2Qualified);
+    }
+    return allRoundParticipants;
+  }, [allRoundParticipants, isDebate, effectiveRound]);
 
   // Loading/busy feedback for code generation
   const [isProcessing, setIsProcessing] = useState(false);
@@ -297,7 +350,7 @@ export function StageControllerResultView({
     if (!selectedEventId) return null;
     setIsProcessing(true);
     try {
-      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo);
+      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound);
       if (res.success && res.codeLetter) {
         return res.codeLetter;
       }
@@ -312,30 +365,38 @@ export function StageControllerResultView({
   };
 
   const handleWheelRevealComplete = (chestNo: string, codeLetter: string) => {
-    showTemporaryMessage(`Assigned Code Letter "${codeLetter}" to Chest ${chestNo}!`);
+    showTemporaryMessage(`Assigned${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter "${codeLetter}" to Chest ${chestNo}!`);
     setEventDataVersion(v => v + 1);
     triggerRefresh();
     setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter } : null));
   };
 
-  // Mark participant attendance (present / absent / pending)
+  // Mark participant attendance (present / absent / pending) for active round
   const handleMarkAttendance = async (chestNo: string, status: AttendanceStatus) => {
     if (!selectedEventId || !chestNo) return;
     setIsProcessing(true);
     try {
-      const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status);
+      const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status, effectiveRound);
       if (res.success) {
         const label = status === 'present' ? 'Present' : status === 'absent' ? 'Absent' : 'Pending';
-        showTemporaryMessage(`Marked Chest ${chestNo} as ${label}.`);
+        showTemporaryMessage(`Marked Chest ${chestNo} as ${label}${isDebate ? ` (Round ${effectiveRound})` : ''}.`);
         setEventDataVersion(v => v + 1);
         setVerifyingParticipant((prev: any) =>
           prev
             ? {
                 ...prev,
+                attendanceStatus: status,
                 registration: {
                   ...prev.registration,
-                  attendance_status: status,
-                  attendance_marked_at: res.attendance_marked_at ?? null,
+                  ...(effectiveRound === 2
+                    ? {
+                        round2_attendance_status: status,
+                        round2_attendance_marked_at: res.attendance_marked_at ?? null,
+                      }
+                    : {
+                        attendance_status: status,
+                        attendance_marked_at: res.attendance_marked_at ?? null,
+                      }),
                 },
               }
             : null
@@ -350,12 +411,77 @@ export function StageControllerResultView({
     }
   };
 
+  // Move a Debate participant between Round 1 (Batch 1) and Round 2 (Batch 2)
+  const handleToggleRound2Qualified = async (chestNo: string, moveToRound2: boolean) => {
+    if (!selectedEventId || !chestNo) return;
+    const participant = allRoundParticipants.find(p => p.chestNo === chestNo);
+    if (moveToRound2 && participant?.r1CodeLetter) {
+      showErrorMessage(`Reset Round 1 code letter "${participant.r1CodeLetter}" before moving Chest ${chestNo} to Round 2.`);
+      return;
+    }
+    if (!moveToRound2 && participant?.r2CodeLetter) {
+      showErrorMessage(`Reset Round 2 code letter "${participant.r2CodeLetter}" before moving Chest ${chestNo} to Round 1.`);
+      return;
+    }
+    if (moveToRound2 && debateConfig && round2QualifiedCount >= debateConfig.r2Target) {
+      showErrorMessage(`Round 2 limit reached (${debateConfig.r2Target} participants max). Move one back to Round 1 first.`);
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const res = await festService.updateRound2Qualified(selectedEventId, [chestNo], moveToRound2);
+      if (res.success) {
+        showTemporaryMessage(
+          moveToRound2
+            ? `Moved Chest ${chestNo} to Round 2.`
+            : `Moved Chest ${chestNo} to Round 1.`
+        );
+        setEventDataVersion(v => v + 1);
+      } else {
+        showErrorMessage(res.error || 'Failed to move participant between rounds');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error moving participant between rounds');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Auto-split Debate participants into Round 1 (r1Target) and Round 2 (remaining)
+  const handleAutoSplitDebate = async () => {
+    if (!selectedEventId || !debateConfig) return;
+    const anyHasCode = allRoundParticipants.some(p => Boolean(p.r1CodeLetter || p.r2CodeLetter));
+    if (anyHasCode) {
+      showErrorMessage('Reset existing code letters before auto-splitting rounds.');
+      return;
+    }
+    const r1Chests = allRoundParticipants.slice(0, debateConfig.r1Target).map(p => p.chestNo);
+    const r2Chests = allRoundParticipants.slice(debateConfig.r1Target).map(p => p.chestNo);
+    setIsProcessing(true);
+    try {
+      const [res1, res2] = await Promise.all([
+        festService.updateRound2Qualified(selectedEventId, r1Chests, false),
+        festService.updateRound2Qualified(selectedEventId, r2Chests, true),
+      ]);
+      if (res1.success && res2.success) {
+        showTemporaryMessage(`Split into Round 1 (${r1Chests.length}) & Round 2 (${r2Chests.length}).`);
+        setEventDataVersion(v => v + 1);
+      } else {
+        showErrorMessage(res1.error || res2.error || 'Failed to auto-split participants');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error auto-splitting participants');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   // Bulk mark attendance (e.g., Mark All Present or Mark Remaining Absent)
   const handleBulkMarkAttendance = async (chestNos: string[], status: AttendanceStatus, successMsg: string) => {
     if (!selectedEventId || chestNos.length === 0) return;
     setIsProcessing(true);
     try {
-      const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status);
+      const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status, effectiveRound);
       if (res.success) {
         showTemporaryMessage(successMsg);
         setEventDataVersion(v => v + 1);
@@ -374,10 +500,10 @@ export function StageControllerResultView({
     if (!selectedEventId) return;
     if (pendingAttendanceCount > 0) {
       const pendingChests = eventParticipants
-        .filter(p => !p.registration.attendance_status || p.registration.attendance_status === 'pending')
+        .filter(p => p.attendanceStatus === 'pending')
         .map(p => p.chestNo);
       setConfirmDialog({
-        title: 'Confirm Full Attendance',
+        title: `Confirm${isDebate ? ` Round ${effectiveRound}` : ''} Full Attendance`,
         message: `${pendingAttendanceCount} participant(s) are still Pending. Mark remaining as Absent and proceed to Code Letter Allotment?`,
         confirmLabel: 'Mark Absent & Proceed',
         tone: 'saffron',
@@ -399,17 +525,18 @@ export function StageControllerResultView({
   const handleResetCodeLetter = (chestNo: string, currentCodeLetter?: string | null) => {
     if (!selectedEventId || !chestNo) return;
     setConfirmDialog({
-      title: 'Reset Code Letter',
-      message: `Reset code letter${currentCodeLetter ? ` "${currentCodeLetter}"` : ''} for Chest ${chestNo}? This slot will return to the pool.`,
+      title: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter`,
+      message: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter${currentCodeLetter ? ` "${currentCodeLetter}"` : ''} for Chest ${chestNo}? This slot will return to the pool.`,
       confirmLabel: 'Reset Code Letter',
       tone: 'danger',
       onConfirm: async () => {
         setIsProcessing(true);
         try {
-          const res = await festService.removeCodeLetter(selectedEventId, chestNo);
+          const res = await festService.removeCodeLetter(selectedEventId, chestNo, effectiveRound);
           if (res.success) {
-            showTemporaryMessage(`Reset code letter for Chest ${chestNo}.`);
+            showTemporaryMessage(`Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter for Chest ${chestNo}.`);
             triggerRefresh();
+            setEventDataVersion(v => v + 1);
             setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: null } : null));
           } else {
             showErrorMessage(res.error || 'Failed to reset code letter');
@@ -469,17 +596,17 @@ export function StageControllerResultView({
   };
 
   const presentParticipants = useMemo(
-    () => eventParticipants.filter(p => p.registration.attendance_status === 'present'),
+    () => eventParticipants.filter(p => p.attendanceStatus === 'present'),
     [eventParticipants]
   );
   const presentCount = presentParticipants.length;
   const absentCount = useMemo(
-    () => eventParticipants.filter(p => p.registration.attendance_status === 'absent').length,
+    () => eventParticipants.filter(p => p.attendanceStatus === 'absent').length,
     [eventParticipants]
   );
   const pendingAttendanceCount = eventParticipants.length - presentCount - absentCount;
 
-  // Auto-select tab when switching events: open Code Draw if roll call already done, else Attendance
+  // Auto-select tab when switching events or rounds: open Code Draw if roll call already done, else Attendance
   useEffect(() => {
     if (!selectedEventId) return;
     if (eventParticipants.length > 0 && pendingAttendanceCount === 0 && presentCount > 0) {
@@ -487,7 +614,7 @@ export function StageControllerResultView({
     } else {
       setEventWorkflowTab('attendance');
     }
-  }, [selectedEventId, isLoadingParticipants]);
+  }, [selectedEventId, isLoadingParticipants, effectiveRound]);
 
   // Remaining unallocated letters for the Spin Wheel (sized strictly to Present participants, shuffled with no pattern)
   const availableLetters = useMemo(() => {
@@ -841,6 +968,126 @@ export function StageControllerResultView({
             </div>
           </div>
 
+          {/* Debate 2-Round Participant Split (Thamheediyya: 10 / 8 | Aliya: 8 / 6) */}
+          {isDebate && debateConfig && (
+            <div className="bg-[var(--bg-surface)] p-3 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => { setActiveRound(1); setShowRound2Selector(false); }}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
+                      effectiveRound === 1
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <span>Round 1</span>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
+                      effectiveRound === 1 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}>
+                      {round1Count}/{debateConfig.r1Target}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveRound(2)}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
+                      effectiveRound === 2
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <span>Round 2</span>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
+                      effectiveRound === 2 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}>
+                      {round2QualifiedCount}/{debateConfig.r2Target}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {round2QualifiedCount === 0 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="saffron"
+                      disabled={isProcessing || allRoundParticipants.length === 0}
+                      onClick={handleAutoSplitDebate}
+                      className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Auto-Split ({debateConfig.r1Target} / {debateConfig.r2Target})</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setShowRound2Selector(v => !v)}
+                    className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>
+                      {showRound2Selector
+                        ? 'Hide Split Editor'
+                        : `Manage Split (R1: ${round1Count} · R2: ${round2QualifiedCount})`}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+
+              {(showRound2Selector || (effectiveRound === 2 && round2QualifiedCount === 0)) && (
+                <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                      Split {allRoundParticipants.length} participants into Round 1 ({round1Count}/{debateConfig.r1Target}) &amp; Round 2 ({round2QualifiedCount}/{debateConfig.r2Target})
+                    </span>
+                    <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                      Click any participant to move between Round 1 &amp; Round 2
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                    {allRoundParticipants.map(p => {
+                      const inRound2 = p.round2Qualified;
+                      const lockedByCode = Boolean(inRound2 ? p.r2CodeLetter : p.r1CodeLetter);
+                      return (
+                        <button
+                          key={p.chestNo}
+                          type="button"
+                          disabled={isProcessing || lockedByCode}
+                          onClick={() => handleToggleRound2Qualified(p.chestNo, !inRound2)}
+                          title={lockedByCode ? 'Reset assigned code letter before moving' : ''}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${
+                            inRound2
+                              ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                          } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-heading font-bold truncate">
+                              {p.student?.full_name || p.student?.name || `Chest ${p.canonicalChestNo}`}
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                              Chest {p.canonicalChestNo} {p.r1CodeLetter ? `· R1: ${p.r1CodeLetter}` : ''}{p.r2CodeLetter ? `· R2: ${p.r2CodeLetter}` : ''}
+                            </div>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${
+                            inRound2 ? 'bg-indigo-600 text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                          }`}>
+                            {inRound2 ? 'Round 2' : 'Round 1'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 2-Step Workflow Switcher: 1. Attendance Roll Call | 2. Code Letter Allotment */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-surface)] p-2 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
             <div className="flex items-center gap-2">
@@ -971,14 +1218,19 @@ export function StageControllerResultView({
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
+                        {isDebate && effectiveRound === 1 && (
+                          <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Round 2</TableHead>
+                        )}
                         <TableHead className="text-right font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Attendance</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {eventParticipants.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={6} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
-                            No students are currently registered for this event in the registrations table.
+                          <TableCell colSpan={isDebate && effectiveRound === 1 ? 7 : 6} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
+                            {effectiveRound === 2
+                              ? 'No participants assigned to Round 2 yet. Use "Auto-Split" or "Manage Split" above.'
+                              : 'No students are currently registered for this event in the registrations table.'}
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -986,7 +1238,7 @@ export function StageControllerResultView({
                           const student = p.student;
                           const college = p.college;
                           const hasCode = Boolean(p.codeLetter);
-                          const attendanceStatus: AttendanceStatus = p.registration.attendance_status || 'pending';
+                          const attendanceStatus: AttendanceStatus = p.attendanceStatus || 'pending';
                           const isPresent = attendanceStatus === 'present';
 
                           return (
@@ -1026,6 +1278,25 @@ export function StageControllerResultView({
                               <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
                                 {p.admissionNo}
                               </TableCell>
+                              {isDebate && effectiveRound === 1 && (
+                                <TableCell className="text-center">
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing || Boolean(p.r1CodeLetter)}
+                                    onClick={() => handleToggleRound2Qualified(p.chestNo, true)}
+                                    title={
+                                      p.r1CodeLetter
+                                        ? 'Reset Round 1 code letter before moving to Round 2'
+                                        : 'Move participant to Round 2'
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${
+                                      p.r1CodeLetter ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                    } bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-indigo-600`}
+                                  >
+                                    <span>Move to R2</span>
+                                  </button>
+                                </TableCell>
+                              )}
                               <TableCell className="text-right">
                                 <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)]">
                                   <button
@@ -1344,12 +1615,12 @@ export function StageControllerResultView({
               <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
                 <div>
                   <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">
-                    Stage Attendance
+                    {isDebate ? `Round ${effectiveRound} Attendance` : 'Stage Attendance'}
                   </span>
                   <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
-                    {activeVerifyingParticipant.registration.attendance_status === 'present'
+                    {activeVerifyingParticipant.attendanceStatus === 'present'
                       ? 'Present (Eligible for Code Draw)'
-                      : activeVerifyingParticipant.registration.attendance_status === 'absent'
+                      : activeVerifyingParticipant.attendanceStatus === 'absent'
                       ? 'Absent'
                       : 'Pending Verification'}
                   </span>
@@ -1363,11 +1634,11 @@ export function StageControllerResultView({
                     onClick={() =>
                       handleMarkAttendance(
                         activeVerifyingParticipant.chestNo,
-                        activeVerifyingParticipant.registration.attendance_status === 'present' ? 'pending' : 'present'
+                        activeVerifyingParticipant.attendanceStatus === 'present' ? 'pending' : 'present'
                       )
                     }
                     className={`gap-1 font-heading font-semibold cursor-pointer ${
-                      activeVerifyingParticipant.registration.attendance_status === 'present'
+                      activeVerifyingParticipant.attendanceStatus === 'present'
                         ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
                         : ''
                     }`}
@@ -1383,11 +1654,11 @@ export function StageControllerResultView({
                     onClick={() =>
                       handleMarkAttendance(
                         activeVerifyingParticipant.chestNo,
-                        activeVerifyingParticipant.registration.attendance_status === 'absent' ? 'pending' : 'absent'
+                        activeVerifyingParticipant.attendanceStatus === 'absent' ? 'pending' : 'absent'
                       )
                     }
                     className={`gap-1 font-heading font-semibold cursor-pointer ${
-                      activeVerifyingParticipant.registration.attendance_status === 'absent'
+                      activeVerifyingParticipant.attendanceStatus === 'absent'
                         ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
                         : ''
                     }`}
@@ -1406,14 +1677,14 @@ export function StageControllerResultView({
                   </div>
                   <div>
                     <span className="text-xs font-heading font-bold text-[var(--f-saffron-text)] block">
-                      Code Letter Allotted: {activeVerifyingParticipant.codeLetter}
+                      {isDebate ? `Round ${effectiveRound} ` : ''}Code Letter Allotted: {activeVerifyingParticipant.codeLetter}
                     </span>
                     <p className="text-[11px] font-sans text-[var(--text-muted)] mt-1">
                       This participant has drawn their lot and it is saved to the database. You can reset it below if needed.
                     </p>
                   </div>
                 </div>
-              ) : activeVerifyingParticipant.registration.attendance_status !== 'present' ? (
+              ) : activeVerifyingParticipant.attendanceStatus !== 'present' ? (
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
@@ -1429,7 +1700,7 @@ export function StageControllerResultView({
                 </div>
               ) : (
                 <CodeLetterWheel
-                  key={`${selectedEventId}-${activeVerifyingParticipant.chestNo}`}
+                  key={`${selectedEventId}-r${effectiveRound}-${activeVerifyingParticipant.chestNo}`}
                   availableLetters={availableLetters}
                   disabled={isProcessing}
                   onSpinDraw={() =>
