@@ -4708,6 +4708,43 @@ class FestService {
     return { success: true };
   }
 
+  public async swapDebateGroups(
+    itemId: number,
+    toGroupB: string,
+    toGroupA: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanB = toGroupB.trim().toUpperCase();
+    const cleanA = toGroupA.trim().toUpperCase();
+    if (!cleanB || !cleanA || cleanB === cleanA) {
+      return { success: false, error: 'Select one participant from each group to swap.' };
+    }
+
+    if (supabase) {
+      try {
+        await this.postServerApi('/api/registrations', {
+          action: 'swap_debate_groups',
+          itemId: numItemId,
+          toGroupB: cleanB,
+          toGroupA: cleanA,
+        });
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to swap participants between groups.' };
+      }
+    }
+
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) !== numItemId) return;
+      const ch = (r.chest_no || '').trim().toUpperCase();
+      if (ch === cleanB) r.round2_qualified = true;
+      if (ch === cleanA) r.round2_qualified = false;
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true };
+  }
+
   public async removeCodeLetter(
     itemId: number,
     chestNo: string,

@@ -5,6 +5,7 @@ export interface DebateAttendancePdfRow {
   eventName: string;
   chestNo: string;
   studentName: string;
+  collegeName?: string;
   roundLabel: string;
   codeLetter?: string | null;
 }
@@ -63,8 +64,8 @@ export function buildDebateAttendancePdfDoc(
 
   const pageW = 210;
   const pageH = 297;
-  const marginX = 15;
-  const contentW = pageW - marginX * 2; // 180mm
+  const marginX = 10;
+  const contentW = pageW - marginX * 2; // 190mm
 
   const phaseLabel = String(item.phase || 'GENERAL').toUpperCase();
   const eventNameLabel = String(item.name_eng || item.name || `ITEM #${item.item_id}`).toUpperCase();
@@ -135,14 +136,14 @@ export function buildDebateAttendancePdfDoc(
     doc.text(fitText(itemCodeLabel, c3W - 4), marginX + c1W + c2W + c3W / 2, metaY + 5.7, { align: 'center' });
   };
 
-  // Columns: SL NO | CHEST NO | NAME | ROUND | CODE LETTER | SIGN (total 180mm)
+  // Columns: SL NO | CHEST NO | NAME | COLLEGE | CODE LETTER | SIGN (total 190mm)
   const cols = [
-    { label: 'SL NO', width: 14 },
-    { label: 'CHEST NO', width: 22 },
-    { label: 'NAME', width: 64 },
-    { label: 'ROUND', width: 22 },
-    { label: 'CODE LETTER', width: 24 },
-    { label: 'SIGN', width: 34 },
+    { label: 'SL NO', width: 12 },
+    { label: 'CHEST NO', width: 20 },
+    { label: 'NAME', width: 50 },
+    { label: 'COLLEGE', width: 58 },
+    { label: 'CODE LETTER', width: 22 },
+    { label: 'SIGN', width: 28 },
   ];
   const headerH = 9.5;
 
@@ -162,7 +163,7 @@ export function buildDebateAttendancePdfDoc(
     doc.setTextColor(0, 0, 0);
     x = marginX;
     for (const col of cols) {
-      doc.text(col.label, x + col.width / 2, currY + 6.1, { align: 'center' });
+      doc.text(col.label, x + col.width / 2, currY + 6.0, { align: 'center' });
       x += col.width;
     }
     return currY + headerH;
@@ -187,7 +188,7 @@ export function buildDebateAttendancePdfDoc(
   const roundGroups: DebateAttendancePdfRow[][] = [];
   const groupMap = new Map<string, DebateAttendancePdfRow[]>();
   for (const row of rows) {
-    const key = row.roundLabel || 'Round 1';
+    const key = row.roundLabel || 'Group A';
     let list = groupMap.get(key);
     if (!list) {
       list = [];
@@ -206,7 +207,14 @@ export function buildDebateAttendancePdfDoc(
     }
 
     groupRows.forEach((row, idx) => {
-      if (y + rowH > pageH - 18) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      const wrappedName: string[] = doc.splitTextToSize(row.studentName, cols[2].width - 4);
+      const wrappedCollege: string[] = doc.splitTextToSize(row.collegeName || '', cols[3].width - 4);
+      const maxLines = Math.max(wrappedName.length, wrappedCollege.length, 1);
+      const dynRowH = Math.max(rowH, maxLines * 4.0 + 4);
+
+      if (y + dynRowH > pageH - 18) {
         doc.addPage();
         drawHeader(currentRoundLabel);
         y = drawTableHeader(54);
@@ -216,48 +224,50 @@ export function buildDebateAttendancePdfDoc(
       doc.setLineWidth(0.3);
       let x = marginX;
       for (const col of cols) {
-        doc.rect(x, y, col.width, rowH);
+        doc.rect(x, y, col.width, dynRowH);
         x += col.width;
       }
 
-      const midY = y + rowH / 2 + 1.2;
+      const midY = y + dynRowH / 2 + 1.2;
       doc.setTextColor(0, 0, 0);
 
       // 1. SL NO
       x = marginX;
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
+      doc.setFontSize(9);
       doc.text(`${idx + 1}.`, x + cols[0].width / 2, midY, { align: 'center' });
       x += cols[0].width;
 
       // 2. CHEST NO
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
+      doc.setFontSize(9);
       doc.text(row.chestNo, x + cols[1].width / 2, midY, { align: 'center' });
       x += cols[1].width;
 
-      // 3. NAME
+      // 3. NAME (wrapped)
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(fitText(row.studentName, cols[2].width - 4), x + 2.5, midY);
+      const nameStartY = y + (dynRowH - (wrappedName.length - 1) * 4.0) / 2 + 1.1;
+      doc.text(wrappedName, x + 2, nameStartY);
       x += cols[2].width;
 
-      // 4. ROUND
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.text(fitText(row.roundLabel, cols[3].width - 3), x + cols[3].width / 2, midY, { align: 'center' });
+      // 4. COLLEGE (wrapped)
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      const colStartY = y + (dynRowH - (wrappedCollege.length - 1) * 4.0) / 2 + 1.1;
+      doc.text(wrappedCollege, x + 2, colStartY);
       x += cols[3].width;
 
       // 5. CODE LETTER (pre-filled if assigned, otherwise blank box for manual entry)
       if (row.codeLetter) {
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
+        doc.setFontSize(9);
         doc.text(String(row.codeLetter).trim().toUpperCase(), x + cols[4].width / 2, midY, { align: 'center' });
       }
       x += cols[4].width;
 
       // 6. SIGN (always blank for signature)
-      y += rowH;
+      y += dynRowH;
     });
   });
 

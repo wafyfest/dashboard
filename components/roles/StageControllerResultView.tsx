@@ -163,6 +163,7 @@ export function StageControllerResultView({
   const [eventWorkflowTab, setEventWorkflowTab] = useState<'attendance' | 'code_letters'>('attendance');
   const [activeRound, setActiveRound] = useState<1 | 2>(1);
   const [showRound2Selector, setShowRound2Selector] = useState<boolean>(false);
+  const [swapCandidate, setSwapCandidate] = useState<{ chestNo: string; inGroupB: boolean; name: string } | null>(null);
 
   const isDebate = Boolean(
     selectedItem && String(selectedItem.name_eng || selectedItem.name || '').toLowerCase().includes('debate')
@@ -172,13 +173,14 @@ export function StageControllerResultView({
     const isAliya =
       String(selectedItem.phase || '').toLowerCase().includes('aliya') ||
       String(selectedItem.item_code || '').toUpperCase().startsWith('A');
-    return isAliya ? { r1Target: 8, r2Target: 6 } : { r1Target: 10, r2Target: 8 };
+    return isAliya ? { r1Target: 8, r2Target: 6 } : { r1Target: 8, r2Target: 10 };
   }, [isDebate, selectedItem]);
   const effectiveRound: 1 | 2 = isDebate ? activeRound : 1;
 
   useEffect(() => {
     setActiveRound(1);
     setShowRound2Selector(false);
+    setSwapCandidate(null);
   }, [selectedEventId]);
 
   // Fetch event-specific registrations, chest numbers, and code letters only when selectedEventId changes
@@ -418,15 +420,19 @@ export function StageControllerResultView({
     if (!selectedEventId || !chestNo) return;
     const participant = allRoundParticipants.find(p => p.chestNo === chestNo);
     if (moveToRound2 && participant?.r1CodeLetter) {
-      showErrorMessage(`Reset Round 1 code letter "${participant.r1CodeLetter}" before moving Chest ${chestNo} to Round 2.`);
+      showErrorMessage(`Reset Group A code letter "${participant.r1CodeLetter}" before moving Chest ${chestNo} to Group B.`);
       return;
     }
     if (!moveToRound2 && participant?.r2CodeLetter) {
-      showErrorMessage(`Reset Round 2 code letter "${participant.r2CodeLetter}" before moving Chest ${chestNo} to Round 1.`);
+      showErrorMessage(`Reset Group B code letter "${participant.r2CodeLetter}" before moving Chest ${chestNo} to Group A.`);
       return;
     }
     if (moveToRound2 && debateConfig && round2QualifiedCount >= debateConfig.r2Target) {
-      showErrorMessage(`Round 2 limit reached (${debateConfig.r2Target} participants max). Move one back to Round 1 first.`);
+      showErrorMessage(`Group B quota reached (${debateConfig.r2Target} participants max). Move one to Group A first.`);
+      return;
+    }
+    if (!moveToRound2 && debateConfig && round1Count >= debateConfig.r1Target) {
+      showErrorMessage(`Group A quota reached (${debateConfig.r1Target} participants max). Move one to Group B first.`);
       return;
     }
     setIsProcessing(true);
@@ -435,8 +441,8 @@ export function StageControllerResultView({
       if (res.success) {
         showTemporaryMessage(
           moveToRound2
-            ? `Moved Chest ${chestNo} to Round 2.`
-            : `Moved Chest ${chestNo} to Round 1.`
+            ? `Moved Chest ${chestNo} to Group B.`
+            : `Moved Chest ${chestNo} to Group A.`
         );
         setEventDataVersion(v => v + 1);
       } else {
@@ -447,6 +453,55 @@ export function StageControllerResultView({
     } finally {
       setIsProcessing(false);
     }
+  };
+
+  // Smart group click in Edit Groups: moves if under quota, or swaps 1-for-1 across Group A <-> Group B when full
+  const handleEditGroupClick = async (chestNo: string, inGroupB: boolean, displayName: string) => {
+    if (!selectedEventId) return;
+
+    if (swapCandidate) {
+      if (swapCandidate.chestNo === chestNo) {
+        setSwapCandidate(null);
+        return;
+      }
+      if (swapCandidate.inGroupB === inGroupB) {
+        setSwapCandidate({ chestNo, inGroupB, name: displayName });
+        return;
+      }
+      const toGroupB = inGroupB ? swapCandidate.chestNo : chestNo;
+      const toGroupA = inGroupB ? chestNo : swapCandidate.chestNo;
+      setIsProcessing(true);
+      try {
+        const res = await festService.swapDebateGroups(selectedEventId, toGroupB, toGroupA);
+        if (res.success) {
+          showTemporaryMessage(`Swapped Chest ${toGroupB} (→ Group B) with Chest ${toGroupA} (→ Group A).`);
+          setSwapCandidate(null);
+          setEventDataVersion(v => v + 1);
+        } else {
+          showErrorMessage(res.error || 'Failed to swap groups');
+        }
+      } catch (err: any) {
+        showErrorMessage(err.message || 'Error swapping groups');
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
+
+    const movingToB = !inGroupB;
+    const targetFull =
+      debateConfig &&
+      (movingToB ? round2QualifiedCount >= debateConfig.r2Target : round1Count >= debateConfig.r1Target);
+
+    if (targetFull) {
+      setSwapCandidate({ chestNo, inGroupB, name: displayName });
+      showTemporaryMessage(
+        `Selected ${displayName} (${inGroupB ? 'Group B' : 'Group A'}). Click someone in ${inGroupB ? 'Group A' : 'Group B'} to swap.`
+      );
+      return;
+    }
+
+    await handleToggleRound2Qualified(chestNo, movingToB);
   };
 
   // Auto-split Debate participants into Round 1 (r1Target) and Round 2 (remaining)
@@ -874,8 +929,11 @@ export function StageControllerResultView({
                       studentName: String(
                         p.student?.full_name || p.student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`
                       ),
+                      collegeName: String(
+                        p.college?.short_name || p.college?.name || `College #${p.registration.college_affl_no}`
+                      ),
                       roundNum: isDebate && p.round2Qualified ? 2 : 1,
-                      roundLabel: isDebate && p.round2Qualified ? 'Round 2' : 'Round 1',
+                      roundLabel: isDebate ? (p.round2Qualified ? 'Group B' : 'Group A') : 'Group A',
                       codeLetter: isDebate && p.round2Qualified ? p.r2CodeLetter : p.r1CodeLetter,
                     }))
                     .sort((a, b) => a.roundNum - b.roundNum || (Number(a.chestNo) - Number(b.chestNo)) || a.chestNo.localeCompare(b.chestNo));
@@ -1011,7 +1069,7 @@ export function StageControllerResultView({
                       : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                       }`}
                   >
-                    <span>Round 1</span>
+                    <span>Group A</span>
                     <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 1 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                       }`}>
                       {round1Count}/{debateConfig.r1Target}
@@ -1026,7 +1084,7 @@ export function StageControllerResultView({
                       : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                       }`}
                   >
-                    <span>Round 2</span>
+                    <span>Group B</span>
                     <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 2 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                       }`}>
                       {round2QualifiedCount}/{debateConfig.r2Target}
@@ -1052,14 +1110,17 @@ export function StageControllerResultView({
                     type="button"
                     size="xs"
                     variant="outline"
-                    onClick={() => setShowRound2Selector(v => !v)}
+                    onClick={() => {
+                      setShowRound2Selector(v => !v);
+                      setSwapCandidate(null);
+                    }}
                     className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
                   >
                     <Users className="w-3.5 h-3.5" />
                     <span>
                       {showRound2Selector
-                        ? 'Hide Split Editor'
-                        : `Manage Split (R1: ${round1Count} · R2: ${round2QualifiedCount})`}
+                        ? 'Done Editing Groups'
+                        : `Edit Groups (A: ${round1Count} · B: ${round2QualifiedCount})`}
                     </span>
                   </Button>
                 </div>
@@ -1069,39 +1130,51 @@ export function StageControllerResultView({
                 <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
-                      Split {allRoundParticipants.length} participants into Round 1 ({round1Count}/{debateConfig.r1Target}) &amp; Round 2 ({round2QualifiedCount}/{debateConfig.r2Target})
+                      Edit Groups — Group A ({round1Count}/{debateConfig.r1Target}) &amp; Group B ({round2QualifiedCount}/{debateConfig.r2Target})
                     </span>
                     <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                      Click any participant to move between Round 1 &amp; Round 2
+                      {swapCandidate
+                        ? `Swap mode: click a participant in ${swapCandidate.inGroupB ? 'Group A' : 'Group B'} to swap with ${swapCandidate.name} (or click again to cancel)`
+                        : 'Click any participant to move or swap between Group A & Group B'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
                     {allRoundParticipants.map(p => {
                       const inRound2 = p.round2Qualified;
                       const lockedByCode = Boolean(inRound2 ? p.r2CodeLetter : p.r1CodeLetter);
+                      const isSwapSelected = swapCandidate?.chestNo === p.chestNo;
+                      const displayName = p.student?.full_name || p.student?.name || `Chest ${p.canonicalChestNo}`;
                       return (
                         <button
                           key={p.chestNo}
                           type="button"
                           disabled={isProcessing || lockedByCode}
-                          onClick={() => handleToggleRound2Qualified(p.chestNo, !inRound2)}
+                          onClick={() => handleEditGroupClick(p.chestNo, inRound2, displayName)}
                           title={lockedByCode ? 'Reset assigned code letter before moving' : ''}
-                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${inRound2
-                            ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                            } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${
+                            isSwapSelected
+                              ? 'bg-amber-500/20 border-amber-500 ring-2 ring-amber-500/40 text-[var(--text-primary)]'
+                              : inRound2
+                              ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                          } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           <div className="min-w-0">
                             <div className="font-heading font-bold truncate">
-                              {p.student?.full_name || p.student?.name || `Chest ${p.canonicalChestNo}`}
+                              {displayName}
                             </div>
                             <div className="text-[10px] font-mono text-[var(--text-muted)]">
-                              Chest {p.canonicalChestNo} {p.r1CodeLetter ? `· R1: ${p.r1CodeLetter}` : ''}{p.r2CodeLetter ? `· R2: ${p.r2CodeLetter}` : ''}
+                              Chest {p.canonicalChestNo} {p.r1CodeLetter ? `· A: ${p.r1CodeLetter}` : ''}{p.r2CodeLetter ? `· B: ${p.r2CodeLetter}` : ''}
                             </div>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${inRound2 ? 'bg-indigo-600 text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                            }`}>
-                            {inRound2 ? 'Round 2' : 'Round 1'}
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${
+                            isSwapSelected
+                              ? 'bg-amber-500 text-[#090d1a]'
+                              : inRound2
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                          }`}>
+                            {isSwapSelected ? 'Swap...' : inRound2 ? 'Group B' : 'Group A'}
                           </span>
                         </button>
                       );
@@ -1238,8 +1311,8 @@ export function StageControllerResultView({
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
                         <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
-                        {isDebate && effectiveRound === 1 && (
-                          <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Round 2</TableHead>
+                        {isDebate && (
+                          <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Group</TableHead>
                         )}
                         <TableHead className="text-right font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Attendance</TableHead>
                       </TableRow>
@@ -1247,9 +1320,9 @@ export function StageControllerResultView({
                     <TableBody>
                       {eventParticipants.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={isDebate && effectiveRound === 1 ? 7 : 6} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
+                          <TableCell colSpan={isDebate ? 7 : 6} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
                             {effectiveRound === 2
-                              ? 'No participants assigned to Round 2 yet. Use "Auto-Split" or "Manage Split" above.'
+                              ? 'No participants assigned to Group B yet. Use "Auto-Split" or "Manage Groups" above.'
                               : 'No students are currently registered for this event in the registrations table.'}
                           </TableCell>
                         </TableRow>
@@ -1298,21 +1371,21 @@ export function StageControllerResultView({
                               <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
                                 {p.admissionNo}
                               </TableCell>
-                              {isDebate && effectiveRound === 1 && (
+                              {isDebate && (
                                 <TableCell className="text-center">
                                   <button
                                     type="button"
-                                    disabled={isProcessing || Boolean(p.r1CodeLetter)}
-                                    onClick={() => handleToggleRound2Qualified(p.chestNo, true)}
+                                    disabled={isProcessing || Boolean(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter)}
+                                    onClick={() => handleToggleRound2Qualified(p.chestNo, effectiveRound === 1)}
                                     title={
-                                      p.r1CodeLetter
-                                        ? 'Reset Round 1 code letter before moving to Round 2'
-                                        : 'Move participant to Round 2'
+                                      (effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter)
+                                        ? `Reset Group ${effectiveRound === 2 ? 'B' : 'A'} code letter before moving`
+                                        : `Move participant to Group ${effectiveRound === 2 ? 'A' : 'B'}`
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${p.r1CodeLetter ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                                       } bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-indigo-600`}
                                   >
-                                    <span>Move to R2</span>
+                                    <span>{effectiveRound === 2 ? 'Move to A' : 'Move to B'}</span>
                                   </button>
                                 </TableCell>
                               )}

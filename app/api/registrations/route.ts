@@ -261,6 +261,51 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Enforce strict Debate round quotas (Thamheediyya: 10 R1 / 8 R2; Aliya: 8 R1 / 6 R2)
+      const { data: evRow } = await auth.db
+        .from('events')
+        .select('name_eng, phase, item_code')
+        .eq('item_id', itemId)
+        .maybeSingle();
+
+      if (evRow && String(evRow.name_eng || '').toLowerCase().includes('debate')) {
+        const isAliya =
+          String(evRow.phase || '').toLowerCase().includes('aliya') ||
+          String(evRow.item_code || '').toUpperCase().startsWith('A');
+        const r1Limit = 8;
+        const r2Limit = isAliya ? 6 : 10;
+
+        const { data: allRegs, error: regsErr } = await auth.db
+          .from('registrations')
+          .select('chest_no, round2_qualified')
+          .eq('item_id', itemId);
+
+        if (regsErr) return NextResponse.json({ error: regsErr.message }, { status: 500 });
+
+        const targetSet = new Set(chestNos);
+        let nextR1 = 0;
+        let nextR2 = 0;
+        for (const r of allRegs || []) {
+          const ch = String(r.chest_no ?? '').trim().toUpperCase();
+          const willBeR2 = targetSet.has(ch) ? qualified : Boolean(r.round2_qualified);
+          if (willBeR2) nextR2++;
+          else nextR1++;
+        }
+
+        if (qualified && nextR2 > r2Limit) {
+          return NextResponse.json(
+            { error: `Round 2 quota exceeded: max ${r2Limit} participants allowed.` },
+            { status: 400 }
+          );
+        }
+        if (!qualified && nextR1 > r1Limit) {
+          return NextResponse.json(
+            { error: `Round 1 quota exceeded: max ${r1Limit} participants allowed.` },
+            { status: 400 }
+          );
+        }
+      }
+
       const [{ error: regErr }, { error: lateErr }] = await Promise.all([
         auth.db.from('registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
         auth.db.from('late_registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
@@ -270,6 +315,50 @@ export async function POST(req: NextRequest) {
       if (lateErr && !lateErr.message?.includes('round2_qualified')) {
         return NextResponse.json({ error: lateErr.message }, { status: 500 });
       }
+
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'swap_debate_groups') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can swap groups.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const toGroupB = String(body?.toGroupB ?? '').trim().toUpperCase();
+      const toGroupA = String(body?.toGroupA ?? '').trim().toUpperCase();
+
+      if (!itemId || Number.isNaN(itemId) || !toGroupB || !toGroupA || toGroupB === toGroupA) {
+        return NextResponse.json({ error: 'Valid itemId, toGroupB, and toGroupA chest numbers are required.' }, { status: 400 });
+      }
+
+      const [{ data: c1 }, { data: c2 }] = await Promise.all([
+        auth.db.from('code_letters').select('code_letter').match({ item_id: itemId, chest_no: toGroupB, round: 1 }).maybeSingle(),
+        auth.db.from('code_letters').select('code_letter').match({ item_id: itemId, chest_no: toGroupA, round: 2 }).maybeSingle(),
+      ]);
+
+      if (c1?.code_letter) {
+        return NextResponse.json({ error: `Reset Group A code letter "${c1.code_letter}" for Chest ${toGroupB} before swapping.` }, { status: 400 });
+      }
+      if (c2?.code_letter) {
+        return NextResponse.json({ error: `Reset Group B code letter "${c2.code_letter}" for Chest ${toGroupA} before swapping.` }, { status: 400 });
+      }
+
+      const [{ error: e1 }, { error: e2 }] = await Promise.all([
+        auth.db.from('registrations').update({ round2_qualified: true }).match({ item_id: itemId, chest_no: toGroupB }),
+        auth.db.from('registrations').update({ round2_qualified: false }).match({ item_id: itemId, chest_no: toGroupA }),
+      ]);
+
+      if (e1) return NextResponse.json({ error: e1.message }, { status: 500 });
+      if (e2) return NextResponse.json({ error: e2.message }, { status: 500 });
+
+      await Promise.all([
+        auth.db.from('late_registrations').update({ round2_qualified: true }).match({ item_id: itemId, chest_no: toGroupB }),
+        auth.db.from('late_registrations').update({ round2_qualified: false }).match({ item_id: itemId, chest_no: toGroupA }),
+      ]);
 
       return NextResponse.json({ success: true });
     }
