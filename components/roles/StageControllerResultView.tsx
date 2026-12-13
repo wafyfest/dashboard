@@ -12,6 +12,7 @@ import { AttendanceStatus, StageStatus, isScreeningEvent, isSubmissionEvent, req
 import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { getCanonicalChestNo, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { TilePattern } from '@/components/fest/FestPattern';
+import { downloadDebateAttendancePdf } from '@/lib/utils/debateAttendancePdf';
 import { CodeLetterWheel } from './CodeLetterWheel';
 import {
   Dices,
@@ -30,6 +31,7 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  FileDown,
   AlertTriangle,
   ExternalLink
 } from 'lucide-react';
@@ -74,8 +76,8 @@ export function StageControllerResultView({
   const stageDisplayName = isOutdoor
     ? 'Outdoor'
     : isActiveEventsTab
-    ? 'Active Events'
-    : (currentStage?.name || `Stage ${currentStageNumber}`);
+      ? 'Active Events'
+      : (currentStage?.name || `Stage ${currentStageNumber}`);
 
   // Events scheduled for this stage (Active Events = Stage 1 + any currently On_Going/Starting_Soon/Next_Item; Outdoor = Debate events)
   const stageSchedules = useMemo(() => {
@@ -117,10 +119,10 @@ export function StageControllerResultView({
 
     const filteredSchedules = isActiveEventsTab
       ? schedules.filter(s => {
-          if (s.stage_number === 1) return true;
-          const eff = getEffectiveScheduleStatus(s, nowMs);
-          return eff === 'On_Going' || eff === 'Starting_Soon' || eff === 'Next_Item';
-        })
+        if (s.stage_number === 1) return true;
+        const eff = getEffectiveScheduleStatus(s, nowMs);
+        return eff === 'On_Going' || eff === 'Starting_Soon' || eff === 'Next_Item';
+      })
       : schedules.filter(s => s.stage_number === currentStageNumber);
 
     return filteredSchedules
@@ -384,21 +386,21 @@ export function StageControllerResultView({
         setVerifyingParticipant((prev: any) =>
           prev
             ? {
-                ...prev,
-                attendanceStatus: status,
-                registration: {
-                  ...prev.registration,
-                  ...(effectiveRound === 2
-                    ? {
-                        round2_attendance_status: status,
-                        round2_attendance_marked_at: res.attendance_marked_at ?? null,
-                      }
-                    : {
-                        attendance_status: status,
-                        attendance_marked_at: res.attendance_marked_at ?? null,
-                      }),
-                },
-              }
+              ...prev,
+              attendanceStatus: status,
+              registration: {
+                ...prev.registration,
+                ...(effectiveRound === 2
+                  ? {
+                    round2_attendance_status: status,
+                    round2_attendance_marked_at: res.attendance_marked_at ?? null,
+                  }
+                  : {
+                    attendance_status: status,
+                    attendance_marked_at: res.attendance_marked_at ?? null,
+                  }),
+              },
+            }
             : null
         );
       } else {
@@ -694,8 +696,8 @@ export function StageControllerResultView({
                     {isOutdoor
                       ? 'Outdoor Stage · Debate Events'
                       : isActiveEventsTab
-                      ? 'Live, Starting Soon & Stage 1 Events'
-                      : (currentStage?.location || 'Campus Fest Ground')}
+                        ? 'Live, Starting Soon & Stage 1 Events'
+                        : (currentStage?.location || 'Campus Fest Ground')}
                   </span>
                 </p>
               </div>
@@ -860,23 +862,51 @@ export function StageControllerResultView({
               <span>Back to {stageDisplayName}</span>
             </button>
 
-            <button
-              onClick={() => {
-                if (selectedEventId) {
-                  setIsLoadingParticipants(true);
-                  festService.fetchEventParticipantsData(selectedEventId, { force: true }).finally(() => {
-                    setIsLoadingParticipants(false);
-                    triggerRefresh();
-                  });
-                }
-              }}
-              disabled={isLoadingParticipants}
-              className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
-              title="Refresh participants and code letters"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingParticipants ? 'animate-spin text-[var(--f-saffron)]' : ''}`} />
-              <span>Refresh Roster</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const eventName = String(selectedItem.name_eng || selectedItem.name || `Item ${selectedItem.item_id}`);
+                  const rows = allRoundParticipants
+                    .map(p => ({
+                      eventName,
+                      chestNo: String(p.canonicalChestNo || p.chestNo || '').trim(),
+                      studentName: String(
+                        p.student?.full_name || p.student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`
+                      ),
+                      roundNum: isDebate && p.round2Qualified ? 2 : 1,
+                      roundLabel: isDebate && p.round2Qualified ? 'Round 2' : 'Round 1',
+                      codeLetter: isDebate && p.round2Qualified ? p.r2CodeLetter : p.r1CodeLetter,
+                    }))
+                    .sort((a, b) => a.roundNum - b.roundNum || (Number(a.chestNo) - Number(b.chestNo)) || a.chestNo.localeCompare(b.chestNo));
+                  await downloadDebateAttendancePdf(selectedItem, rows);
+                }}
+                disabled={isLoadingParticipants || allRoundParticipants.length === 0}
+                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Download A4 Attendance & Code Letter PDF"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Attendance PDF</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (selectedEventId) {
+                    setIsLoadingParticipants(true);
+                    festService.fetchEventParticipantsData(selectedEventId, { force: true }).finally(() => {
+                      setIsLoadingParticipants(false);
+                      triggerRefresh();
+                    });
+                  }
+                }}
+                disabled={isLoadingParticipants}
+                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
+                title="Refresh participants and code letters"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingParticipants ? 'animate-spin text-[var(--f-saffron)]' : ''}`} />
+                <span>Refresh Roster</span>
+              </button>
+            </div>
           </div>
 
           {/* Event Header Card */}
@@ -976,16 +1006,14 @@ export function StageControllerResultView({
                   <button
                     type="button"
                     onClick={() => { setActiveRound(1); setShowRound2Selector(false); }}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
-                      effectiveRound === 1
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                    }`}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${effectiveRound === 1
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
                   >
                     <span>Round 1</span>
-                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
-                      effectiveRound === 1 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                    }`}>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 1 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}>
                       {round1Count}/{debateConfig.r1Target}
                     </span>
                   </button>
@@ -993,16 +1021,14 @@ export function StageControllerResultView({
                   <button
                     type="button"
                     onClick={() => setActiveRound(2)}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
-                      effectiveRound === 2
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                    }`}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${effectiveRound === 2
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
                   >
                     <span>Round 2</span>
-                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
-                      effectiveRound === 2 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                    }`}>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 2 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}>
                       {round2QualifiedCount}/{debateConfig.r2Target}
                     </span>
                   </button>
@@ -1060,11 +1086,10 @@ export function StageControllerResultView({
                           disabled={isProcessing || lockedByCode}
                           onClick={() => handleToggleRound2Qualified(p.chestNo, !inRound2)}
                           title={lockedByCode ? 'Reset assigned code letter before moving' : ''}
-                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${
-                            inRound2
-                              ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
-                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                          } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${inRound2
+                            ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                            } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           <div className="min-w-0">
                             <div className="font-heading font-bold truncate">
@@ -1074,9 +1099,8 @@ export function StageControllerResultView({
                               Chest {p.canonicalChestNo} {p.r1CodeLetter ? `· R1: ${p.r1CodeLetter}` : ''}{p.r2CodeLetter ? `· R2: ${p.r2CodeLetter}` : ''}
                             </div>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${
-                            inRound2 ? 'bg-indigo-600 text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${inRound2 ? 'bg-indigo-600 text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                            }`}>
                             {inRound2 ? 'Round 2' : 'Round 1'}
                           </span>
                         </button>
@@ -1094,18 +1118,16 @@ export function StageControllerResultView({
               <button
                 type="button"
                 onClick={() => setEventWorkflowTab('attendance')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
-                  eventWorkflowTab === 'attendance'
-                    ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'attendance'
+                  ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
               >
                 <span>1. Attendance Roll Call</span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
-                  eventWorkflowTab === 'attendance'
-                    ? 'bg-black/15 text-[#090d1a]'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                }`}>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'attendance'
+                  ? 'bg-black/15 text-[#090d1a]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                  }`}>
                   {presentCount}/{eventParticipants.length}
                 </span>
               </button>
@@ -1113,19 +1135,17 @@ export function StageControllerResultView({
               <button
                 type="button"
                 onClick={() => setEventWorkflowTab('code_letters')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${
-                  eventWorkflowTab === 'code_letters'
-                    ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                }`}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'code_letters'
+                  ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
               >
                 <Dices className="w-3.5 h-3.5" />
                 <span>2. Code Letter Allotment</span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
-                  eventWorkflowTab === 'code_letters'
-                    ? 'bg-black/15 text-[#090d1a]'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                }`}>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'code_letters'
+                  ? 'bg-black/15 text-[#090d1a]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                  }`}>
                   {presentParticipants.filter(p => Boolean(p.codeLetter)).length}/{presentCount}
                 </span>
               </button>
@@ -1289,9 +1309,8 @@ export function StageControllerResultView({
                                         ? 'Reset Round 1 code letter before moving to Round 2'
                                         : 'Move participant to Round 2'
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${
-                                      p.r1CodeLetter ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                                    } bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-indigo-600`}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${p.r1CodeLetter ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                      } bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-indigo-600`}
                                   >
                                     <span>Move to R2</span>
                                   </button>
@@ -1305,11 +1324,10 @@ export function StageControllerResultView({
                                     onClick={() =>
                                       handleMarkAttendance(p.chestNo, isPresent ? 'pending' : 'present')
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors cursor-pointer ${
-                                      isPresent
-                                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                                        : 'text-[var(--text-muted)] hover:text-emerald-600 hover:bg-emerald-500/10'
-                                    }`}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors cursor-pointer ${isPresent
+                                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                                      : 'text-[var(--text-muted)] hover:text-emerald-600 hover:bg-emerald-500/10'
+                                      }`}
                                   >
                                     <Check className="w-3 h-3" />
                                     <span>Present</span>
@@ -1324,13 +1342,11 @@ export function StageControllerResultView({
                                       )
                                     }
                                     title={hasCode ? 'Reset code letter before marking absent' : 'Mark Absent'}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors ${
-                                      hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
-                                    } ${
-                                      attendanceStatus === 'absent'
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors ${hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                                      } ${attendanceStatus === 'absent'
                                         ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40'
                                         : 'text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10'
-                                    }`}
+                                      }`}
                                   >
                                     <UserX className="w-3 h-3" />
                                     <span>Absent</span>
@@ -1350,181 +1366,181 @@ export function StageControllerResultView({
 
           {/* STEP 2: Code Letter Allotment (Present Participants Only) */}
           {eventWorkflowTab === 'code_letters' && (
-          <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
-            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-              <div>
-                <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
-                  <Dices className="w-4 h-4 text-[var(--f-saffron)]" />
-                  Step 2: Present Participants &amp; Code Letter Spin
-                </CardTitle>
-                <CardDescription className="text-xs font-sans">
-                  Showing {presentCount} confirmed Present participant(s). Letter Pool: {presentCount > 0 ? `A to ${formatLetterPoolEnd(presentCount)}` : 'None'}.
-                </CardDescription>
-              </div>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => setEventWorkflowTab('attendance')}
-                className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Edit Attendance</span>
-              </Button>
-            </CardHeader>
-
-            <CardContent className="p-0 overflow-x-auto">
-              {isLoadingParticipants ? (
-                <div className="py-16 text-center space-y-3">
-                  <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
-                  <p className="text-xs font-sans text-[var(--text-muted)]">
-                    Loading registered participants and code letters from Supabase database...
-                  </p>
+            <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
+              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
+                <div>
+                  <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
+                    <Dices className="w-4 h-4 text-[var(--f-saffron)]" />
+                    Step 2: Present Participants &amp; Code Letter Spin
+                  </CardTitle>
+                  <CardDescription className="text-xs font-sans">
+                    Showing {presentCount} confirmed Present participant(s). Letter Pool: {presentCount > 0 ? `A to ${formatLetterPoolEnd(presentCount)}` : 'None'}.
+                  </CardDescription>
                 </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12 text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">#</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Student Name</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
-                      <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Assigned Code Letter</TableHead>
-                      <TableHead className="text-right w-44 font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {presentParticipants.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
-                          No participants are marked Present yet. Go to <strong>1. Attendance Roll Call</strong> to confirm attendance.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      presentParticipants.map((p, idx) => {
-                        const student = p.student;
-                        const college = p.college;
-                        const hasCode = Boolean(p.codeLetter);
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setEventWorkflowTab('attendance')}
+                  className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Edit Attendance</span>
+                </Button>
+              </CardHeader>
 
-                        return (
-                          <TableRow
-                            key={p.registration.id || p.chestNo}
-                            className="hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                            onClick={() => setVerifyingParticipant(p)}
-                          >
-                            <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs font-mono">
-                              {idx + 1}
-                            </TableCell>
-                            <TableCell>
-                              <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
-                                {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                                  {student?.category || student?.phase || selectedItem.phase || 'Senior'}
-                                </span>
-                                {isScreeningEvent(selectedItem) && (
-                                  <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
-                                )}
-                                {requiresPreFestSubmission(selectedItem) && (
-                                  p.submissionEntry?.file_url ? (
-                                    <a
-                                      href={p.submissionEntry.file_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                                      title={p.submissionEntry.file_url}
-                                    >
-                                      <ExternalLink className="w-2.5 h-2.5" />
-                                      View Link
-                                    </a>
-                                  ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                                      No link
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="font-medium text-xs font-sans text-[var(--text-primary)]">
-                                {college?.name || `College #${p.registration.college_affl_no}`}
-                              </div>
-                              <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                                Affl No: {p.registration.college_affl_no}
-                              </span>
-                            </TableCell>
-                            <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
-                              {p.canonicalChestNo}
-                            </TableCell>
-                            <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
-                              {p.admissionNo}
-                            </TableCell>
-                            <TableCell className="text-center">
-                              {hasCode ? (
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron-text)]">
-                                  <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                                  <span className="font-mono text-base font-extrabold tracking-wider">
-                                    {p.codeLetter}
-                                  </span>
+              <CardContent className="p-0 overflow-x-auto">
+                {isLoadingParticipants ? (
+                  <div className="py-16 text-center space-y-3">
+                    <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
+                    <p className="text-xs font-sans text-[var(--text-muted)]">
+                      Loading registered participants and code letters from Supabase database...
+                    </p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12 text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">#</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Student Name</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
+                        <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Assigned Code Letter</TableHead>
+                        <TableHead className="text-right w-44 font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {presentParticipants.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
+                            No participants are marked Present yet. Go to <strong>1. Attendance Roll Call</strong> to confirm attendance.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        presentParticipants.map((p, idx) => {
+                          const student = p.student;
+                          const college = p.college;
+                          const hasCode = Boolean(p.codeLetter);
+
+                          return (
+                            <TableRow
+                              key={p.registration.id || p.chestNo}
+                              className="hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                              onClick={() => setVerifyingParticipant(p)}
+                            >
+                              <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs font-mono">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
+                                  {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
                                 </div>
-                              ) : (
-                                <span className="text-xs font-mono text-[var(--text-muted)] italic">
-                                  Unassigned
+                                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                                    {student?.category || student?.phase || selectedItem.phase || 'Senior'}
+                                  </span>
+                                  {isScreeningEvent(selectedItem) && (
+                                    <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
+                                  )}
+                                  {requiresPreFestSubmission(selectedItem) && (
+                                    p.submissionEntry?.file_url ? (
+                                      <a
+                                        href={p.submissionEntry.file_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
+                                        title={p.submissionEntry.file_url}
+                                      >
+                                        <ExternalLink className="w-2.5 h-2.5" />
+                                        View Link
+                                      </a>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                                        No link
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-medium text-xs font-sans text-[var(--text-primary)]">
+                                  {college?.name || `College #${p.registration.college_affl_no}`}
+                                </div>
+                                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                  Affl No: {p.registration.college_affl_no}
                                 </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                              <div className="flex items-center justify-end gap-1.5">
+                              </TableCell>
+                              <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                {p.canonicalChestNo}
+                              </TableCell>
+                              <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
+                                {p.admissionNo}
+                              </TableCell>
+                              <TableCell className="text-center">
                                 {hasCode ? (
-                                  <>
-                                    <Button
-                                      size="xs"
-                                      variant="outline"
-                                      onClick={() => setVerifyingParticipant(p)}
-                                      className="gap-1.5 font-heading font-semibold border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10 rounded-xl"
-                                    >
-                                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                                      <span>Verified ({p.codeLetter})</span>
-                                    </Button>
-                                    <Button
-                                      size="xs"
-                                      variant="outline"
-                                      disabled={isProcessing}
-                                      onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
-                                      title={`Reset code letter for Chest ${p.canonicalChestNo}`}
-                                      aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
-                                      className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer"
-                                    >
-                                      <RotateCcw className="w-3.5 h-3.5" />
-                                    </Button>
-                                  </>
+                                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron-text)]">
+                                    <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+                                    <span className="font-mono text-base font-extrabold tracking-wider">
+                                      {p.codeLetter}
+                                    </span>
+                                  </div>
                                 ) : (
-                                  <Button
-                                    size="xs"
-                                    variant="saffron"
-                                    disabled={isProcessing}
-                                    onClick={() => setVerifyingParticipant(p)}
-                                    title="Open Spin Wheel to draw random blind code letter"
-                                    className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
-                                  >
-                                    <Dices className="w-3.5 h-3.5" />
-                                    <span>Spin &amp; Draw</span>
-                                  </Button>
+                                  <span className="text-xs font-mono text-[var(--text-muted)] italic">
+                                    Unassigned
+                                  </span>
                                 )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+                              </TableCell>
+                              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {hasCode ? (
+                                    <>
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() => setVerifyingParticipant(p)}
+                                        className="gap-1.5 font-heading font-semibold border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10 rounded-xl"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+                                        <span>Verified ({p.codeLetter})</span>
+                                      </Button>
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={isProcessing}
+                                        onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
+                                        title={`Reset code letter for Chest ${p.canonicalChestNo}`}
+                                        aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
+                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer"
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <Button
+                                      size="xs"
+                                      variant="saffron"
+                                      disabled={isProcessing}
+                                      onClick={() => setVerifyingParticipant(p)}
+                                      title="Open Spin Wheel to draw random blind code letter"
+                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
+                                    >
+                                      <Dices className="w-3.5 h-3.5" />
+                                      <span>Spin &amp; Draw</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
           )}
         </div>
       )}
@@ -1621,8 +1637,8 @@ export function StageControllerResultView({
                     {activeVerifyingParticipant.attendanceStatus === 'present'
                       ? 'Present (Eligible for Code Draw)'
                       : activeVerifyingParticipant.attendanceStatus === 'absent'
-                      ? 'Absent'
-                      : 'Pending Verification'}
+                        ? 'Absent'
+                        : 'Pending Verification'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1637,11 +1653,10 @@ export function StageControllerResultView({
                         activeVerifyingParticipant.attendanceStatus === 'present' ? 'pending' : 'present'
                       )
                     }
-                    className={`gap-1 font-heading font-semibold cursor-pointer ${
-                      activeVerifyingParticipant.attendanceStatus === 'present'
-                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                        : ''
-                    }`}
+                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'present'
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                      : ''
+                      }`}
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Present</span>
@@ -1657,11 +1672,10 @@ export function StageControllerResultView({
                         activeVerifyingParticipant.attendanceStatus === 'absent' ? 'pending' : 'absent'
                       )
                     }
-                    className={`gap-1 font-heading font-semibold cursor-pointer ${
-                      activeVerifyingParticipant.attendanceStatus === 'absent'
-                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
-                        : ''
-                    }`}
+                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'absent'
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
+                      : ''
+                      }`}
                   >
                     <UserX className="w-3.5 h-3.5" />
                     <span>Absent</span>
@@ -1763,16 +1777,14 @@ export function StageControllerResultView({
             className="bg-[var(--bg-elevated)] w-full max-w-md rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-elevated),var(--glass-highlight)] overflow-hidden animate-in zoom-in-95 duration-150"
             onClick={e => e.stopPropagation()}
           >
-            <div className={`p-5 border-b border-[var(--border-subtle)] flex items-center gap-3 ${
-              confirmDialog.tone === 'danger'
-                ? 'bg-gradient-to-r from-rose-500/10 via-[var(--bg-subtle)] to-transparent'
-                : 'bg-gradient-to-r from-amber-500/10 via-[var(--bg-subtle)] to-transparent'
-            }`}>
-              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                confirmDialog.tone === 'danger'
-                  ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
-                  : 'bg-amber-500/15 text-[var(--f-saffron-text)] border-amber-500/30'
+            <div className={`p-5 border-b border-[var(--border-subtle)] flex items-center gap-3 ${confirmDialog.tone === 'danger'
+              ? 'bg-gradient-to-r from-rose-500/10 via-[var(--bg-subtle)] to-transparent'
+              : 'bg-gradient-to-r from-amber-500/10 via-[var(--bg-subtle)] to-transparent'
               }`}>
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${confirmDialog.tone === 'danger'
+                ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+                : 'bg-amber-500/15 text-[var(--f-saffron-text)] border-amber-500/30'
+                }`}>
                 {confirmDialog.tone === 'danger' ? (
                   <RotateCcw className="w-5 h-5" />
                 ) : (
@@ -1816,11 +1828,10 @@ export function StageControllerResultView({
                   setConfirmDialog(null);
                   await fn();
                 }}
-                className={`gap-1.5 text-xs font-heading font-bold cursor-pointer ${
-                  confirmDialog.tone === 'danger'
-                    ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
-                    : 'shadow-sm'
-                }`}
+                className={`gap-1.5 text-xs font-heading font-bold cursor-pointer ${confirmDialog.tone === 'danger'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
+                  : 'shadow-sm'
+                  }`}
               >
                 {isProcessing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{confirmDialog.confirmLabel}</span>
