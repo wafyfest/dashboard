@@ -1404,3 +1404,18 @@ textarea:focus {
   --sp-pass-bg: linear-gradient(135deg, #081510 0%, #0f2920 55%, #06100c 100%);
   --sp-pass-stub: #0a1b15;
 }
+
+
+/* ─── Hide Native Scrollbar on Sunlit Home Page ─────────────────────── */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent repeat-visit preloader flash before React hydrates */
+html[data-preloader-seen="1"] [data-preloader-overlay] {
+  display: none !important;
+}

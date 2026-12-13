@@ -8,6 +8,7 @@ import {
   LayoutDashboard
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { StudentView, StudentTab } from '@/components/roles/StudentView';
 
 export default function StudentPage() {
@@ -34,15 +35,7 @@ export default function StudentPage() {
         activeItemId={activeTab}
         onSelectNavItem={(id) => setActiveTab(id as StudentTab)}
       >
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="h-28 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-24 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-            ))}
-          </div>
-          <div className="h-64 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-        </div>
+        <DashboardSkeleton statCards={4} />
       </DashboardLayout>
     );
   }

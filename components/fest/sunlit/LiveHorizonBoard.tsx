@@ -11,24 +11,31 @@ import {
 
 interface LiveHorizonBoardProps {
   externalCategoryFilter?: string;
+  initialStandings?: LeaderboardEntry[];
 }
 
-export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoardProps) {
+export function LiveHorizonBoard({
+  externalCategoryFilter = '',
+  initialStandings = [],
+}: LiveHorizonBoardProps) {
+  const hasInitialStandings = initialStandings.length > 0;
   const [activeStage, setActiveStage] = useState(1);
   const [query, setQuery] = useState('');
-  const [topStandings, setTopStandings] = useState<LeaderboardEntry[]>([]);
+  const [topStandings, setTopStandings] = useState<LeaderboardEntry[]>(() =>
+    initialStandings.slice(0, 3)
+  );
   const [colleges, setColleges] = useState<College[]>([]);
-  const [isLoadingStandings, setIsLoadingStandings] = useState(true);
+  const [isLoadingStandings, setIsLoadingStandings] = useState(!hasInitialStandings);
 
   useEffect(() => {
     let active = true;
-    let lastFetchedAt = 0;
+    let lastFetchedAt = hasInitialStandings ? Date.now() : 0;
     const POLL_INTERVAL_MS = 60_000;
 
     const loadStandings = async (forceLeaderboard = false, includeMetadata = false) => {
       try {
         const tasks: Promise<unknown>[] = [
-          festService.fetchServerLeaderboard(forceLeaderboard),
+          forceLeaderboard ? festService.fetchServerLeaderboard(true) : Promise.resolve(null),
         ];
         if (includeMetadata) {
           tasks.push(festService.syncPublicMetadata(false));
@@ -40,7 +47,7 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
 
         if (leaderboardRes.status === 'fulfilled' && Array.isArray(leaderboardRes.value)) {
           setTopStandings(leaderboardRes.value.slice(0, 3));
-        } else {
+        } else if (!hasInitialStandings) {
           setTopStandings(festService.getLeaderboard().slice(0, 3));
         }
 
@@ -48,10 +55,14 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
         if (cachedColleges.length > 0) {
           setColleges(cachedColleges);
         }
-        lastFetchedAt = Date.now();
+        if (forceLeaderboard) {
+          lastFetchedAt = Date.now();
+        }
       } catch {
         if (!active) return;
-        setTopStandings(festService.getLeaderboard().slice(0, 3));
+        if (!hasInitialStandings) {
+          setTopStandings(festService.getLeaderboard().slice(0, 3));
+        }
       } finally {
         if (active) {
           setIsLoadingStandings(false);
@@ -59,8 +70,8 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
       }
     };
 
-    // Initial load: fetch leaderboard + respect 5-min TTL for static public metadata
-    loadStandings(true, true);
+    // Initial mount: only fetch leaderboard immediately if SSR didn't provide initialStandings
+    loadStandings(!hasInitialStandings, true);
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -90,7 +101,7 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
-  }, []);
+  }, [hasInitialStandings]);
 
   const maxStandingsPoints = useMemo(
     () => topStandings.reduce((max, entry) => Math.max(max, entry.points || 0), 0),
@@ -262,10 +273,7 @@ export function LiveHorizonBoard({ externalCategoryFilter = '' }: LiveHorizonBoa
             </div>
 
             {/* Campus Map Quick Anchor */}
-            <div
-              id="campus-map"
-              className="mt-5 pt-4 border-t border-[#F59E0B]/20 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#5C3811]"
-            >
+            <div className="mt-5 pt-4 border-t border-[#F59E0B]/20 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#5C3811]">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <MapPin className="w-3.5 h-3.5 text-[#E62E2D]" />
                 Wafa Campus Map: Pang South, Kolathur, Malappuram

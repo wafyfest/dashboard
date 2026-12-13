@@ -9,44 +9,136 @@ import React from 'react';
 export function SunlitAtmosphereOverlay() {
   return (
     <>
-      {/* Diagonal sunlit beams radiating from top-left */}
+      {/* Diagonal sunlit beams + atmospheric solar glows + subtle craft lattice */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
+        {/* Diagonal sunbeams radiating from top-left */}
         <div
-          className="absolute -top-1/3 -left-1/4 w-[160%] h-[160%] opacity-40"
+          className="absolute -top-1/3 -left-1/4 w-[160%] h-[160%] opacity-45"
           style={{
             background:
-              'conic-gradient(from 115deg at 18% 12%, transparent 0deg, rgba(255, 245, 200, 0.38) 12deg, transparent 24deg, rgba(255, 238, 175, 0.25) 36deg, transparent 48deg, rgba(255, 248, 214, 0.32) 60deg, transparent 74deg, transparent 360deg)',
+              'conic-gradient(from 115deg at 18% 12%, transparent 0deg, rgba(255, 245, 200, 0.42) 12deg, transparent 24deg, rgba(255, 238, 175, 0.28) 36deg, transparent 48deg, rgba(255, 248, 214, 0.35) 60deg, transparent 74deg, transparent 360deg)',
           }}
         />
         {/* Soft warm solar halo at top-left */}
         <div
-          className="absolute -top-32 -left-32 w-[560px] h-[560px] rounded-full opacity-55 blur-3xl"
+          className="absolute -top-32 -left-32 w-[560px] h-[560px] rounded-full opacity-60 blur-3xl"
           style={{
             background:
-              'radial-gradient(circle, rgba(255,248,210,0.85) 0%, rgba(255,212,70,0.35) 50%, transparent 75%)',
+              'radial-gradient(circle, rgba(255,248,210,0.88) 0%, rgba(255,212,70,0.38) 50%, transparent 75%)',
+          }}
+        />
+        {/* Mid-right sunlit warmth & lower-left amber bounce */}
+        <div
+          className="absolute top-[38%] -right-40 w-[520px] h-[520px] rounded-full opacity-45 blur-3xl"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(255,243,196,0.75) 0%, rgba(255,184,0,0.22) 55%, transparent 75%)',
+          }}
+        />
+        <div
+          className="absolute bottom-[8%] -left-28 w-[460px] h-[460px] rounded-full opacity-40 blur-3xl"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(255,248,220,0.7) 0%, rgba(255,190,40,0.2) 55%, transparent 75%)',
+          }}
+        />
+        {/* Illustrated Sunburst Mandala & Arch Backdrop */}
+        <svg
+          viewBox="0 0 1440 900"
+          fill="none"
+          preserveAspectRatio="xMidYMid slice"
+          className="absolute inset-0 w-full h-full opacity-[0.18]"
+        >
+          <defs>
+            <radialGradient id="sun-mandala-glow" cx="50%" cy="32%" r="52%">
+              <stop offset="0%" stopColor="#FFFDF5" stopOpacity="0.9" />
+              <stop offset="55%" stopColor="#FFE599" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="#FFB800" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="bg-hill-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFF8E7" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#FF9E1B" stopOpacity="0.1" />
+            </linearGradient>
+          </defs>
+
+          {/* Radiant solar disc & concentric filigree rings */}
+          <circle cx="720" cy="270" r="340" fill="url(#sun-mandala-glow)" />
+          <circle cx="720" cy="270" r="245" stroke="#FFFDF5" strokeWidth="1.5" strokeDasharray="6 10" />
+          <circle cx="720" cy="270" r="310" stroke="#FFFDF5" strokeWidth="1" strokeOpacity="0.7" />
+          <circle cx="720" cy="270" r="390" stroke="#FFF8E7" strokeWidth="1.2" strokeDasharray="3 12" strokeOpacity="0.65" />
+
+          {/* Subtle pointed Islamic arch frame */}
+          <path
+            d="M420 900 L420 430 C420 250, 560 145, 720 95 C880 145, 1020 250, 1020 430 L1020 900"
+            stroke="#FFFDF5"
+            strokeWidth="1.6"
+            strokeOpacity="0.55"
+          />
+          <path
+            d="M455 900 L455 440 C455 280, 580 182, 720 135 C860 182, 985 280, 985 440 L985 900"
+            stroke="#FFF8E7"
+            strokeWidth="1"
+            strokeDasharray="5 8"
+            strokeOpacity="0.5"
+          />
+
+          {/* Sweeping botanical & vine silhouettes framing mid-left & mid-right */}
+          <path
+            d="M-40 620 C110 540, 210 420, 290 260 C230 350, 140 435, -40 480 Z"
+            fill="#FFF8E7"
+            fillOpacity="0.28"
+          />
+          <path
+            d="M-30 740 C130 680, 240 590, 340 460"
+            stroke="#569E26"
+            strokeWidth="3"
+            strokeOpacity="0.38"
+            strokeLinecap="round"
+          />
+          <path
+            d="M1480 340 C1320 410, 1210 520, 1130 680 C1200 585, 1300 500, 1480 460 Z"
+            fill="#FFF8E7"
+            fillOpacity="0.28"
+          />
+          <path
+            d="M1470 220 C1310 290, 1190 390, 1100 520"
+            stroke="#E62E2D"
+            strokeWidth="3"
+            strokeOpacity="0.28"
+            strokeLinecap="round"
+          />
+
+          {/* Rolling golden horizon waves */}
+          <path
+            d="M0 780 C340 690, 680 860, 1060 740 C1250 680, 1360 720, 1440 760 L1440 900 L0 900 Z"
+            fill="url(#bg-hill-gold)"
+          />
+        </svg>
+
+        {/* Whisper-soft geometric star lattice + sunlit pollen dust */}
+        <div
+          className="absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23FFFDF5' stroke-width='0.9'%3E%3Ccircle cx='60' cy='60' r='34' stroke-dasharray='3 5'/%3E%3Cpath d='M60 12 L72 48 L108 60 L72 72 L60 108 L48 72 L12 60 L48 48 Z' opacity='0.75'/%3E%3C/g%3E%3Ccircle cx='22' cy='24' r='1.3' fill='%23FFFDF5'/%3E%3Ccircle cx='98' cy='30' r='1' fill='%23FFFDF5'/%3E%3Ccircle cx='28' cy='96' r='1.1' fill='%23FFFDF5'/%3E%3Ccircle cx='94' cy='92' r='1.4' fill='%23FFFDF5'/%3E%3C/svg%3E")`,
+            backgroundRepeat: 'repeat',
+            backgroundSize: '120px 120px',
           }}
         />
       </div>
 
-      {/* Tactile matte-grain art-paper texture across viewport */}
-      <svg
+      {/* Tactile matte-grain art-paper texture across viewport (cached 180px tile) */}
+      <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-40 h-full w-full opacity-[0.055] mix-blend-multiply"
-      >
-        <filter id="wafy-paper-grain">
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency="0.78"
-            numOctaves="3"
-            stitchTiles="stitch"
-          />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-        <rect width="100%" height="100%" filter="url(#wafy-paper-grain)" />
-      </svg>
+        style={{
+          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")`,
+          backgroundRepeat: 'repeat',
+          backgroundSize: '180px 180px',
+        }}
+      />
     </>
   );
 }

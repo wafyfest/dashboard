@@ -97,7 +97,6 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -109,6 +108,9 @@ export default function RootLayout({
                     document.documentElement.classList.add('dark');
                   } else {
                     document.documentElement.classList.remove('dark');
+                  }
+                  if (sessionStorage.getItem('wsf_preloader_seen') === '1') {
+                    document.documentElement.dataset.preloaderSeen = '1';
                   }
                 } catch (e) {}
               })();

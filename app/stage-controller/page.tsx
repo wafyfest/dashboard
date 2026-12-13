@@ -8,6 +8,7 @@ import {
   Shuffle
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { StageControllerResultView } from '@/components/roles/StageControllerResultView';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useFest } from '@/lib/context/FestContext';
@@ -64,10 +65,7 @@ export default function StageControllerPage() {
         activeItemId={activeTab}
         onSelectNavItem={setActiveTab}
       >
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="h-28 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-          <div className="h-64 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-        </div>
+        <DashboardSkeleton statCards={0} />
       </DashboardLayout>
     );
   }

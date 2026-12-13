@@ -24,6 +24,7 @@ import {
   CalendarClock
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { AdminView, AdminTab } from '@/components/roles/AdminView';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 
@@ -146,18 +147,7 @@ export default function AdminPage() {
         activeItemId={activeTab}
         onSelectNavItem={() => {}}
       >
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="h-32 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[...Array(4)].map((_, i) => (
-              <div
-                key={i}
-                className="h-24 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse"
-              />
-            ))}
-          </div>
-          <div className="h-64 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-        </div>
+        <DashboardSkeleton bannerHeight="h-32" statCards={4} />
       </DashboardLayout>
     );
   }
