@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
-import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent } from '@/lib/types/fest';
+import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent, getEventKind } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -559,10 +559,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `College ${collegeAfflNo} not found.` }, { status: 404 });
       }
 
-      const isScreening = Boolean(eventRes.data.is_screening || eventRes.data.mode === 'screening');
-      const isSubmission = Boolean(eventRes.data.is_submission || eventRes.data.mode === 'submission');
-      const isOnstage = eventRes.data.mode === 'onstage';
-      const eventKind = isScreening ? 'screening' : isSubmission ? 'submission' : isOnstage ? 'onstage' : (eventRes.data.mode === 'offstage' ? 'offstage' : 'general');
+      const eventKind = getEventKind(eventRes.data);
 
       const dlList: EventDeadlineSetting[] = deadlineRes.data || [];
       const kindSetting = dlList.find(s => s.event_kind === eventKind) || dlList.find(s => s.event_kind === 'general');

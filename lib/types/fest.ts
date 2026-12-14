@@ -516,9 +516,20 @@ export const DEFAULT_EVENT_DEADLINES: EventDeadlineSetting[] = [
 ];
 
 export function getEventKind(
-  item?: { is_screening?: boolean | null; is_submission?: boolean | null; mode?: string | null } | null
+  item?: {
+    is_screening?: boolean | null;
+    is_submission?: boolean | null;
+    mode?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+  } | null
 ): EventKind {
   if (!item) return 'general';
+  const code = String(item.item_code || item.code || '').trim().toUpperCase();
+  const name = String(item.name_eng || item.name || '').trim().toLowerCase();
+  if (code === 'TN029' || code === 'AN058' || name.includes('debate')) return 'onstage';
   if (isScreeningEvent(item) || (item as any).is_screening || (item.mode || '').toLowerCase() === 'screening') return 'screening';
   if (isSubmissionEvent(item) || (item as any).is_submission || (item.mode || '').toLowerCase() === 'submission') return 'submission';
   const stage = getEffectiveStageMode(item);
