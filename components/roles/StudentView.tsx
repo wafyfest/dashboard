@@ -19,7 +19,6 @@ import {
   Check,
   Building2,
   Hash,
-  LayoutDashboard,
   Search,
   ChevronRight,
   FileText,
@@ -548,14 +547,18 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
     const itm = festService.getItem(res.item_id);
     const prizeStr = rankNum === 1 ? 'First Prize' : rankNum === 2 ? 'Second Prize' : 'Third Prize';
+    const posterStu = resultsTargetStu;
+    const posterCol = posterStu?.college_affl_no
+      ? colleges.find(c => Number(c.affl_no) === Number(posterStu.college_affl_no) || c.id === posterStu.college_id)
+      : undefined;
 
     setSelectedPosterData({
-      studentName: targetStu?.full_name || targetStu?.name || 'Participant',
+      studentName: posterStu?.full_name || posterStu?.name || 'Participant',
       itemEnglish: itm?.name_eng || itm?.name || 'Arts Fest Event',
-      phase: itm?.phase || itm?.category || (targetStu?.phase ? formatStudentCategory(targetStu.phase) : 'Senior'),
+      phase: itm?.phase || itm?.category || (posterStu?.phase ? formatStudentCategory(posterStu.phase) : 'Senior'),
       prize: prizeStr,
-      collegeName: studentCollege?.name || studentCollege?.short_name || '',
-      chestNo: targetStu ? getCanonicalChestNo(targetStu) : (res.chest_no || ''),
+      collegeName: res.college?.name || res.college?.short_name || posterCol?.name || posterCol?.short_name || studentCollege?.name || '',
+      chestNo: posterStu ? getCanonicalChestNo(posterStu) : (res.chest_no || ''),
     });
     setIsPosterOpen(true);
   };
@@ -606,14 +609,6 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const photoUrl = cicIdentifier ? `/api/student-photo?cic=${encodeURIComponent(String(cicIdentifier))}` : null;
   const displayName = targetStu?.full_name || targetStu?.name || (loggedInStudent ? 'Student Participant' : 'Guest Viewer');
 
-  const portalTabs: Array<{ id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
-    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-    { id: 'schedule', label: 'My Schedule', icon: Calendar, badge: targetStu ? studentSchedules.length : undefined },
-    { id: 'my_results', label: 'My Results', icon: Award, badge: targetStu && myWinCount > 0 ? myWinCount : undefined },
-    { id: 'results', label: 'All Results', icon: Trophy },
-    { id: 'pass', label: 'Digital Pass', icon: Ticket },
-  ];
-
   const handleCollegeSelectForResults = (collegeCode: string) => {
     setSelectedCollegeFilter(collegeCode);
     setActiveTab('results');
@@ -621,7 +616,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
   return (
     <div
-      className="student-portal-theme space-y-4 sm:space-y-6 select-none"
+      className="student-portal-theme space-y-4 sm:space-y-5 select-none"
       style={themeOverrideStyle}
     >
       {/* ── Native Mobile App Top Bar (replaces website Header on < md) ── */}
@@ -746,8 +741,8 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         </div>
       )}
 
-      {/* ── Two-Tone Digital Participant Pass (Desktop md+ on all tabs except Pass; mobile uses unified sliding carousel on Overview) ── */}
-      {activeTab !== 'pass' && (
+      {/* ── Two-Tone Digital Participant Pass (Desktop md+ on Overview only; Profile has its own card) ── */}
+      {activeTab === 'dashboard' && (
         <section
           aria-label="Participant Digital Pass"
           className="hidden md:block relative overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-xl"
@@ -975,44 +970,6 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
           )}
         </section>
       )}
-
-      {/* ── Desktop Segmented Portal Navigation Bar (hidden on mobile; mobile uses StudentBottomNav) ── */}
-      <nav
-        aria-label="Student Portal Sections"
-        className="hidden md:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)]/70 border border-[var(--sp-border)]"
-      >
-        {portalTabs.map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-heading transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
-                isActive
-                  ? 'bg-[var(--sp-surface)] text-[var(--sp-emerald-text)] font-bold shadow-sm border border-[var(--sp-border)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--sp-ink)] font-medium'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[var(--sp-emerald)]' : 'text-[var(--text-muted)]'}`} />
-              <span className="truncate">{tab.label}</span>
-              {tab.badge !== undefined && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums ${
-                    isActive
-                      ? 'bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)]'
-                      : 'bg-[var(--sp-surface)] text-[var(--text-muted)]'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
 
       {/* ── Active Tab View with Reduced-Motion-Safe Transitions ── */}
       <AnimatePresence mode="wait">

@@ -15,6 +15,7 @@ import {
   MapPin,
   Bell,
   Calendar,
+  ChevronLeft,
   ChevronRight,
   X,
   GraduationCap,
@@ -506,19 +507,19 @@ export function StudentDashboardTab({
 
           <button
             type="button"
-            onClick={() => onNavigateTab('my_results')}
+            onClick={() => onNavigateTab('results')}
             className="flex-1 p-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/70 transition-colors text-left cursor-pointer group focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] flex items-center justify-center shrink-0">
-                <Award className="w-4 h-4" />
+                <Trophy className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-heading font-bold text-[var(--sp-ink)] group-hover:text-[var(--sp-emerald-text)] transition-colors truncate">
-                  My Results &amp; Social Poster
+                  All Results &amp; Trophy
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
-                  Download &amp; share achievement poster
+                  Explore event rankings &amp; standings
                 </div>
               </div>
             </div>
@@ -528,7 +529,7 @@ export function StudentDashboardTab({
       </div>
 
       {/* Row 1.5: Notable Stars Sliding Full Cards (Distinct Gradients) & My Results */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-5 items-stretch">
         {/* Card 1: Notable Stars — Full Card Carousel (each star has its own card & gradient) */}
         <div
           aria-label="Notable Stars"
@@ -536,12 +537,12 @@ export function StudentDashboardTab({
           onMouseLeave={() => setIsCarouselPaused(false)}
           onTouchStart={() => setIsCarouselPaused(true)}
           onTouchEnd={() => setIsCarouselPaused(false)}
-          className="space-y-2 min-w-0"
+          className="space-y-2 lg:space-y-0 min-w-0 flex flex-col"
         >
           <div
             ref={carouselRef}
             onScroll={handleCarouselScroll}
-            className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1"
+            className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory lg:flex-1"
           >
             {loopedStars.map((star, idx) => {
               const realIdx = idx % displayStars.length;
@@ -549,7 +550,7 @@ export function StudentDashboardTab({
               return (
                 <section
                   key={star.id}
-                  className={`snap-start shrink-0 ${displayStars.length > 1 ? 'w-[90%]' : 'w-full'} relative overflow-hidden rounded-[22px] border border-[#af9e81]/30 shadow-lg min-h-[187px] p-5 text-[#FFFDF5] flex flex-col justify-between gap-3`}
+                  className={`snap-start shrink-0 ${displayStars.length > 1 ? 'w-[90%] lg:w-full' : 'w-full'} relative overflow-hidden rounded-[22px] border border-[#af9e81]/30 shadow-lg min-h-[187px] p-5 text-[#FFFDF5] flex flex-col justify-between gap-3`}
                   style={{ backgroundImage: cardGradient }}
                 >
                   <div className="pointer-events-none absolute -top-10 right-[-36px] w-[102px] h-[89px] rounded-full bg-[#fdfbd4]/25" aria-hidden="true" />
@@ -559,19 +560,41 @@ export function StudentDashboardTab({
                       <Star className="w-3 h-3 fill-white" />
                       Notable Stars
                     </span>
-                    {!star.isPlaceholder ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllStarsModal(true)}
-                        className="text-[11px] font-heading font-bold text-[#FFD23F] hover:underline cursor-pointer"
-                      >
-                        View all ({displayStars.length})
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-heading font-semibold text-[#FFF8E7]/70">
-                        Preview
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {displayStars.length > 1 && (
+                        <div className="hidden lg:inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => scrollToStar((activeStarIdx - 1 + displayStars.length) % displayStars.length)}
+                            aria-label="Previous star"
+                            className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer transition-colors"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => scrollToStar((activeStarIdx + 1) % displayStars.length)}
+                            aria-label="Next star"
+                            className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer transition-colors"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      {!star.isPlaceholder ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllStarsModal(true)}
+                          className="text-[11px] font-heading font-bold text-[#FFD23F] hover:underline cursor-pointer"
+                        >
+                          View all ({displayStars.length})
+                        </button>
+                      ) : (
+                        <span className="text-[10px] font-heading font-semibold text-[#FFF8E7]/70">
+                          Preview
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="relative z-10 flex items-end justify-between gap-3">
@@ -608,7 +631,7 @@ export function StudentDashboardTab({
           </div>
 
           {displayStars.length > 1 && (
-            <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Notable Stars Slides">
+            <div className="flex lg:hidden items-center justify-center gap-1.5" role="tablist" aria-label="Notable Stars Slides">
               {displayStars.map((_, idx) => (
                 <button
                   key={idx}
@@ -628,7 +651,7 @@ export function StudentDashboardTab({
         <button
           type="button"
           onClick={() => onNavigateTab('my_results')}
-          className="relative overflow-hidden rounded-[22px] border border-[#36322d]/40 shadow-lg min-h-[117px] p-5 text-[#FFFDF5] text-left flex items-center justify-between gap-4 cursor-pointer group active:scale-[0.98] transition-transform"
+          className="relative overflow-hidden rounded-[22px] border border-[#36322d]/40 shadow-lg min-h-[117px] lg:min-h-[187px] lg:h-full p-5 text-[#FFFDF5] text-left flex items-center justify-between gap-4 cursor-pointer group active:scale-[0.98] transition-transform"
           style={{ backgroundImage: 'linear-gradient(172deg, rgb(14, 31, 24) 8%, rgb(30, 66, 52) 54%, rgb(10, 23, 17) 92%)' }}
         >
           <div className="pointer-events-none absolute -left-12 top-14 w-[102px] h-[89px] rounded-full bg-[#fdfbd4]/25" aria-hidden="true" />
@@ -720,8 +743,8 @@ export function StudentDashboardTab({
       </section>
 
       {/* Row 2: Latest Results (7 cols) + Top Colleges (5 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="lg:col-span-7 rounded-[22px] lg:rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <section className="lg:col-span-7 rounded-[22px] lg:rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] overflow-hidden shadow-sm flex flex-col">
           <div className="px-5 py-4 border-b border-[var(--sp-border)] flex items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
@@ -738,7 +761,7 @@ export function StudentDashboardTab({
           </div>
 
           {displayedLatestResults.length === 0 ? (
-            <div className="p-10 text-center text-xs text-[var(--text-muted)] font-sans">
+            <div className="flex-1 p-10 flex items-center justify-center text-center text-xs text-[var(--text-muted)] font-sans">
               No results have been officially published yet.
             </div>
           ) : (

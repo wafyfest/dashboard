@@ -170,10 +170,10 @@ export function StudentAllResultsTab({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left 8 cols: Published Results Ledger */}
+      <div className="space-y-5">
+        {/* Published Results Ledger */}
         <section
-          className={`lg:col-span-8 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
+          className={`rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
             !showAllSectionsOnMobile && mobileSubView !== 'events' ? 'hidden lg:block' : ''
           }`}
         >
@@ -300,40 +300,38 @@ export function StudentAllResultsTab({
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="font-heading font-semibold">Event</TableHead>
-                  <TableHead className="font-heading font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-amber-400" />
-                      1st Place
-                    </span>
-                  </TableHead>
-                  <TableHead className="font-heading font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
-                      2nd Place
-                    </span>
-                  </TableHead>
-                  <TableHead className="font-heading font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-orange-500" />
-                      3rd Place
-                    </span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {publishedResults.length === 0 ? (
+          {publishedResults.length === 0 ? (
+            <div className="hidden md:block p-10 text-center text-xs text-[var(--text-muted)] font-sans bg-[var(--sp-surface)]">
+              No published results match your filter.
+            </div>
+          ) : (
+            <div className="hidden md:block overflow-x-auto">
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-8 text-[var(--text-muted)] text-xs font-sans">
-                      No published results match your filter.
-                    </TableCell>
+                    <TableHead className="font-heading font-semibold">Event</TableHead>
+                    <TableHead className="font-heading font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-400" />
+                        1st Place
+                      </span>
+                    </TableHead>
+                    <TableHead className="font-heading font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-slate-400" />
+                        2nd Place
+                      </span>
+                    </TableHead>
+                    <TableHead className="font-heading font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-orange-500" />
+                        3rd Place
+                      </span>
+                    </TableHead>
                   </TableRow>
-                ) : (
-                  publishedResults.map(res => (
+                </TableHeader>
+                <TableBody>
+                  {publishedResults.map(res => (
                     <TableRow key={res.id}>
                       <TableCell className="font-heading font-semibold text-[var(--sp-ink)]">
                         {res.item?.name_eng || res.item?.name}
@@ -363,16 +361,16 @@ export function StudentAllResultsTab({
                         </span>
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </section>
 
-        {/* Right 4 cols: College Championship Trophy */}
+        {/* College Championship Trophy (placed under Published Event Results) */}
         <section
-          className={`lg:col-span-4 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
+          className={`rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
             !showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden lg:block' : ''
           }`}
         >
@@ -390,45 +388,76 @@ export function StudentAllResultsTab({
             {leaderboard.map((entry, idx) => {
               const isUserCol = userAfflNo !== undefined && Number(entry.college.affl_no) === Number(userAfflNo);
               const filterKey = entry.college.short_name || entry.college.code || entry.college.name;
+              const isFirst = idx === 0;
+              const isSecond = idx === 1;
+              const isThird = idx === 2;
+
+              const rowBg = isUserCol
+                ? 'bg-[var(--sp-emerald-soft)]'
+                : isFirst
+                ? 'bg-amber-500/10 hover:bg-amber-500/15'
+                : isSecond
+                ? 'bg-slate-400/10 hover:bg-slate-400/15'
+                : isThird
+                ? 'bg-orange-500/8 hover:bg-orange-500/12'
+                : 'hover:bg-[var(--sp-subtle)]/40';
+
+              const leftAccent = isFirst
+                ? 'border-l-4 border-l-amber-400'
+                : isSecond
+                ? 'border-l-4 border-l-slate-400'
+                : isThird
+                ? 'border-l-4 border-l-orange-500'
+                : 'border-l-4 border-l-transparent';
+
               return (
                 <button
                   key={entry.college.id || idx}
                   type="button"
                   onClick={() => handleSelectCollege(filterKey)}
-                  className={`w-full px-5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                    isUserCol ? 'bg-[var(--sp-emerald-soft)]' : 'hover:bg-[var(--sp-subtle)]/40'
-                  }`}
+                  className={`w-full px-5 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left ${
+                    isFirst ? 'py-4' : isSecond || isThird ? 'py-3.5' : 'py-2.5'
+                  } ${leftAccent} ${rowBg}`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs font-mono shrink-0 ${
-                        idx === 0
-                          ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/35'
-                          : idx === 1
-                          ? 'bg-neutral-500/15 text-[var(--text-primary)] border border-neutral-500/25'
-                          : idx === 2
-                          ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/25'
-                          : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)]'
+                      className={`flex items-center justify-center font-mono shrink-0 ${
+                        isFirst
+                          ? 'w-8 h-8 rounded-xl bg-amber-400 text-[#2D1B06] font-black text-xs shadow-xs'
+                          : isSecond
+                          ? 'w-7 h-7 rounded-xl bg-slate-300/50 dark:bg-slate-600/40 text-[var(--sp-ink)] border border-slate-400/40 font-extrabold text-xs'
+                          : isThird
+                          ? 'w-7 h-7 rounded-xl bg-orange-500/20 text-orange-700 dark:text-orange-300 border border-orange-500/40 font-extrabold text-xs'
+                          : 'w-6 h-6 rounded-lg bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)] font-bold text-[11px]'
                       }`}
                     >
-                      {idx + 1}
+                      #{idx + 1}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-heading font-bold text-xs text-[var(--sp-ink)] flex items-center gap-1.5">
+                      <div className={`font-heading text-[var(--sp-ink)] flex items-center gap-1.5 ${
+                        isFirst ? 'font-black text-sm' : isSecond || isThird ? 'font-extrabold text-xs' : 'font-bold text-xs'
+                      }`}>
                         <span className="truncate">{entry.college.code || entry.college.short_name}</span>
+                        {isFirst && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/25 text-[var(--sp-gold-text)] font-bold uppercase tracking-wider shrink-0">
+                            1st
+                          </span>
+                        )}
                         {isUserCol && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--sp-emerald)] text-white font-semibold shrink-0">
                             Mine
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[160px] font-sans">
+                      <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[200px] sm:max-w-xs font-sans">
                         {entry.college.name}
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
+                    <div className={`font-mono font-black tabular-nums ${
+                      isFirst ? 'text-base text-[var(--sp-gold-text)]' : isSecond || isThird ? 'text-sm text-[var(--sp-ink)]' : 'text-xs text-[var(--sp-ink)]'
+                    }`}>
                       {entry.points}
                     </div>
                     <div className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
