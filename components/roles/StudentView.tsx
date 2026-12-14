@@ -82,15 +82,15 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const [copiedField, setCopiedField] = useState<'chest' | 'cic' | null>(null);
   const [showQuickLookup, setShowQuickLookup] = useState(false);
   const [selectedCollegeFilter, setSelectedCollegeFilter] = useState<string>('');
-  const [portalThemePreset, setPortalThemePreset] = useState<'sunlit' | 'emerald' | 'indigo'>(() => {
+  const [portalThemePreset, setPortalThemePreset] = useState<'sunlit' | 'emerald' | 'blue'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('wsf_student_color_theme');
-      if (saved === 'emerald' || saved === 'indigo' || saved === 'sunlit') return saved;
+      if (saved === 'emerald' || saved === 'blue' || saved === 'sunlit') return saved;
     }
     return 'emerald';
   });
 
-  const handleSelectColorTheme = (preset: 'sunlit' | 'emerald' | 'indigo') => {
+  const handleSelectColorTheme = (preset: 'sunlit' | 'emerald' | 'blue') => {
     setPortalThemePreset(preset);
     if (typeof window !== 'undefined') {
       localStorage.setItem('wsf_student_color_theme', preset);
@@ -140,29 +140,29 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
           } as React.CSSProperties)
         : undefined;
     }
-    if (portalThemePreset === 'indigo') {
+    if (portalThemePreset === 'blue') {
       return theme === 'dark'
         ? ({
-            '--sp-canvas': '#080a14',
-            '--sp-surface': '#101426',
-            '--sp-subtle': '#181e38',
-            '--sp-ink': '#eef2ff',
-            '--sp-emerald': '#6366f1',
-            '--sp-emerald-hover': '#4f46e5',
-            '--sp-emerald-soft': 'rgba(99, 102, 241, 0.16)',
-            '--sp-emerald-text': '#a5b4fc',
-            '--sp-border': 'rgba(165, 180, 252, 0.16)',
+            '--sp-canvas': '#09090B',
+            '--sp-surface': '#111622',
+            '--sp-subtle': '#192133',
+            '--sp-ink': '#F8FAFC',
+            '--sp-emerald': '#3B82F6',
+            '--sp-emerald-hover': '#2563EB',
+            '--sp-emerald-soft': 'rgba(59, 130, 246, 0.16)',
+            '--sp-emerald-text': '#93C5FD',
+            '--sp-border': 'rgba(255, 255, 255, 0.1)',
           } as React.CSSProperties)
         : ({
-            '--sp-canvas': '#f5f6fb',
-            '--sp-surface': '#ffffff',
-            '--sp-subtle': '#e8ebf7',
-            '--sp-ink': '#161b33',
-            '--sp-emerald': '#4338ca',
-            '--sp-emerald-hover': '#3730a3',
-            '--sp-emerald-soft': 'rgba(67, 56, 202, 0.1)',
-            '--sp-emerald-text': '#312e81',
-            '--sp-border': 'rgba(67, 56, 202, 0.16)',
+            '--sp-canvas': '#F5F8FC',
+            '--sp-surface': '#FFFFFF',
+            '--sp-subtle': '#E8EFFA',
+            '--sp-ink': '#0F172A',
+            '--sp-emerald': '#1D4ED8',
+            '--sp-emerald-hover': '#1E40AF',
+            '--sp-emerald-soft': 'rgba(29, 78, 216, 0.1)',
+            '--sp-emerald-text': '#1E3A8A',
+            '--sp-border': 'rgba(29, 78, 216, 0.16)',
           } as React.CSSProperties);
     }
     return undefined;
@@ -1179,7 +1179,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                       [
                         { id: 'emerald', label: 'Emerald', swatch: 'bg-[#0F5132]' },
                         { id: 'sunlit', label: 'Sunlit', swatch: 'bg-[#FFB800]' },
-                        { id: 'indigo', label: 'Indigo', swatch: 'bg-[#4338CA]' },
+                        { id: 'blue', label: 'Blue', swatch: 'bg-[#1D4ED8]' },
                       ] as const
                     ).map((opt) => {
                       const active = portalThemePreset === opt.id;

@@ -65,7 +65,7 @@ function StudentPageInner() {
     return (
       <DashboardLayout
         portalTitle="Student Portal"
-        roleBadge="Student Viewer"
+        roleBadge=""
         navItems={navItems}
         activeItemId={activeTab}
         onSelectNavItem={(id) => handleTabChange(id as StudentTab)}
@@ -79,7 +79,7 @@ function StudentPageInner() {
   return (
     <DashboardLayout
       portalTitle="Student Portal"
-      roleBadge="Student Viewer"
+      roleBadge=""
       navItems={navItems}
       activeItemId={activeTab}
       onSelectNavItem={(id) => handleTabChange(id as StudentTab)}
@@ -98,7 +98,7 @@ export default function StudentPage() {
       fallback={
         <DashboardLayout
           portalTitle="Student Portal"
-          roleBadge="Student Viewer"
+          roleBadge=""
           navItems={navItems}
           activeItemId="dashboard"
           onSelectNavItem={() => {}}

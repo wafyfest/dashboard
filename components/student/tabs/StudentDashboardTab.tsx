@@ -230,15 +230,17 @@ export function StudentDashboardTab({
         };
       });
     }
-    return [1, 2, 3, 4, 5].map((num) => ({
-      isPlaceholder: true,
-      id: `placeholder-${num}`,
-      name: `Notable Star #${num}`,
-      eventName: 'Top Point Contributor',
-      prizeLine: 'Prize & Grade • Awaiting Results',
-      collegeName: '14th Wafy Arts Fest',
-      cic: null,
-    }));
+    return [
+      {
+        isPlaceholder: true,
+        id: 'placeholder-empty',
+        name: 'Awaiting Results',
+        eventName: '',
+        prizeLine: '',
+        collegeName: 'Stars appear as results are published',
+        cic: null,
+      },
+    ];
   }, [notableStars, studentCollege]);
 
   const loopedStars = useMemo(() => {

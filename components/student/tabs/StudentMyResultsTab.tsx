@@ -121,7 +121,7 @@ export function StudentMyResultsTab({
           <div className="relative flex-1 w-full">
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
             <input
-              type="text"
+              type="search"
               placeholder="Lookup by Chest No, CIC No or Student Name..."
               value={guestSearchQuery}
               onChange={e => setGuestSearchQuery(e.target.value)}
@@ -256,20 +256,11 @@ export function StudentMyResultsTab({
               const isFirst = res.rank === 1;
               const isSecond = res.rank === 2;
               const isThird = res.rank === 3;
-              const topBar = isFirst
-                ? 'bg-amber-400'
-                : isSecond
-                ? 'bg-slate-400'
-                : isThird
-                ? 'bg-orange-500'
-                : 'bg-[var(--sp-emerald)]';
-
               return (
                 <div
                   key={res.id}
                   className="border border-[var(--sp-border)] bg-[var(--sp-surface)] rounded-2xl flex flex-col justify-between overflow-hidden shadow-sm"
                 >
-                  <div className={`h-1 w-full ${topBar}`} />
                   <div className="p-5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span

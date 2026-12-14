@@ -191,7 +191,7 @@ export function StudentAllResultsTab({
               <div className="relative w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
                 <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Filter by event or college..."
@@ -395,29 +395,17 @@ export function StudentAllResultsTab({
               const rowBg = isUserCol
                 ? 'bg-[var(--sp-emerald-soft)]'
                 : isFirst
-                ? 'bg-amber-500/10 hover:bg-amber-500/15'
-                : isSecond
-                ? 'bg-slate-400/10 hover:bg-slate-400/15'
-                : isThird
-                ? 'bg-orange-500/8 hover:bg-orange-500/12'
+                ? 'bg-amber-500/8 hover:bg-amber-500/12'
                 : 'hover:bg-[var(--sp-subtle)]/40';
-
-              const leftAccent = isFirst
-                ? 'border-l-4 border-l-amber-400'
-                : isSecond
-                ? 'border-l-4 border-l-slate-400'
-                : isThird
-                ? 'border-l-4 border-l-orange-500'
-                : 'border-l-4 border-l-transparent';
 
               return (
                 <button
                   key={entry.college.id || idx}
                   type="button"
                   onClick={() => handleSelectCollege(filterKey)}
-                  className={`w-full px-5 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left ${
+                  className={`w-full px-5 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
                     isFirst ? 'py-4' : isSecond || isThird ? 'py-3.5' : 'py-2.5'
-                  } ${leftAccent} ${rowBg}`}
+                  } ${rowBg}`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span
