@@ -21,7 +21,8 @@ import {
   FileText,
   SlidersHorizontal,
   Receipt,
-  CalendarClock
+  CalendarClock,
+  CheckCircle2
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
@@ -42,6 +43,7 @@ const VALID_ADMIN_TABS = new Set<string>([
   'prefest_registrations',
   'special_events',
   'event_registrations',
+  'final_participants',
   'colleges',
   'college_registrations',
   'volunteers',
@@ -70,6 +72,7 @@ const navItems: NavItem[] = [
   // Delegations & Rosters
   { id: 'college_registrations', label: 'College Delegations', icon: Users, group: 'Registrations' },
   { id: 'event_registrations', label: 'Participant Rosters', icon: Layers, group: 'Registrations' },
+  { id: 'final_participants', label: 'Final Participants', icon: CheckCircle2, group: 'Registrations' },
   { id: 'prefest_registrations', label: 'Pre-Fest Registrations', icon: Sparkles, group: 'Registrations' },
   { id: 'volunteers', label: 'Volunteer Force', icon: HeartHandshake, group: 'Registrations' },
   { id: 'blocked_students', label: 'Student Blocklist', icon: UserX, group: 'Registrations' },

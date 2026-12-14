@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Student, College, Registration, FestSettings, HallTicketMode, Schedule } from '../types/fest';
+import { Student, College, Registration, FestSettings, HallTicketMode, Schedule, isScreeningEvent } from '../types/fest';
 
 interface GenerateAdmitCardOptions {
   student: Student;
@@ -551,9 +551,12 @@ export async function generateAdmitCardPdf({
   doc.text('Signature of Principal', photoX + photoW / 2, 144.5, { align: 'center' });
 
   // 6. Registered Events Table
+  const screeningFilteredRegs = registrations.filter(
+    r => !isScreeningEvent(r.item) || r.screening_status === 'qualified'
+  );
   const modeRegs = activeMode === 'both'
-    ? registrations
-    : registrations.filter(r => {
+    ? screeningFilteredRegs
+    : screeningFilteredRegs.filter(r => {
         const m = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
         const isOnstage = m === 'onstage' || m === 'on_stage' || m === 'on stage';
         return activeMode === 'onstage' ? isOnstage : !isOnstage;

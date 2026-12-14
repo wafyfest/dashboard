@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   Lock
 } from 'lucide-react';
-import { Student, College, Registration, FestSettings, Schedule } from '@/lib/types/fest';
+import { Student, College, Registration, FestSettings, Schedule, Item, isScreeningEvent } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { createClient } from '@/lib/supabase/client';
 import { generateAdmitCardPdf } from '@/lib/utils/admitCardPdf';
@@ -94,11 +94,26 @@ export function AdmitCardTable({
   const [selectedDownloadMode, setSelectedDownloadMode] = useState<'both' | 'offstage' | 'onstage'>('both');
   const effectiveHallTicketMode = hallTicketMode === 'both' ? selectedDownloadMode : hallTicketMode;
 
-  // Filter registrations according to effective Hall Ticket mode
+  // Filter registrations according to screening qualification & effective Hall Ticket mode
   const modeFilteredRegistrations = useMemo(() => {
-    if (effectiveHallTicketMode === 'both') return registrations || [];
-    return (registrations || []).filter(r => {
-      const mode = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
+    const itemsById = new Map<number, Item>();
+    festService.getItems().forEach(it => {
+      const idNum = Number(it.item_id ?? it.id);
+      if (!Number.isNaN(idNum)) itemsById.set(idNum, it);
+    });
+
+    const eligibleRegs = (registrations || []).filter(r => {
+      const item = r.item || itemsById.get(Number(r.item_id));
+      if (isScreeningEvent(item) && r.screening_status !== 'qualified') {
+        return false;
+      }
+      return true;
+    });
+
+    if (effectiveHallTicketMode === 'both') return eligibleRegs;
+    return eligibleRegs.filter(r => {
+      const item = r.item || itemsById.get(Number(r.item_id));
+      const mode = (item?.mode || (r as any).mode || '').toLowerCase().trim();
       const isOnstage = mode === 'onstage' || mode === 'on_stage' || mode === 'on stage';
       return effectiveHallTicketMode === 'onstage' ? isOnstage : !isOnstage;
     });

@@ -46,6 +46,7 @@ import { BlockedStudentsTab } from '../admin/tabs/BlockedStudentsTab';
 import { BroadcastAlertsTab } from '../admin/tabs/BroadcastAlertsTab';
 import { EventsScheduleTab } from '../admin/tabs/EventsScheduleTab';
 import { EventRegistrationsTab } from '../admin/tabs/EventRegistrationsTab';
+import { FinalParticipantsTab } from '../admin/tabs/FinalParticipantsTab';
 import { SystemLogsTab } from '../admin/tabs/SystemLogsTab';
 import { PreFestEventsTab } from '../admin/tabs/PreFestEventsTab';
 import { AppealsTab } from '../admin/tabs/AppealsTab';
@@ -70,6 +71,7 @@ export type AdminTab =
   | 'prefest_registrations'
   | 'special_events' // backward compat
   | 'event_registrations'
+  | 'final_participants'
   | 'colleges'
   | 'college_registrations'
   | 'volunteers'
@@ -371,6 +373,9 @@ export function AdminView({ activeTab: controlledTab, onTabChange }: AdminViewPr
 
       {/* 3.1. EVENT-WISE ALL COLLEGES REGISTRATIONS TAB */}
       {activeTab === 'event_registrations' && <EventRegistrationsTab />}
+
+      {/* 3.2. FINAL PARTICIPANTS LIST TAB (ON-STAGE & GENERAL, SCREENING QUALIFIED ONLY) */}
+      {activeTab === 'final_participants' && <FinalParticipantsTab />}
 
       {/* 4. COLLEGE CONTROLS TAB */}
       {activeTab === 'colleges' && renderCollegesCard()}

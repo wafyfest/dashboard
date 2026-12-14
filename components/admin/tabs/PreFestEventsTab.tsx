@@ -52,6 +52,7 @@ import {
   ScreeningStatus,
   isSubmissionEvent,
   isScreeningEvent,
+  isNoLinkScreeningEvent,
   isSpecialGroupEvent,
   getEffectiveStageMode
 } from '@/lib/types/fest';
@@ -1317,6 +1318,10 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                                 </span>
                               )}
                             </div>
+                          ) : isNoLinkScreeningEvent(ev) ? (
+                            <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                              Online Screening (No Link)
+                            </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-400">
                               Pending Link
@@ -1331,12 +1336,13 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                           );
                           const screenStatus = (reg.screening_status || matchingRegs.find(r => r.screening_status)?.screening_status || 'pending') as ScreeningStatus;
                           const hasValidSub = Boolean(sub?.file_url && sub.file_url.trim());
+                          const canReview = hasValidSub || isNoLinkScreeningEvent(ev);
 
                           return (
                             <TableCell className="text-center align-middle">
                               <div className="flex flex-col items-center gap-1.5">
                                 <ScreeningStatusBadge status={screenStatus} size="sm" />
-                                {hasValidSub ? (
+                                {canReview ? (
                                   <button
                                     type="button"
                                     onClick={() => openScreeningModal(ev || (reg as any), reg, matchingRegs, rosterParticipants, sub)}

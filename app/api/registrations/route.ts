@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
-import { EventDeadlineSetting, isSpecialGroupEvent } from '@/lib/types/fest';
+import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -381,6 +381,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Submission-gated rule: qualification requires an uploaded submission/video link
+      // (except for online screening events that do not require link submission)
       if (status === 'qualified') {
         const { data: targetRegs, error: fetchErr } = await auth.db
           .from('registrations')
@@ -392,7 +393,21 @@ export async function POST(req: NextRequest) {
         }
 
         if (targetRegs && targetRegs.length > 0) {
+          const itemIds = Array.from(new Set(targetRegs.map(r => Number(r.item_id)).filter(n => !Number.isNaN(n))));
+          const { data: evRows } = await auth.db
+            .from('events')
+            .select('id, item_id, item_code, name_eng, phase, category')
+            .in('item_id', itemIds);
+
+          const evByItemId = new Map<number, any>();
+          (evRows || []).forEach(ev => evByItemId.set(Number(ev.item_id), ev));
+
           for (const reg of targetRegs) {
+            const evRow = evByItemId.get(Number(reg.item_id));
+            if (isNoLinkScreeningEvent(evRow)) {
+              continue;
+            }
+
             const { data: subEntry } = await auth.db
               .from('submission_entries')
               .select('id, file_url')
@@ -404,26 +419,18 @@ export async function POST(req: NextRequest) {
 
             let hasValidSub = Boolean(subEntry?.file_url && subEntry.file_url.trim());
 
-            if (!hasValidSub) {
-              const { data: evRow } = await auth.db
-                .from('events')
-                .select('id')
-                .eq('item_id', reg.item_id)
+            if (!hasValidSub && evRow?.id) {
+              const { data: pfSub } = await auth.db
+                .from('prefest_submissions')
+                .select('id, youtube_url')
+                .eq('event_id', evRow.id)
+                .eq('college_affl_no', reg.college_affl_no)
+                .not('youtube_url', 'is', null)
+                .limit(1)
                 .maybeSingle();
 
-              if (evRow?.id) {
-                const { data: pfSub } = await auth.db
-                  .from('prefest_submissions')
-                  .select('id, youtube_url')
-                  .eq('event_id', evRow.id)
-                  .eq('college_affl_no', reg.college_affl_no)
-                  .not('youtube_url', 'is', null)
-                  .limit(1)
-                  .maybeSingle();
-
-                if (pfSub?.youtube_url && pfSub.youtube_url.trim()) {
-                  hasValidSub = true;
-                }
+              if (pfSub?.youtube_url && pfSub.youtube_url.trim()) {
+                hasValidSub = true;
               }
             }
 

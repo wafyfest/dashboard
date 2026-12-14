@@ -335,12 +335,49 @@ export function isScreeningEvent(item?: { is_screening?: boolean | null } | null
 }
 
 /**
+ * Returns true for online screening events that do NOT require video/link submission
+ * (Debate, Encounter, and Spot Translation A-M Aliya).
+ */
+export function isNoLinkScreeningEvent(
+  item?: {
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    phase?: string | null;
+    category?: string | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  const code = String(item.item_code || item.code || '').trim().toUpperCase();
+  if (code === 'TN029' || code === 'AN058' || code === 'AN059' || code === 'AN060') {
+    return true;
+  }
+  const name = String(item.name_eng || item.name || '').trim().toLowerCase();
+  const phase = String(item.phase || item.category || '').trim().toLowerCase();
+  if (name.includes('debate') || name.includes('encounter')) return true;
+  if (name.includes('spot translation') && phase.includes('aliya')) return true;
+  return false;
+}
+
+/**
  * Returns true if colleges must submit a digital/video link prior to judging
- * (either a Submission event or a Pre-Fest Screening event).
+ * (either a Submission event or a Pre-Fest Screening event that requires link upload).
  */
 export function requiresPreFestSubmission(
-  item?: { is_submission?: boolean | null; is_screening?: boolean | null; mode?: string | null } | null
+  item?: {
+    is_submission?: boolean | null;
+    is_screening?: boolean | null;
+    mode?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    phase?: string | null;
+    category?: string | null;
+  } | null
 ): boolean {
+  if (isNoLinkScreeningEvent(item)) return false;
   return isSubmissionEvent(item) || isScreeningEvent(item);
 }
 

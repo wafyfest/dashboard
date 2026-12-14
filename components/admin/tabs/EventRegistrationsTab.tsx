@@ -40,6 +40,7 @@ import {
   getEffectiveStageMode,
   isSubmissionEvent,
   isScreeningEvent,
+  isNoLinkScreeningEvent,
   getItemParticipantBounds,
   isSpecialGroupEvent,
   requiresPreFestSubmission
@@ -148,18 +149,18 @@ export function EventRegistrationsTab() {
       const isInstitutional = (r.chest_no && r.chest_no.startsWith('COL-')) || isSpecialGroupEvent(evt);
       const stu = isInstitutional
         ? ({
-            id: `col-entry-${r.college_affl_no}-${itmId}`,
-            name: col?.name || `College #${r.college_affl_no}`,
-            full_name: `${col?.name || `College #${r.college_affl_no}`} (Institutional Entry)`,
-            chest_no: r.chest_no || `COL-${r.college_affl_no}`,
-            cic_no: null as any,
-            college_affl_no: Number(r.college_affl_no),
-            class: 'College Entry',
-            phase: 'Special',
-          } as Student)
+          id: `col-entry-${r.college_affl_no}-${itmId}`,
+          name: col?.name || `College #${r.college_affl_no}`,
+          full_name: `${col?.name || `College #${r.college_affl_no}`} (Institutional Entry)`,
+          chest_no: r.chest_no || `COL-${r.college_affl_no}`,
+          cic_no: null as any,
+          college_affl_no: Number(r.college_affl_no),
+          class: 'College Entry',
+          phase: 'Special',
+        } as Student)
         : (findStudentByIdentifier(students, r.cic_no || r.chest_no, r.college_affl_no) ||
-           (r.cic_no ? studentMap.get(String(r.cic_no).toLowerCase()) : undefined) ||
-           (r.chest_no ? studentMap.get(r.chest_no.toLowerCase()) : undefined));
+          (r.cic_no ? studentMap.get(String(r.cic_no).toLowerCase()) : undefined) ||
+          (r.chest_no ? studentMap.get(r.chest_no.toLowerCase()) : undefined));
 
       const lateRow = lateRegistrations.find(
         l => Number(l.item_id) === itmId && l.chest_no === r.chest_no
@@ -261,7 +262,7 @@ export function EventRegistrationsTab() {
     target: EnrolledParticipantRow,
     status: ScreeningStatus
   ) => {
-    if (status === 'qualified') {
+    if (status === 'qualified' && !isNoLinkScreeningEvent(item)) {
       const sub = findSubmissionForParticipant(item, target);
       if (!sub?.file_url || !sub.file_url.trim()) {
         alert('Cannot qualify participant: Video or submission link has not been uploaded yet.');
@@ -638,8 +639,8 @@ export function EventRegistrationsTab() {
         ? 'On Stage (Screening)'
         : 'On Stage'
       : isSubmissionEvent(itm) || itm.is_submission
-      ? 'Off Stage (Submission)'
-      : 'Off Stage';
+        ? 'Off Stage (Submission)'
+        : 'Off Stage';
 
     const rows = participants.map(p => {
       const chestNo = p.registration.chest_no || getCanonicalChestNo(p.student) || '—';
@@ -696,8 +697,8 @@ export function EventRegistrationsTab() {
             ? 'On Stage (Screening)'
             : 'On Stage'
           : isSubmissionEvent(itm) || itm.is_submission
-          ? 'Off Stage (Submission)'
-          : 'Off Stage'
+            ? 'Off Stage (Submission)'
+            : 'Off Stage'
         : '—';
 
       rows.push([
@@ -830,17 +831,16 @@ export function EventRegistrationsTab() {
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer ${
-                    statusFilter === st
-                      ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className={`px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer ${statusFilter === st
+                    ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
                 >
                   {st === 'All'
                     ? `All (${items.length})`
                     : st === 'Registered'
-                    ? `Registered (${totalRegisteredEvents})`
-                    : `No Entries (${items.length - totalRegisteredEvents})`}
+                      ? `Registered (${totalRegisteredEvents})`
+                      : `No Entries (${items.length - totalRegisteredEvents})`}
                 </button>
               ))}
             </div>
@@ -852,21 +852,20 @@ export function EventRegistrationsTab() {
                   key={m}
                   type="button"
                   onClick={() => setModeFilter(m)}
-                  className={`px-2 py-1 rounded text-xs font-semibold capitalize transition-all cursor-pointer ${
-                    modeFilter === m
-                      ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className={`px-2 py-1 rounded text-xs font-semibold capitalize transition-all cursor-pointer ${modeFilter === m
+                    ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
                 >
                   {m === 'All'
                     ? 'All Modes'
                     : m === 'onstage'
-                    ? 'On Stage'
-                    : m === 'offstage'
-                    ? 'Off Stage'
-                    : m === 'screening'
-                    ? 'Screening'
-                    : 'Submission'}
+                      ? 'On Stage'
+                      : m === 'offstage'
+                        ? 'Off Stage'
+                        : m === 'screening'
+                          ? 'Screening'
+                          : 'Submission'}
                 </button>
               ))}
             </div>
@@ -882,11 +881,10 @@ export function EventRegistrationsTab() {
                 key={ph}
                 type="button"
                 onClick={() => setPhaseFilter(ph)}
-                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all border shrink-0 cursor-pointer ${
-                  phaseFilter.toLowerCase() === ph.toLowerCase()
-                    ? 'bg-[var(--f-saffron)] text-[#090d1a] border-[var(--f-saffron)] font-bold shadow-xs'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
-                }`}
+                className={`px-2.5 py-1 rounded text-xs font-semibold transition-all border shrink-0 cursor-pointer ${phaseFilter.toLowerCase() === ph.toLowerCase()
+                  ? 'bg-[var(--f-saffron)] text-[#090d1a] border-[var(--f-saffron)] font-bold shadow-xs'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                  }`}
               >
                 {ph}
               </button>
@@ -919,20 +917,18 @@ export function EventRegistrationsTab() {
             return (
               <div
                 key={itmId || item.id}
-                className={`rounded-xl border transition-all bg-[var(--bg-surface)] overflow-hidden ${
-                  isExpanded
-                    ? 'border-[var(--f-saffron)]/50 ring-1 ring-[var(--f-saffron)]/30 [box-shadow:var(--shadow-card),var(--glass-highlight)]'
-                    : 'border-[var(--border-subtle)] hover:border-[var(--border-medium)]'
-                }`}
+                className={`rounded-xl border transition-all bg-[var(--bg-surface)] overflow-hidden ${isExpanded
+                  ? 'border-[var(--f-saffron)]/50 ring-1 ring-[var(--f-saffron)]/30 [box-shadow:var(--shadow-card),var(--glass-highlight)]'
+                  : 'border-[var(--border-subtle)] hover:border-[var(--border-medium)]'
+                  }`}
               >
                 {/* Event Row Header */}
                 <div
                   onClick={() => toggleExpand(itmId)}
-                  className={`p-3 sm:p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 cursor-pointer select-none transition-colors ${
-                    isExpanded
-                      ? 'bg-[var(--bg-subtle)]/75 border-b border-[var(--border-subtle)]'
-                      : 'hover:bg-[var(--bg-hover)]'
-                  }`}
+                  className={`p-3 sm:p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 cursor-pointer select-none transition-colors ${isExpanded
+                    ? 'bg-[var(--bg-subtle)]/75 border-b border-[var(--border-subtle)]'
+                    : 'hover:bg-[var(--bg-hover)]'
+                    }`}
                 >
                   {/* Left: Arrow + Code + Event Name + Metadata Badges */}
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -940,11 +936,10 @@ export function EventRegistrationsTab() {
                     <button
                       type="button"
                       aria-label={isExpanded ? 'Collapse registered students' : 'Expand registered students'}
-                      className={`w-6 h-6 rounded flex items-center justify-center shrink-0 transition-transform duration-150 ${
-                        isExpanded
-                          ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs rotate-90'
-                          : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                      }`}
+                      className={`w-6 h-6 rounded flex items-center justify-center shrink-0 transition-transform duration-150 ${isExpanded
+                        ? 'bg-[var(--f-saffron)] text-[#090d1a] font-bold shadow-xs rotate-90'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                        }`}
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1026,11 +1021,10 @@ export function EventRegistrationsTab() {
                         const allLinked = linkedCount === totalTargets && totalTargets > 0;
                         return (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border font-mono ${
-                              allLinked
-                                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-                            }`}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border font-mono ${allLinked
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                              }`}
                             title={`${linkedCount} of ${totalTargets} pre-fest ${isGroup ? 'college teams' : 'entries'} have submitted a URL`}
                           >
                             {linkedCount}/{totalTargets} Links
@@ -1288,16 +1282,14 @@ export function EventRegistrationsTab() {
                                       <div className="inline-flex flex-col items-center gap-0.5">
                                         {p.isLate ? (
                                           <span
-                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold border ${
-                                              p.fineTier === 'super_fine'
-                                                ? 'border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                                                : 'border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                            }`}
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold border ${p.fineTier === 'super_fine'
+                                              ? 'border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                              : 'border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                              }`}
                                           >
                                             <span
-                                              className={`w-1.5 h-1.5 rounded-full ${
-                                                p.fineTier === 'super_fine' ? 'bg-rose-500' : 'bg-amber-500'
-                                              }`}
+                                              className={`w-1.5 h-1.5 rounded-full ${p.fineTier === 'super_fine' ? 'bg-rose-500' : 'bg-amber-500'
+                                                }`}
                                             />
                                             {p.fineTier === 'super_fine'
                                               ? `Super Fine ₹${(p.fineAmount ?? 1000).toLocaleString('en-IN')}`
@@ -1351,9 +1343,10 @@ export function EventRegistrationsTab() {
                                     {/* Screening Shortlist Decision */}
                                     {isScreeningEvent(item) && (() => {
                                       const hasValidSub = Boolean(subEntry?.file_url && subEntry.file_url.trim());
+                                      const canReview = hasValidSub || isNoLinkScreeningEvent(item);
                                       return (
                                         <TableCell className="py-2.5 align-middle text-center">
-                                          {hasValidSub ? (
+                                          {canReview ? (
                                             <div className="flex flex-col items-center gap-1.5">
                                               <ScreeningStatusBadge status={screenStatus} size="sm" />
                                               <button
@@ -1444,8 +1437,8 @@ export function EventRegistrationsTab() {
                   selectedModalStatus === 'qualified'
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : selectedModalStatus === 'eliminated'
-                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                    : 'bg-amber-600 hover:bg-amber-700 text-white'
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                      : 'bg-amber-600 hover:bg-amber-700 text-white'
                 }
               >
                 {isSavingDecision ? (
@@ -1572,18 +1565,16 @@ export function EventRegistrationsTab() {
                 <button
                   type="button"
                   onClick={() => setSelectedModalStatus('qualified')}
-                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
-                    selectedModalStatus === 'qualified'
-                      ? 'border-emerald-500 bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-500'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-emerald-500/40 text-[var(--text-secondary)]'
-                  }`}
+                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${selectedModalStatus === 'qualified'
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-500'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-emerald-500/40 text-[var(--text-secondary)]'
+                    }`}
                 >
                   <CheckCircle2
-                    className={`w-4 h-4 mt-0.5 shrink-0 ${
-                      selectedModalStatus === 'qualified'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-[var(--text-muted)]'
-                    }`}
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${selectedModalStatus === 'qualified'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[var(--text-muted)]'
+                      }`}
                   />
                   <div>
                     <div className="font-bold text-xs">Qualify</div>
@@ -1597,18 +1588,16 @@ export function EventRegistrationsTab() {
                 <button
                   type="button"
                   onClick={() => setSelectedModalStatus('eliminated')}
-                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
-                    selectedModalStatus === 'eliminated'
-                      ? 'border-rose-500 bg-rose-500/15 text-rose-950 dark:text-rose-100 ring-1 ring-rose-500'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-rose-500/40 text-[var(--text-secondary)]'
-                  }`}
+                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${selectedModalStatus === 'eliminated'
+                    ? 'border-rose-500 bg-rose-500/15 text-rose-950 dark:text-rose-100 ring-1 ring-rose-500'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-rose-500/40 text-[var(--text-secondary)]'
+                    }`}
                 >
                   <XCircle
-                    className={`w-4 h-4 mt-0.5 shrink-0 ${
-                      selectedModalStatus === 'eliminated'
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-[var(--text-muted)]'
-                    }`}
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${selectedModalStatus === 'eliminated'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-[var(--text-muted)]'
+                      }`}
                   />
                   <div>
                     <div className="font-bold text-xs">Eliminate</div>
@@ -1622,18 +1611,16 @@ export function EventRegistrationsTab() {
                 <button
                   type="button"
                   onClick={() => setSelectedModalStatus('pending')}
-                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
-                    selectedModalStatus === 'pending'
-                      ? 'border-amber-500 bg-amber-500/15 text-amber-950 dark:text-amber-100 ring-1 ring-amber-500'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-amber-500/40 text-[var(--text-secondary)]'
-                  }`}
+                  className={`p-2.5 rounded-lg border text-left flex items-start gap-2.5 transition-all cursor-pointer ${selectedModalStatus === 'pending'
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-950 dark:text-amber-100 ring-1 ring-amber-500'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-amber-500/40 text-[var(--text-secondary)]'
+                    }`}
                 >
                   <RotateCcw
-                    className={`w-4 h-4 mt-0.5 shrink-0 ${
-                      selectedModalStatus === 'pending'
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-[var(--text-muted)]'
-                    }`}
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${selectedModalStatus === 'pending'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-[var(--text-muted)]'
+                      }`}
                   />
                   <div>
                     <div className="font-bold text-xs">Pending</div>
