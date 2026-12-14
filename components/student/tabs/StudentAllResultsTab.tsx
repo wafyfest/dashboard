@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
-import { Trophy, Search, Medal } from 'lucide-react';
+import { Trophy, Search, Medal, X } from 'lucide-react';
 
 interface StudentAllResultsTabProps {
   results: any[];
@@ -13,215 +13,434 @@ interface StudentAllResultsTabProps {
     silver: number;
     bronze: number;
   }>;
+  userAfflNo?: number;
+  initialCollegeFilter?: string;
+  onClearCollegeFilter?: () => void;
+  forcedMobileSubView?: 'events' | 'trophy';
+  showAllSectionsOnMobile?: boolean;
 }
 
 export function StudentAllResultsTab({
   results,
   leaderboard,
+  userAfflNo,
+  initialCollegeFilter = '',
+  onClearCollegeFilter,
+  forcedMobileSubView,
+  showAllSectionsOnMobile = false,
 }: StudentAllResultsTabProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const publishedResults = useMemo(() => {
-    const base = results.filter(r => r.published);
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(r => {
-      const eventName = String(r.item?.name_eng || r.item?.name || '').toLowerCase();
-      const c1 = String(r.first_reg?.college?.name || r.first_reg?.college?.short_name || r.first_reg?.college?.code || '').toLowerCase();
-      const c2 = String(r.second_reg?.college?.name || r.second_reg?.college?.short_name || r.second_reg?.college?.code || '').toLowerCase();
-      const c3 = String(r.third_reg?.college?.name || r.third_reg?.college?.short_name || r.third_reg?.college?.code || '').toLowerCase();
-      return eventName.includes(q) || c1.includes(q) || c2.includes(q) || c3.includes(q);
+  const [searchQuery, setSearchQuery] = useState(initialCollegeFilter);
+  const [phaseFilter, setPhaseFilter] = useState<string>('all');
+  const [internalMobileSubView, setInternalMobileSubView] = useState<'events' | 'trophy'>('events');
+  const mobileSubView = forcedMobileSubView ?? internalMobileSubView;
+  const setMobileSubView = (v: 'events' | 'trophy') => {
+    setInternalMobileSubView(v);
+  };
+
+  useEffect(() => {
+    if (initialCollegeFilter) {
+      setSearchQuery(initialCollegeFilter);
+      setMobileSubView('events');
+    }
+  }, [initialCollegeFilter]);
+
+  const availablePhases = useMemo(() => {
+    const set = new Set<string>();
+    results.forEach(r => {
+      if (r.published && (r.item?.phase || r.item?.category)) {
+        set.add(String(r.item?.phase || r.item?.category));
+      }
     });
-  }, [results, searchQuery]);
+    return Array.from(set);
+  }, [results]);
+
+  const publishedEvents = useMemo(() => {
+    const byItem = new Map<
+      string,
+      {
+        id: string;
+        item: any;
+        firstCollege: string;
+        firstNames: string;
+        secondCollege: string;
+        secondNames: string;
+        thirdCollege: string;
+        thirdNames: string;
+      }
+    >();
+
+    const extractWinner = (row: any, reg: any) => {
+      const college =
+        row?.college?.code ||
+        row?.college?.short_name ||
+        row?.college?.name ||
+        reg?.college?.code ||
+        reg?.college?.short_name ||
+        reg?.college?.name ||
+        '—';
+      const regNames = reg?.participants
+        ?.map((p: any) => p.full_name || p.name)
+        .filter(Boolean)
+        .join(', ');
+      const rowName = row?.student?.full_name || row?.student?.name;
+      const names = regNames || rowName || (row?.chest_no ? `Chest #${row.chest_no}` : '—');
+      return { college, names };
+    };
+
+    const pubRows = results.filter(r => r.published);
+    for (const r of pubRows) {
+      const itemKey = String(r.item_id ?? r.item?.item_id ?? r.id);
+      if (!byItem.has(itemKey)) {
+        const eventRows = pubRows.filter(x => String(x.item_id ?? x.item?.item_id ?? x.id) === itemKey);
+        const r1 = eventRows.find(x => Number(x.rank) === 1);
+        const r2 = eventRows.find(x => Number(x.rank) === 2);
+        const r3 = eventRows.find(x => Number(x.rank) === 3);
+        const w1 = extractWinner(r1, r.first_reg);
+        const w2 = extractWinner(r2, r.second_reg);
+        const w3 = extractWinner(r3, r.third_reg);
+        byItem.set(itemKey, {
+          id: itemKey,
+          item: r.item,
+          firstCollege: w1.college,
+          firstNames: w1.names,
+          secondCollege: w2.college,
+          secondNames: w2.names,
+          thirdCollege: w3.college,
+          thirdNames: w3.names,
+        });
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    return Array.from(byItem.values()).filter(ev => {
+      if (phaseFilter !== 'all') {
+        const ph = String(ev.item?.phase || ev.item?.category || '');
+        if (ph !== phaseFilter) return false;
+      }
+      if (!q) return true;
+      const eventName = String(ev.item?.name_eng || ev.item?.name || '').toLowerCase();
+      return (
+        eventName.includes(q) ||
+        ev.firstCollege.toLowerCase().includes(q) ||
+        ev.secondCollege.toLowerCase().includes(q) ||
+        ev.thirdCollege.toLowerCase().includes(q) ||
+        ev.firstNames.toLowerCase().includes(q) ||
+        ev.secondNames.toLowerCase().includes(q) ||
+        ev.thirdNames.toLowerCase().includes(q)
+      );
+    });
+  }, [results, searchQuery, phaseFilter]);
+
+  const publishedResults = publishedEvents;
+
+  const handleSelectCollege = (collegeKey: string) => {
+    setSearchQuery(collegeKey);
+    setMobileSubView('events');
+  };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Left 8 cols: Published Results Ledger */}
-      <section className="lg:col-span-8 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm">
-        <div className="px-5 py-4 border-b border-[var(--sp-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
-              <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
-              <span>Published Event Results</span>
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
-              Officially finalized competition rankings &amp; grade points
-            </p>
-          </div>
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Filter by event or college..."
-              aria-label="Filter published results"
-              className="w-full pl-8 pr-3 py-2 text-xs bg-[var(--sp-subtle)] border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
-            />
-          </div>
+    <div className="space-y-4">
+      {/* Mobile Sub-View Switcher (hidden when controlled or showing all sections stacked) */}
+      {!forcedMobileSubView && !showAllSectionsOnMobile && (
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)]">
+          <button
+            type="button"
+            onClick={() => setMobileSubView('events')}
+            className={`min-h-[40px] rounded-xl text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              mobileSubView === 'events'
+                ? 'bg-[var(--sp-surface)] text-[var(--sp-emerald-text)] shadow-xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Medal className="w-3.5 h-3.5" />
+            <span>Event Results ({publishedResults.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSubView('trophy')}
+            className={`min-h-[40px] rounded-xl text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              mobileSubView === 'trophy'
+                ? 'bg-[var(--sp-surface)] text-[var(--sp-gold-text)] shadow-xs'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>College Trophy ({leaderboard.length})</span>
+          </button>
         </div>
+      )}
 
-        {/* Mobile Stacked Podium Cards (zero horizontal scroll) */}
-        <div className="md:hidden divide-y divide-[var(--sp-border)]">
-          {publishedResults.length === 0 ? (
-            <div className="py-8 px-4 text-center text-[var(--text-muted)] text-xs font-sans">
-              Results will appear here as soon as they are officially ratified.
-            </div>
-          ) : (
-            publishedResults.map(res => (
-              <div key={res.id} className="p-4 space-y-2.5">
-                <div className="font-heading font-bold text-sm text-[var(--sp-ink)]">
-                  {res.item?.name}
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold shrink-0">
-                      <span className="w-2 h-2 rounded-full bg-amber-400" />
-                      1st: {res.first_reg?.college?.code || res.first_reg?.college?.short_name || '—'}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
-                      {res.first_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold shrink-0">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" />
-                      2nd: {res.second_reg?.college?.code || res.second_reg?.college?.short_name || '—'}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
-                      {res.second_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold shrink-0">
-                      <span className="w-2 h-2 rounded-full bg-orange-500" />
-                      3rd: {res.third_reg?.college?.code || res.third_reg?.college?.short_name || '—'}
-                    </span>
-                    <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
-                      {res.third_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || '—'}
-                    </span>
-                  </div>
-                </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left 8 cols: Published Results Ledger */}
+        <section
+          className={`lg:col-span-8 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
+            !showAllSectionsOnMobile && mobileSubView !== 'events' ? 'hidden lg:block' : ''
+          }`}
+        >
+          <div className="px-5 py-4 border-b border-[var(--sp-border)] space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+                  <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
+                  <span>Published Event Results</span>
+                </h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+                  Officially finalized competition rankings &amp; grade points
+                </p>
               </div>
-            ))
-          )}
-        </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Filter by event or college..."
+                  aria-label="Filter published results"
+                  className="w-full pl-8 pr-8 py-2 text-xs bg-[var(--sp-subtle)]/70 border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      onClearCollegeFilter?.();
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--sp-ink)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
 
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="font-heading font-semibold">Event</TableHead>
-                <TableHead className="font-heading font-semibold">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-400" />
-                    1st Place
-                  </span>
-                </TableHead>
-                <TableHead className="font-heading font-semibold">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-slate-400" />
-                    2nd Place
-                  </span>
-                </TableHead>
-                <TableHead className="font-heading font-semibold">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-orange-500" />
-                    3rd Place
-                  </span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {publishedResults.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center py-8 text-[var(--text-muted)] text-xs font-sans">
-                    Results will appear here as soon as they are officially ratified.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                publishedResults.map(res => (
-                  <TableRow key={res.id}>
-                    <TableCell className="font-heading font-semibold text-[var(--sp-ink)]">
-                      {res.item?.name}
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-heading font-bold text-[var(--sp-gold-text)]">
-                        {res.first_reg?.college?.code || res.first_reg?.college?.short_name || '—'}
-                      </div>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                        {res.first_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ')}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-heading font-bold text-[var(--sp-ink)]">
-                        {res.second_reg?.college?.code || res.second_reg?.college?.short_name || '—'}
-                      </div>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                        {res.second_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
-                        {res.third_reg?.college?.code || res.third_reg?.college?.short_name || '—'}
-                      </div>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans">
-                        {res.third_reg?.participants?.map((p: any) => p.name || p.full_name).join(', ') || ''}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      {/* Right 4 cols: College Championship Trophy */}
-      <section className="lg:col-span-4 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm">
-        <div className="px-5 py-4 border-b border-[var(--sp-border)]">
-          <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
-            <span>College Championship Trophy</span>
-          </h3>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
-            Aggregate leaderboard points table
-          </p>
-        </div>
-
-        <div className="divide-y divide-[var(--sp-border)]">
-          {leaderboard.map((entry, idx) => (
-            <div key={entry.college.id || idx} className="px-5 py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs font-mono shrink-0 ${
-                    idx === 0
-                      ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/35'
-                      : idx === 1
-                      ? 'bg-neutral-500/15 text-[var(--sp-ink)] border border-neutral-500/25'
-                      : idx === 2
-                      ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/25'
-                      : 'text-[var(--text-muted)]'
+            {/* Horizontal Phase Filter Chips */}
+            {availablePhases.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPhaseFilter('all')}
+                  className={`px-3 py-1 rounded-full text-[11px] font-heading font-bold shrink-0 cursor-pointer transition-colors ${
+                    phaseFilter === 'all'
+                      ? 'bg-[var(--sp-emerald)] text-white'
+                      : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  {idx + 1}
-                </span>
-                <div className="min-w-0">
-                  <div className="font-heading font-bold text-xs text-[var(--sp-ink)] truncate">
-                    {entry.college.code || entry.college.short_name}
+                  All Categories
+                </button>
+                {availablePhases.map(ph => (
+                  <button
+                    key={ph}
+                    type="button"
+                    onClick={() => setPhaseFilter(ph)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-heading font-bold shrink-0 cursor-pointer transition-colors ${
+                      phaseFilter === ph
+                        ? 'bg-[var(--sp-emerald)] text-white'
+                        : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {ph}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Stacked Podium Cards (zero horizontal scroll) */}
+          <div className="md:hidden divide-y divide-[var(--sp-border)]">
+            {publishedResults.length === 0 ? (
+              <div className="py-8 px-4 text-center text-[var(--text-muted)] text-xs font-sans">
+                No published results match your filter.
+              </div>
+            ) : (
+              publishedResults.map(res => (
+                <div key={res.id} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-heading font-bold text-sm text-[var(--sp-ink)]">
+                      {res.item?.name_eng || res.item?.name}
+                    </div>
+                    {res.item?.phase && (
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--sp-subtle)] text-[10px] font-heading font-semibold text-[var(--text-secondary)] shrink-0">
+                        {res.item.phase}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[150px] font-sans">
-                    {entry.college.name}
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold shrink-0">
+                        <span className="w-2 h-2 rounded-full bg-amber-400" />
+                        1st: {res.firstCollege}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                        {res.firstNames}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold shrink-0">
+                        <span className="w-2 h-2 rounded-full bg-slate-400" />
+                        2nd: {res.secondCollege}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                        {res.secondNames}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold shrink-0">
+                        <span className="w-2 h-2 rounded-full bg-orange-500" />
+                        3rd: {res.thirdCollege}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                        {res.thirdNames}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="font-black font-mono tabular-nums text-[var(--sp-ink)] text-sm shrink-0">
-                {entry.points}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+              ))
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="font-heading font-semibold">Event</TableHead>
+                  <TableHead className="font-heading font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      1st Place
+                    </span>
+                  </TableHead>
+                  <TableHead className="font-heading font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      2nd Place
+                    </span>
+                  </TableHead>
+                  <TableHead className="font-heading font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-orange-500" />
+                      3rd Place
+                    </span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {publishedResults.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center py-8 text-[var(--text-muted)] text-xs font-sans">
+                      No published results match your filter.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  publishedResults.map(res => (
+                    <TableRow key={res.id}>
+                      <TableCell className="font-heading font-semibold text-[var(--sp-ink)]">
+                        {res.item?.name_eng || res.item?.name}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-heading font-bold text-[var(--sp-gold-text)]">
+                          {res.firstCollege}
+                        </div>
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                          {res.firstNames}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-heading font-bold text-[var(--sp-ink)]">
+                          {res.secondCollege}
+                        </div>
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                          {res.secondNames}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
+                          {res.thirdCollege}
+                        </div>
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                          {res.thirdNames}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+
+        {/* Right 4 cols: College Championship Trophy */}
+        <section
+          className={`lg:col-span-4 rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
+            !showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden lg:block' : ''
+          }`}
+        >
+          <div className="px-5 py-4 border-b border-[var(--sp-border)]">
+            <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
+              <span>College Championship Trophy</span>
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+              Tap a college to filter its event wins
+            </p>
+          </div>
+
+          <div className="divide-y divide-[var(--sp-border)]">
+            {leaderboard.map((entry, idx) => {
+              const isUserCol = userAfflNo !== undefined && Number(entry.college.affl_no) === Number(userAfflNo);
+              const filterKey = entry.college.short_name || entry.college.code || entry.college.name;
+              return (
+                <button
+                  key={entry.college.id || idx}
+                  type="button"
+                  onClick={() => handleSelectCollege(filterKey)}
+                  className={`w-full px-5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    isUserCol ? 'bg-[var(--sp-emerald-soft)]' : 'hover:bg-[var(--sp-subtle)]/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs font-mono shrink-0 ${
+                        idx === 0
+                          ? 'bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] border border-[var(--sp-gold)]/35'
+                          : idx === 1
+                          ? 'bg-neutral-500/15 text-[var(--text-primary)] border border-neutral-500/25'
+                          : idx === 2
+                          ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/25'
+                          : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] border border-[var(--sp-border)]'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-heading font-bold text-xs text-[var(--sp-ink)] flex items-center gap-1.5">
+                        <span className="truncate">{entry.college.code || entry.college.short_name}</span>
+                        {isUserCol && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-[var(--sp-emerald)] text-white font-semibold shrink-0">
+                            Mine
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate max-w-[160px] font-sans">
+                        {entry.college.name}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
+                      {entry.points}
+                    </div>
+                    <div className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                      {entry.gold}G • {entry.silver}S • {entry.bronze}B
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

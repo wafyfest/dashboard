@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import confetti from 'canvas-confetti';
 import {
   Sparkles,
   Search,
@@ -23,8 +24,11 @@ interface StudentMyResultsTabProps {
   handleGuestLookup: (e: React.FormEvent) => void;
   guestLookupError?: string | null;
   myResults: any[];
+  students?: Student[];
   openPosterForResult: (res: any) => void;
 }
+
+type MedalFilter = 'all' | '1' | '2' | '3';
 
 export function StudentMyResultsTab({
   targetStu,
@@ -35,11 +39,48 @@ export function StudentMyResultsTab({
   handleGuestLookup,
   guestLookupError,
   myResults,
+  students = [],
   openPosterForResult,
 }: StudentMyResultsTabProps) {
+  const [medalFilter, setMedalFilter] = useState<MedalFilter>('all');
+
   const goldCount = myResults.filter(r => Number(r.rank) === 1).length;
   const silverCount = myResults.filter(r => Number(r.rank) === 2).length;
   const bronzeCount = myResults.filter(r => Number(r.rank) === 3).length;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const hasWins = goldCount + silverCount + bronzeCount > 0;
+    const celebratedKey = `wsf_celebrated_${targetStu?.id || targetStu?.cic_no || 'guest'}`;
+    if (hasWins && targetStu && !sessionStorage.getItem(celebratedKey)) {
+      sessionStorage.setItem(celebratedKey, '1');
+      confetti({
+        particleCount: 45,
+        spread: 60,
+        origin: { y: 0.7 },
+        colors: ['#FFB800', '#FFD23F', '#E62E2D', '#2D1B06'],
+      });
+    }
+  }, [goldCount, silverCount, bronzeCount, targetStu]);
+
+  const suggestions = useMemo(() => {
+    const q = guestSearchQuery.trim().toLowerCase();
+    if (q.length < 2 || students.length === 0) return [];
+    return students
+      .filter(s => {
+        const name = String(s.full_name || s.name || '').toLowerCase();
+        const chest = String(s.chest_no || '').toLowerCase();
+        const cic = String(s.cic_no || s.admission_no || '').toLowerCase();
+        return name.includes(q) || chest.includes(q) || cic.includes(q);
+      })
+      .slice(0, 5);
+  }, [guestSearchQuery, students]);
+
+  const filteredResults = useMemo(() => {
+    if (medalFilter === 'all') return myResults;
+    return myResults.filter(r => String(r.rank) === medalFilter);
+  }, [myResults, medalFilter]);
 
   return (
     <div className="space-y-6">
@@ -74,7 +115,7 @@ export function StudentMyResultsTab({
         </div>
       </div>
 
-      {/* Participant Lookup Bar */}
+      {/* Participant Lookup Bar with Instant Autocomplete */}
       <div className="rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-4 space-y-3 shadow-sm">
         <form onSubmit={handleGuestLookup} className="flex flex-col sm:flex-row items-center gap-2.5">
           <div className="relative flex-1 w-full">
@@ -85,7 +126,7 @@ export function StudentMyResultsTab({
               value={guestSearchQuery}
               onChange={e => setGuestSearchQuery(e.target.value)}
               aria-label="Student lookup search"
-              className="w-full pl-10 pr-4 py-2.5 text-xs bg-[var(--sp-subtle)] border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
+              className="w-full pl-10 pr-4 py-2.5 text-xs bg-[var(--sp-subtle)]/70 border border-[var(--sp-border)] rounded-xl text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none font-sans"
             />
           </div>
           <button
@@ -96,6 +137,28 @@ export function StudentMyResultsTab({
             <span>Find Student</span>
           </button>
         </form>
+
+        {/* Instant Autocomplete Suggestions */}
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] mr-1">
+              Quick Select:
+            </span>
+            {suggestions.map((stu) => (
+              <button
+                key={stu.id || stu.cic_no}
+                type="button"
+                onClick={() => {
+                  setGuestStudent(stu);
+                  setGuestSearchQuery('');
+                }}
+                className="px-2.5 py-1 rounded-full bg-[var(--sp-subtle)] hover:bg-[var(--sp-gold-soft)] border border-[var(--sp-border)] text-[11px] font-heading font-semibold text-[var(--sp-ink)] transition-colors cursor-pointer"
+              >
+                #{getCanonicalChestNo(stu)} {stu.full_name || stu.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {guestLookupError && (
           <div className="flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
@@ -120,6 +183,7 @@ export function StudentMyResultsTab({
             </div>
             {guestStudent && (
               <button
+                type="button"
                 onClick={() => {
                   setGuestStudent(null);
                   setGuestSearchQuery('');
@@ -136,17 +200,43 @@ export function StudentMyResultsTab({
 
       {/* Published Honors Grid */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
             <Medal className="w-4 h-4 text-[var(--sp-emerald)]" />
             <span>Published Honors &amp; Prizes</span>
             <span className="text-xs px-2 py-0.5 rounded-full bg-[var(--sp-subtle)] text-[var(--text-secondary)] font-mono tabular-nums">
-              {myResults.length}
+              {filteredResults.length}
             </span>
           </h3>
+
+          {myResults.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: '1', label: '1st' },
+                  { id: '2', label: '2nd' },
+                  { id: '3', label: '3rd' },
+                ] as const
+              ).map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setMedalFilter(f.id)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-heading font-bold transition-colors cursor-pointer ${
+                    medalFilter === f.id
+                      ? 'bg-[var(--sp-emerald)] text-white'
+                      : 'bg-[var(--sp-surface)] border border-[var(--sp-border)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {myResults.length === 0 ? (
+        {filteredResults.length === 0 ? (
           <div className="border border-[var(--sp-border)] bg-[var(--sp-surface)] rounded-3xl p-10 text-center space-y-3 shadow-sm">
             <div className="w-12 h-12 rounded-2xl bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] mx-auto flex items-center justify-center">
               <Award className="w-6 h-6" />
@@ -162,7 +252,7 @@ export function StudentMyResultsTab({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {myResults.map(res => {
+            {filteredResults.map(res => {
               const isFirst = res.rank === 1;
               const isSecond = res.rank === 2;
               const isThird = res.rank === 3;
@@ -232,6 +322,7 @@ export function StudentMyResultsTab({
                   {res.published && Number(res.rank) >= 1 && Number(res.rank) <= 3 && (
                     <div className="p-3 bg-[var(--sp-subtle)]/70 border-t border-[var(--sp-border)]">
                       <button
+                        type="button"
                         onClick={() => openPosterForResult(res)}
                         className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[var(--sp-emerald)] hover:bg-[var(--sp-emerald-hover)] text-white font-heading font-bold text-xs transition-colors cursor-pointer active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
                       >

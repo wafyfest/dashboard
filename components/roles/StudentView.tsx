@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import {
@@ -9,8 +11,8 @@ import {
   Share2,
   Award,
   Trophy,
-  Sparkles,
   LogIn,
+  LogOut,
   Calendar,
   Ticket,
   Star,
@@ -18,10 +20,21 @@ import {
   Building2,
   Hash,
   LayoutDashboard,
+  Search,
+  ChevronRight,
+  FileText,
+  UserSearch,
+  Copy,
+  X,
+  Bell,
+  Sun,
+  Moon,
+  Palette,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
 import { Student, College, LeaderboardEntry, formatStudentCategory } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
+import { StudentBottomNav } from '@/components/student/StudentBottomNav';
 import {
   findStudentByIdentifier,
   getCanonicalChestNo,
@@ -32,7 +45,7 @@ import { StudentScheduleTab } from '../student/tabs/StudentScheduleTab';
 import { StudentMyResultsTab } from '../student/tabs/StudentMyResultsTab';
 import { StudentAllResultsTab } from '../student/tabs/StudentAllResultsTab';
 
-export type StudentTab = 'dashboard' | 'schedule' | 'my_results' | 'results';
+export type StudentTab = 'dashboard' | 'schedule' | 'my_results' | 'results' | 'pass';
 
 interface StudentViewProps {
   activeTab?: StudentTab;
@@ -40,6 +53,8 @@ interface StudentViewProps {
 }
 
 export function StudentView({ activeTab: controlledTab, onTabChange }: StudentViewProps = {}) {
+  const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
   const [internalTab, setInternalTab] = useState<StudentTab>('dashboard');
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = (tab: StudentTab) => {
@@ -65,6 +80,94 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const [resultsDisplayCount, setResultsDisplayCount] = useState(5);
   const [photoFailed, setPhotoFailed] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedField, setCopiedField] = useState<'chest' | 'cic' | null>(null);
+  const [showQuickLookup, setShowQuickLookup] = useState(false);
+  const [selectedCollegeFilter, setSelectedCollegeFilter] = useState<string>('');
+  const [portalThemePreset, setPortalThemePreset] = useState<'sunlit' | 'emerald' | 'indigo'>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('wsf_student_color_theme');
+      if (saved === 'emerald' || saved === 'indigo' || saved === 'sunlit') return saved;
+    }
+    return 'emerald';
+  });
+
+  const handleSelectColorTheme = (preset: 'sunlit' | 'emerald' | 'indigo') => {
+    setPortalThemePreset(preset);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('wsf_student_color_theme', preset);
+    }
+  };
+
+  const { currentCollegeAfflNo, currentRole, refreshKey, signOut, theme, toggleTheme } = useFest();
+
+  const themeOverrideStyle: React.CSSProperties | undefined = useMemo(() => {
+    if (portalThemePreset === 'sunlit') {
+      return theme === 'dark'
+        ? ({
+            '--sp-canvas': '#09090B',
+            '--sp-surface': '#141418',
+            '--sp-subtle': '#1F1F26',
+            '--sp-ink': '#FAFAFA',
+            '--sp-emerald': '#D97706',
+            '--sp-emerald-hover': '#B45309',
+            '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
+            '--sp-emerald-text': '#FBBF24',
+            '--sp-border': 'rgba(255, 255, 255, 0.1)',
+          } as React.CSSProperties)
+        : ({
+            '--sp-canvas': '#FFF8E7',
+            '--sp-surface': '#FFFDF5',
+            '--sp-subtle': '#FEF3C7',
+            '--sp-ink': '#2D1B06',
+            '--sp-emerald': '#D97706',
+            '--sp-emerald-hover': '#B45309',
+            '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
+            '--sp-emerald-text': '#92400E',
+            '--sp-border': 'rgba(245, 158, 11, 0.28)',
+          } as React.CSSProperties);
+    }
+    if (portalThemePreset === 'emerald') {
+      return theme === 'dark'
+        ? ({
+            '--sp-canvas': '#09090B',
+            '--sp-surface': '#121816',
+            '--sp-subtle': '#1A2420',
+            '--sp-ink': '#ECFDF5',
+            '--sp-emerald': '#10B981',
+            '--sp-emerald-hover': '#059669',
+            '--sp-emerald-soft': 'rgba(16, 185, 129, 0.14)',
+            '--sp-emerald-text': '#6EE7B7',
+            '--sp-border': 'rgba(255, 255, 255, 0.1)',
+          } as React.CSSProperties)
+        : undefined;
+    }
+    if (portalThemePreset === 'indigo') {
+      return theme === 'dark'
+        ? ({
+            '--sp-canvas': '#080a14',
+            '--sp-surface': '#101426',
+            '--sp-subtle': '#181e38',
+            '--sp-ink': '#eef2ff',
+            '--sp-emerald': '#6366f1',
+            '--sp-emerald-hover': '#4f46e5',
+            '--sp-emerald-soft': 'rgba(99, 102, 241, 0.16)',
+            '--sp-emerald-text': '#a5b4fc',
+            '--sp-border': 'rgba(165, 180, 252, 0.16)',
+          } as React.CSSProperties)
+        : ({
+            '--sp-canvas': '#f5f6fb',
+            '--sp-surface': '#ffffff',
+            '--sp-subtle': '#e8ebf7',
+            '--sp-ink': '#161b33',
+            '--sp-emerald': '#4338ca',
+            '--sp-emerald-hover': '#3730a3',
+            '--sp-emerald-soft': 'rgba(67, 56, 202, 0.1)',
+            '--sp-emerald-text': '#312e81',
+            '--sp-border': 'rgba(67, 56, 202, 0.16)',
+          } as React.CSSProperties);
+    }
+    return undefined;
+  }, [portalThemePreset, theme]);
 
   const [isPosterOpen, setIsPosterOpen] = useState(false);
   const [selectedPosterData, setSelectedPosterData] = useState<PosterInitialData>({
@@ -92,7 +195,18 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     }
   }, []);
 
-  const { currentCollegeAfflNo, currentRole, refreshKey } = useFest();
+  const [bulletinCount, setBulletinCount] = useState(0);
+
+  useEffect(() => {
+    const handleCount = (e: Event) => {
+      const customEvent = e as CustomEvent<{ count: number }>;
+      if (customEvent.detail && typeof customEvent.detail.count === 'number') {
+        setBulletinCount(customEvent.detail.count);
+      }
+    };
+    window.addEventListener('wsf_notices_count', handleCount);
+    return () => window.removeEventListener('wsf_notices_count', handleCount);
+  }, []);
 
   const students = useMemo(() => festService.getStudents(), [refreshKey]);
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
@@ -239,10 +353,107 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     return Array.from(studentPointsMap.values())
       .filter(s => s.points > 0)
       .sort((a, b) => b.points - a.points)
-      .slice(0, 4);
+      .slice(0, 5);
   }, [students, results, userAfflNo]);
 
-  const notableStars = serverNotableStars.length > 0 ? serverNotableStars : clientNotableStars;
+  // Fest-wide fallback when the student's own college has no published podium points yet
+  const festWideNotableStars = useMemo(() => {
+    const map = new Map<string, { student: Partial<Student>; points: number; golds: number; silvers: number; bronzes: number }>();
+
+    results.forEach(res => {
+      if (!res.published || !res.chest_no) return;
+      const pts = Number(res.points) || 0;
+      const rankNum = Number(res.rank) || 0;
+      if (pts <= 0 && (rankNum < 1 || rankNum > 3)) return;
+
+      const matchedStu =
+        findStudentByIdentifier(students, res.chest_no, res.college_affl_no ? Number(res.college_affl_no) : undefined) ||
+        findStudentByIdentifier(students, res.chest_no);
+      const stuObj: Partial<Student> = matchedStu || {
+        id: (res as any).student_id || `chest-${res.chest_no}`,
+        name: res.student?.full_name || res.student?.name || `Chest #${res.chest_no}`,
+        full_name: res.student?.full_name || res.student?.name,
+        chest_no: res.chest_no,
+        cic_no: res.student?.cic_no,
+        admission_no: res.student?.admission_no,
+        college_affl_no: res.college_affl_no ?? undefined,
+        college_id: res.college?.id,
+        phase: res.student?.phase || res.item?.phase,
+      };
+
+      const key = stuObj.id || String(stuObj.cic_no || res.chest_no);
+      const current = map.get(key) || { student: stuObj, points: 0, golds: 0, silvers: 0, bronzes: 0 };
+      current.points += pts;
+      if (rankNum === 1) current.golds += 1;
+      else if (rankNum === 2) current.silvers += 1;
+      else if (rankNum === 3) current.bronzes += 1;
+      map.set(key, current);
+    });
+
+    return Array.from(map.values())
+      .sort((a, b) => b.points - a.points || b.golds - a.golds)
+      .slice(0, 5);
+  }, [students, results]);
+
+  // Enrich notable stars with college name, photo CIC, and top winning event/prize/grade details (up to top 5)
+  const notableStars = useMemo(() => {
+    const primary = serverNotableStars.length > 0 ? serverNotableStars : clientNotableStars;
+    const seenKeys = new Set(
+      primary.map(s => String(s.student?.id || s.student?.cic_no || s.student?.chest_no || ''))
+    );
+    const combined = [...primary];
+    for (const fw of festWideNotableStars) {
+      if (combined.length >= 5) break;
+      const key = String(fw.student?.id || fw.student?.cic_no || fw.student?.chest_no || '');
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        combined.push(fw);
+      }
+    }
+    const base = combined.slice(0, 5);
+
+    return base.map((star) => {
+      const matchedFromList =
+        findStudentByIdentifier(students, String(star.student?.cic_no || star.student?.chest_no || star.student?.id || '')) ||
+        star.student;
+      const stu = { ...star.student, ...matchedFromList };
+      const col = colleges.find(
+        c => Number(c.affl_no) === Number(stu.college_affl_no || userAfflNo) || c.id === stu.college_id
+      );
+      const starChest = stu.chest_no ? String(stu.chest_no).trim() : '';
+      const wins = results
+        .filter(r => {
+          if (!r.published) return false;
+          const byChest = Boolean(starChest && r.chest_no && r.chest_no.trim() === starChest);
+          const byId = Boolean(stu.id && ((r as any).student_id === stu.id || r.student?.id === stu.id));
+          return byChest || byId;
+        })
+        .sort((a, b) => (Number(a.rank) || 99) - (Number(b.rank) || 99))
+        .slice(0, 3)
+        .map(r => ({
+          itemName: r.item?.name_eng || r.item?.name || 'Competition Event',
+          rank: Number(r.rank) || 0,
+          points: Number(r.points) || 0,
+          grade: r.grade && r.grade !== 'None' ? String(r.grade) : undefined,
+          prize:
+            Number(r.rank) === 1
+              ? '1st Prize'
+              : Number(r.rank) === 2
+              ? '2nd Prize'
+              : Number(r.rank) === 3
+              ? '3rd Prize'
+              : (r as any).prize || 'Merit',
+        }));
+
+      return {
+        ...star,
+        student: stu,
+        collegeName: col?.name || col?.short_name || studentCollege?.name || 'Wafy College',
+        collegeShort: col?.short_name || col?.code || studentCollege?.short_name || '',
+        topWins: wins,
+      };
+    });
+  }, [serverNotableStars, clientNotableStars, festWideNotableStars, students, colleges, userAfflNo, results, studentCollege]);
 
   const publishedResults = useMemo(() => {
     return results
@@ -281,6 +492,18 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     });
   }, [results, targetStu]);
 
+  const resultsTargetStu = guestStudent || targetStu || null;
+
+  const lookedUpResults = useMemo(() => {
+    if (!resultsTargetStu) return [];
+    return results.filter(r => {
+      if (!r.published) return false;
+      const isDirectChest = Boolean(r.chest_no && resultsTargetStu.chest_no && r.chest_no.trim() === resultsTargetStu.chest_no.trim());
+      const isStudentMatch = Boolean(resultsTargetStu.id && ((r as any).student_id === resultsTargetStu.id || r.student?.id === resultsTargetStu.id));
+      return isDirectChest || isStudentMatch;
+    });
+  }, [results, resultsTargetStu]);
+
   const handleGuestLookup = (e: React.FormEvent) => {
     e.preventDefault();
     const query = guestSearchQuery.trim();
@@ -290,6 +513,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     const matched = findStudentByIdentifier(students, query);
     if (matched) {
       setGuestStudent(matched);
+      setShowQuickLookup(false);
       return;
     }
 
@@ -309,6 +533,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         college_affl_no: matchedResult.college_affl_no,
         phase: matchedResult.student?.phase || 'General',
       } as Student);
+      setShowQuickLookup(false);
       return;
     }
 
@@ -349,6 +574,18 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     }
   };
 
+  const handleCopyIdentifier = (type: 'chest' | 'cic', value: string) => {
+    if (!value || value === '—') return;
+    navigator.clipboard.writeText(value).catch(() => {});
+    setCopiedField(type);
+    setTimeout(() => setCopiedField(null), 1800);
+  };
+
+  const handleSignOutStudent = async () => {
+    await signOut();
+    router.push('/student-login');
+  };
+
   const myTotalPoints = useMemo(
     () => myResults.reduce((sum, r) => sum + (Number(r.points) || 0), 0),
     [myResults]
@@ -367,206 +604,382 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const canonicalChest = targetStu ? getCanonicalChestNo(targetStu) : '—';
   const cicIdentifier = targetStu?.admission_no || targetStu?.cic_no;
   const photoUrl = cicIdentifier ? `/api/student-photo?cic=${encodeURIComponent(String(cicIdentifier))}` : null;
+  const displayName = targetStu?.full_name || targetStu?.name || (loggedInStudent ? 'Student Participant' : 'Guest Viewer');
 
   const portalTabs: Array<{ id: StudentTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'schedule', label: 'My Schedule', icon: Calendar, badge: targetStu ? studentSchedules.length : undefined },
     { id: 'my_results', label: 'My Results', icon: Award, badge: targetStu && myWinCount > 0 ? myWinCount : undefined },
     { id: 'results', label: 'All Results', icon: Trophy },
+    { id: 'pass', label: 'Digital Pass', icon: Ticket },
   ];
 
-  return (
-    <div className="student-portal-theme space-y-6">
-      {/* ── Two-Tone Digital Participant Pass ── */}
-      <section
-        aria-label="Participant Digital Pass"
-        className="relative overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--bg-surface)] shadow-xl"
-      >
-        <div
-          className="relative grid grid-cols-1 lg:grid-cols-12 text-white"
-          style={{ background: 'var(--sp-pass-bg)' }}
-        >
-          <TilePattern id="tiles-student-pass" className="text-emerald-200 opacity-[0.045]" />
-          <div
-            className="pointer-events-none absolute -top-24 left-1/3 w-80 h-80 rounded-full bg-emerald-400/10 blur-[110px]"
-            aria-hidden="true"
-          />
+  const handleCollegeSelectForResults = (collegeCode: string) => {
+    setSelectedCollegeFilter(collegeCode);
+    setActiveTab('results');
+  };
 
-          {/* Left 8 cols: Participant Identity */}
-          <div className="lg:col-span-8 relative z-10 p-4 sm:p-7 flex flex-col justify-between gap-4 sm:gap-5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-heading font-bold uppercase tracking-[0.12em] text-emerald-300/90">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <span>14th Wafy Arts Fest • Pass</span>
-              </div>
-              {loggedInStudent ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/15 text-emerald-200 text-[10px] sm:text-[11px] font-heading font-semibold border border-emerald-400/30">
-                  Verified Credential
-                </span>
+  return (
+    <div
+      className="student-portal-theme space-y-4 sm:space-y-6 select-none"
+      style={themeOverrideStyle}
+    >
+      {/* ── Native Mobile App Top Bar (replaces website Header on < md) ── */}
+      <header className="flex md:hidden items-center justify-between gap-3 px-0.5 pt-2.5">
+        {activeTab === 'dashboard' ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab('pass')}
+            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group active:scale-[0.98] transition-transform"
+          >
+            <div className="w-11 h-11 rounded-full bg-[var(--sp-pass-bg)] border-2 border-[var(--sp-gold)]/75 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+              {photoUrl && !photoFailed ? (
+                <img
+                  src={photoUrl}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                  onError={() => setPhotoFailed(true)}
+                />
               ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-200 text-[10px] sm:text-[11px] font-heading font-semibold border border-amber-400/30">
-                  Public Viewer
-                </span>
+                <GraduationCap className="w-5 h-5 text-[#FFD23F]" />
               )}
             </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-sans text-[var(--text-muted)] leading-none">
+                {loggedInStudent || guestStudent ? 'Hello,' : 'Welcome to'}
+              </div>
+              <div className="text-sm font-heading font-black text-[var(--sp-ink)] truncate mt-0.5 group-hover:text-[var(--sp-emerald-text)] transition-colors">
+                {loggedInStudent || guestStudent ? displayName : 'Wafy Arts Fest'}
+              </div>
+              {(loggedInStudent || guestStudent) && (
+                <div className="text-[10px] font-sans text-[var(--text-muted)] truncate mt-0.5 flex items-center gap-1">
+                  <span className="truncate">
+                    {studentCollege?.short_name || studentCollege?.name || (userAfflNo ? `College #${userAfflNo}` : 'Wafy Arts Fest')}
+                  </span>
+                  {cicIdentifier && (
+                    <span className="font-mono opacity-80 shrink-0">• CIC {cicIdentifier}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          </button>
+        ) : (
+          <div className="min-w-0 px-1">
+            <div className="text-[10px] font-heading font-bold uppercase tracking-wider text-[var(--sp-emerald-text)]">
+              14th Wafy Arts Fest
+            </div>
+            <h1 className="text-lg font-heading font-black text-[var(--sp-ink)] leading-tight truncate">
+              {activeTab === 'schedule'
+                ? 'My Schedule'
+                : activeTab === 'my_results'
+                ? 'My Results'
+                : activeTab === 'results'
+                ? 'Results & Trophy'
+                : 'Profile'}
+            </h1>
+          </div>
+        )}
 
-            <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">
-              <div className="relative w-14 h-14 sm:w-20 sm:h-20 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden shadow-lg">
-                {photoUrl && !photoFailed ? (
-                  <img
-                    src={photoUrl}
-                    alt={targetStu?.full_name || targetStu?.name || 'Student photo'}
-                    className="w-full h-full object-cover"
-                    onError={() => setPhotoFailed(true)}
-                  />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('wsf_open_notices'))}
+            aria-label="Festival Bulletins"
+            className="relative w-10 h-10 rounded-full bg-[var(--sp-surface)] border border-[var(--sp-border)] flex items-center justify-center text-[var(--sp-ink)] active:scale-95 transition-transform cursor-pointer shadow-xs"
+          >
+            <Bell className="w-4 h-4" />
+            {(bulletinCount > 0 || announcements.length > 0) && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--sp-crimson)] text-white text-[9px] font-mono font-bold flex items-center justify-center ring-2 ring-[var(--sp-canvas)]">
+                {bulletinCount > 0 ? bulletinCount : announcements.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+            className="w-10 h-10 rounded-full bg-[var(--sp-surface)] border border-[var(--sp-border)] flex items-center justify-center text-[var(--sp-ink)] active:scale-95 transition-transform cursor-pointer shadow-xs"
+          >
+            {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-[var(--sp-gold)]" />}
+          </button>
+        </div>
+      </header>
+
+      {/* ── Quick Guest Lookup Bar (toggled from Public Viewer or Pass tab) ── */}
+      {showQuickLookup && (
+        <div className="rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-3.5 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-heading font-bold text-[var(--sp-ink)] flex items-center gap-1.5">
+              <UserSearch className="w-3.5 h-3.5 text-[var(--sp-emerald)]" />
+              Find Participant by Chest No, CIC or Name
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowQuickLookup(false)}
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--sp-ink)] cursor-pointer"
+              aria-label="Close lookup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <form onSubmit={handleGuestLookup} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={guestSearchQuery}
+              onChange={(e) => {
+                setGuestSearchQuery(e.target.value);
+                if (guestLookupError) setGuestLookupError(null);
+              }}
+              placeholder="e.g. 412 or CIC number..."
+              className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl bg-[var(--sp-subtle)]/70 border border-[var(--sp-border)] text-[var(--sp-ink)] placeholder:text-[var(--text-muted)] focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 rounded-xl bg-[var(--sp-emerald)] hover:bg-[var(--sp-emerald-hover)] text-white text-xs font-heading font-bold shrink-0 cursor-pointer"
+            >
+              Find
+            </button>
+          </form>
+          {guestLookupError && (
+            <p className="text-[11px] text-[var(--sp-crimson)] font-sans">{guestLookupError}</p>
+          )}
+        </div>
+      )}
+
+      {/* ── Two-Tone Digital Participant Pass (Desktop md+ on all tabs except Pass; mobile uses unified sliding carousel on Overview) ── */}
+      {activeTab !== 'pass' && (
+        <section
+          aria-label="Participant Digital Pass"
+          className="hidden md:block relative overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-xl"
+        >
+          <div
+            className="relative grid grid-cols-1 lg:grid-cols-12 text-[#FFFDF5]"
+            style={{ background: 'var(--sp-pass-bg)' }}
+          >
+            <TilePattern id="tiles-student-pass" className="text-amber-200 opacity-[0.055]" />
+            <div
+              className="pointer-events-none absolute -top-24 left-1/3 w-80 h-80 rounded-full bg-[#FFB800]/15 blur-[110px]"
+              aria-hidden="true"
+            />
+
+            {/* Left 8 cols: Participant Identity */}
+            <div className="lg:col-span-8 relative z-10 p-4 sm:p-7 flex flex-col justify-between gap-4 sm:gap-5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-heading font-bold uppercase tracking-[0.12em] text-[#FFD23F]">
+                  <span className="w-2 h-2 rounded-full bg-[#E62E2D] animate-pulse shrink-0" />
+                  <span>14th Wafy Arts Fest • Pass</span>
+                </div>
+                {loggedInStudent ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFB800]/15 text-[#FFD23F] text-[10px] sm:text-[11px] font-heading font-semibold border border-[#FFB800]/35">
+                    Verified Credential
+                  </span>
                 ) : (
-                  <GraduationCap className="w-7 h-7 sm:w-8 sm:h-8 text-amber-300" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-[#FFF8E7] text-[10px] sm:text-[11px] font-heading font-semibold border border-white/20">
+                    {guestStudent ? 'Guest Lookup' : 'Public Viewer'}
+                  </span>
                 )}
               </div>
 
-              <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
-                <h1 className="text-xl sm:text-3xl font-heading font-black tracking-tight text-white leading-tight break-words">
-                  {targetStu?.full_name || targetStu?.name || (loggedInStudent ? 'Student Participant' : 'Student Portal')}
-                </h1>
+              <div className="flex items-start sm:items-center gap-3.5 sm:gap-5 min-w-0">
+                <div className="relative w-14 h-14 sm:w-20 sm:h-20 rounded-2xl bg-white/10 border border-[#FFD23F]/30 flex items-center justify-center shrink-0 overflow-hidden shadow-lg">
+                  {photoUrl && !photoFailed ? (
+                    <img
+                      src={photoUrl}
+                      alt={displayName}
+                      className="w-full h-full object-cover"
+                      onError={() => setPhotoFailed(true)}
+                    />
+                  ) : (
+                    <GraduationCap className="w-7 h-7 sm:w-8 sm:h-8 text-[#FFD23F]" />
+                  )}
+                </div>
 
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-emerald-100/80 font-sans">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-white/95">
-                    <Building2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="leading-snug">
-                      {studentCollege?.name ||
-                        (userAfflNo
-                          ? loggedInStudent?.college_name || `College #${userAfflNo}`
-                          : loggedInStudent
-                          ? 'Student College'
-                          : 'Open Fest Showcase')}
+                <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                  <h1 className="text-xl sm:text-3xl font-heading font-black tracking-tight text-[#FFFDF5] leading-tight break-words">
+                    {targetStu?.full_name || targetStu?.name || (loggedInStudent ? 'Student Participant' : 'Student Portal')}
+                  </h1>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-[#FFF8E7]/85 font-sans">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[#FFFDF5]">
+                      <Building2 className="w-3.5 h-3.5 text-[#FFD23F] shrink-0" />
+                      <span className="leading-snug">
+                        {studentCollege?.short_name ||
+                          studentCollege?.name ||
+                          (userAfflNo
+                            ? loggedInStudent?.college_name || `College #${userAfflNo}`
+                            : loggedInStudent
+                            ? 'Student College'
+                            : 'Open Fest Showcase')}
+                      </span>
                     </span>
-                    {studentCollege?.short_name && (
-                      <span className="text-emerald-200/70">({studentCollege.short_name})</span>
+
+                    {cicIdentifier && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyIdentifier('cic', String(cicIdentifier))}
+                        className="inline-flex items-center gap-1 font-mono text-[11px] text-[#FFF8E7] bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded-md border border-white/15 transition-colors cursor-pointer"
+                        title="Tap to copy CIC"
+                      >
+                        <Hash className="w-3 h-3 text-[#FFD23F]" />
+                        <span>{copiedField === 'cic' ? 'Copied!' : `CIC ${cicIdentifier}`}</span>
+                      </button>
                     )}
-                  </span>
 
-                  {cicIdentifier && (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-100 bg-white/10 px-2 py-0.5 rounded-md border border-white/15">
-                      <Hash className="w-3 h-3 text-emerald-300" />
-                      CIC {cicIdentifier}
-                    </span>
-                  )}
-
-                  {targetStu?.phase && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-200 text-[11px] font-heading font-semibold border border-amber-400/25">
-                      {formatStudentCategory(targetStu.phase)}
-                    </span>
-                  )}
+                    {targetStu?.phase && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#FFB800]/20 text-[#FFD23F] text-[11px] font-heading font-semibold border border-[#FFB800]/30">
+                        {formatStudentCategory(targetStu.phase)}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Right 4 cols: Perforated Ticket Stub */}
-          <div
-            className="lg:col-span-4 relative z-10 p-4 sm:p-7 border-t lg:border-t-0 lg:border-l border-dashed border-white/20 flex flex-col justify-between gap-3.5 sm:gap-4"
-            style={{ backgroundColor: 'var(--sp-pass-stub)' }}
-          >
-            <div className="flex items-center lg:items-start justify-between gap-3">
-              <div>
-                <div className="text-[10px] font-heading font-bold uppercase tracking-[0.16em] text-emerald-300/75">
-                  Official Chest No.
-                </div>
-                <div className="text-2xl sm:text-4xl font-mono font-black tracking-tight tabular-nums text-amber-300 mt-0.5 sm:mt-1">
-                  {targetStu && canonicalChest !== '—' ? `#${canonicalChest}` : '—'}
-                </div>
-              </div>
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-                <Ticket className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              {loggedInStudent ? (
-                <>
-                  <button
-                    onClick={() => setActiveTab('my_results')}
-                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#091a14] text-xs font-heading font-bold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:outline-none"
-                  >
-                    <Award className="w-3.5 h-3.5" />
-                    <span>My Results</span>
-                  </button>
-                  <button
-                    onClick={handleSharePortal}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-heading font-semibold border border-white/15 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none"
-                  >
-                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Share2 className="w-3.5 h-3.5" />}
-                    <span>{copiedLink ? 'Copied' : 'Share'}</span>
-                  </button>
-                </>
-              ) : (
-                <Link
-                  href="/student-login"
-                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#091a14] text-xs font-heading font-bold transition-colors focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:outline-none"
+            {/* Right 4 cols: Perforated Ticket Stub */}
+            <div
+              className="lg:col-span-4 relative z-10 p-4 sm:p-7 border-t lg:border-t-0 lg:border-l border-dashed border-white/20 flex flex-col justify-between gap-3.5 sm:gap-4"
+              style={{ backgroundColor: 'var(--sp-pass-stub)' }}
+            >
+              <div className="flex items-center lg:items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleCopyIdentifier('chest', canonicalChest)}
+                  className="text-left group cursor-pointer"
+                  title="Tap to copy Chest No."
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In with CIC</span>
-                </Link>
-              )}
+                  <div className="text-[10px] font-heading font-bold uppercase tracking-[0.16em] text-[#FFD23F]/80 flex items-center gap-1.5">
+                    <span>Official Chest No.</span>
+                    {targetStu && canonicalChest !== '—' && (
+                      <span className="inline-flex items-center gap-0.5 text-[9px] text-[#FFF8E7]/70">
+                        {copiedField === 'chest' ? <Check className="w-2.5 h-2.5 text-[#FFD23F]" /> : <Copy className="w-2.5 h-2.5" />}
+                        {copiedField === 'chest' ? 'Copied' : ''}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-2xl sm:text-4xl font-mono font-black tracking-tight tabular-nums text-[#FFD23F] mt-0.5 sm:mt-1 group-hover:scale-[1.02] transition-transform">
+                    {targetStu && canonicalChest !== '—' ? `#${canonicalChest}` : '—'}
+                  </div>
+                </button>
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFB800]/15 border border-[#FFD23F]/30 flex items-center justify-center text-[#FFD23F] shrink-0">
+                  <Ticket className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                {targetStu ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('my_results')}
+                      className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFB800] hover:bg-[#FFD23F] text-[#2D1B06] text-xs font-heading font-extrabold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#FFD23F] focus-visible:outline-none"
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      <span>My Results</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSharePortal}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[#FFFDF5] text-xs font-heading font-semibold border border-white/15 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#FFD23F] focus-visible:outline-none"
+                    >
+                      {copiedLink ? <Check className="w-3.5 h-3.5 text-[#FFD23F]" /> : <Share2 className="w-3.5 h-3.5" />}
+                      <span>{copiedLink ? 'Copied' : 'Share'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2 w-full">
+                    <Link
+                      href="/student-login"
+                      className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#FFB800] hover:bg-[#FFD23F] text-[#2D1B06] text-xs font-heading font-extrabold transition-colors focus-visible:ring-2 focus-visible:ring-[#FFD23F] focus-visible:outline-none"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Sign In</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickLookup(true)}
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[#FFFDF5] text-xs font-heading font-semibold border border-white/15 transition-colors cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>Find</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Bottom 4-Metric Telemetry Bar (hairline grid on all breakpoints) */}
-        {targetStu && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[var(--sp-border)] border-t border-[var(--sp-border)]">
-            <div className="bg-[var(--sp-surface)] px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-sans text-[var(--text-muted)]">Registered</div>
-                <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
-                  {studentRegistrations.length}
+          {/* Bottom 4-Metric Telemetry Bar (hairline grid on all breakpoints) */}
+          {targetStu && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[var(--sp-border)] border-t border-[var(--sp-border)]">
+              <button
+                type="button"
+                onClick={() => setActiveTab('schedule')}
+                className="bg-[var(--sp-surface)] hover:bg-[var(--sp-subtle)]/50 px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              >
+                <div>
+                  <div className="text-[11px] font-sans text-[var(--text-muted)]">Registered</div>
+                  <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
+                    {studentRegistrations.length}
+                  </div>
                 </div>
-              </div>
-              <Ticket className="w-4 h-4 text-[var(--sp-emerald)] opacity-80 shrink-0" />
-            </div>
+                <Ticket className="w-4 h-4 text-[var(--sp-emerald)] opacity-85 shrink-0" />
+              </button>
 
-            <div className="bg-[var(--sp-surface)] px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-sans text-[var(--text-muted)]">Scheduled</div>
-                <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)] flex items-baseline gap-1.5">
-                  <span>{studentSchedules.length}</span>
-                  {liveScheduleCount > 0 && (
-                    <span className="text-[10px] font-sans font-bold text-[var(--sp-emerald-text)]">
-                      {liveScheduleCount} live
-                    </span>
-                  )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('schedule')}
+                className="bg-[var(--sp-surface)] hover:bg-[var(--sp-subtle)]/50 px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              >
+                <div>
+                  <div className="text-[11px] font-sans text-[var(--text-muted)]">Scheduled</div>
+                  <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)] flex items-baseline gap-1.5">
+                    <span>{studentSchedules.length}</span>
+                    {liveScheduleCount > 0 && (
+                      <span className="text-[10px] font-sans font-bold text-[var(--sp-crimson)]">
+                        {liveScheduleCount} live
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <Calendar className="w-4 h-4 text-[var(--sp-emerald)] opacity-80 shrink-0" />
-            </div>
+                <Calendar className="w-4 h-4 text-[var(--sp-emerald)] opacity-85 shrink-0" />
+              </button>
 
-            <div className="bg-[var(--sp-surface)] px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-sans text-[var(--text-muted)]">Podium Wins</div>
-                <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
-                  {myWinCount}
+              <button
+                type="button"
+                onClick={() => setActiveTab('my_results')}
+                className="bg-[var(--sp-surface)] hover:bg-[var(--sp-subtle)]/50 px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              >
+                <div>
+                  <div className="text-[11px] font-sans text-[var(--text-muted)]">Podium Wins</div>
+                  <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
+                    {myWinCount}
+                  </div>
                 </div>
-              </div>
-              <Trophy className="w-4 h-4 text-[var(--sp-gold)] opacity-90 shrink-0" />
-            </div>
+                <Trophy className="w-4 h-4 text-[var(--sp-gold)] shrink-0" />
+              </button>
 
-            <div className="bg-[var(--sp-surface)] px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-sans text-[var(--text-muted)]">Points Earned</div>
-                <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
-                  {myTotalPoints}
+              <button
+                type="button"
+                onClick={() => setActiveTab('my_results')}
+                className="bg-[var(--sp-surface)] hover:bg-[var(--sp-subtle)]/50 px-4 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+              >
+                <div>
+                  <div className="text-[11px] font-sans text-[var(--text-muted)]">Points Earned</div>
+                  <div className="text-base sm:text-lg font-mono font-extrabold tabular-nums text-[var(--sp-ink)]">
+                    {myTotalPoints}
+                  </div>
                 </div>
-              </div>
-              <Star className="w-4 h-4 text-[var(--sp-gold)] opacity-90 shrink-0" />
+                <Star className="w-4 h-4 text-[var(--sp-gold)] shrink-0" />
+              </button>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
 
-      {/* ── Segmented Portal Navigation Bar (2x2 on mobile, 4-col on sm+) ── */}
+      {/* ── Desktop Segmented Portal Navigation Bar (hidden on mobile; mobile uses StudentBottomNav) ── */}
       <nav
         aria-label="Student Portal Sections"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)]"
+        className="hidden md:grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)]/70 border border-[var(--sp-border)]"
       >
         {portalTabs.map(tab => {
           const Icon = tab.icon;
@@ -574,9 +987,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 py-2 rounded-xl text-xs font-heading transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
+              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-heading transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
                 isActive
                   ? 'bg-[var(--sp-surface)] text-[var(--sp-emerald-text)] font-bold shadow-sm border border-[var(--sp-border)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--sp-ink)] font-medium'
@@ -600,60 +1014,305 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         })}
       </nav>
 
-      {/* ── Active Tab View ── */}
-      {activeTab === 'dashboard' && (
-        <StudentDashboardTab
-          onNavigateTab={setActiveTab}
-          rulebookUrl={festSettings.rulebook_url}
-          studentCollege={studentCollege}
-          myCollegeResults={myCollegeResults}
-          notableStars={notableStars}
-          topCollegesDisplay={topCollegesDisplay}
-          userAfflNo={userAfflNo}
-          publishedResults={publishedResults}
-          displayedLatestResults={displayedLatestResults}
-          resultsDisplayCount={resultsDisplayCount}
-          setResultsDisplayCount={setResultsDisplayCount}
-          studentSchedules={studentSchedules}
-          allSchedules={schedules}
-          announcements={announcements}
-          isScheduleLocked={festSettings?.schedule_locked !== false && currentRole !== 'admin'}
-          isLoggedIn={Boolean(loggedInStudent)}
-        />
-      )}
+      {/* ── Active Tab View with Reduced-Motion-Safe Transitions ── */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeTab}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+        >
+          {activeTab === 'dashboard' && (
+            <StudentDashboardTab
+              onNavigateTab={setActiveTab}
+              onSelectCollege={handleCollegeSelectForResults}
+              rulebookUrl={festSettings.rulebook_url}
+              studentCollege={studentCollege}
+              myCollegeResults={myCollegeResults}
+              notableStars={notableStars}
+              topCollegesDisplay={topCollegesDisplay}
+              userAfflNo={userAfflNo}
+              publishedResults={publishedResults}
+              displayedLatestResults={displayedLatestResults}
+              resultsDisplayCount={resultsDisplayCount}
+              setResultsDisplayCount={setResultsDisplayCount}
+              studentSchedules={studentSchedules}
+              allSchedules={schedules}
+              announcements={announcements}
+              isScheduleLocked={festSettings?.schedule_locked !== false && currentRole !== 'admin'}
+              isLoggedIn={Boolean(loggedInStudent)}
+              myWinCount={myWinCount}
+              myTotalPoints={myTotalPoints}
+              myResults={myResults}
+            />
+          )}
 
-      {activeTab === 'schedule' && (
-        <StudentScheduleTab
-          loggedInStudent={loggedInStudent}
-          targetStu={targetStu}
-          studentSchedules={studentSchedules}
-          studentRegistrations={studentRegistrations}
-        />
-      )}
+          {activeTab === 'schedule' && (
+            <StudentScheduleTab
+              loggedInStudent={loggedInStudent}
+              targetStu={targetStu}
+              studentSchedules={studentSchedules}
+              studentRegistrations={studentRegistrations}
+            />
+          )}
 
-      {activeTab === 'my_results' && (
-        <StudentMyResultsTab
-          targetStu={targetStu || null}
-          guestStudent={guestStudent}
-          guestSearchQuery={guestSearchQuery}
-          setGuestSearchQuery={(q) => {
-            setGuestSearchQuery(q);
-            if (guestLookupError) setGuestLookupError(null);
-          }}
-          setGuestStudent={setGuestStudent}
-          handleGuestLookup={handleGuestLookup}
-          guestLookupError={guestLookupError}
-          myResults={myResults}
-          openPosterForResult={openPosterForResult}
-        />
-      )}
+          {activeTab === 'my_results' && (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('results')}
+                className="md:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--sp-surface)] border border-[var(--sp-border)] text-xs font-heading font-bold text-[var(--sp-ink)] active:scale-95 transition-transform cursor-pointer"
+              >
+                <span>← All Results &amp; Trophy</span>
+              </button>
+              <StudentMyResultsTab
+                targetStu={resultsTargetStu}
+                guestStudent={guestStudent}
+                guestSearchQuery={guestSearchQuery}
+                setGuestSearchQuery={(q) => {
+                  setGuestSearchQuery(q);
+                  if (guestLookupError) setGuestLookupError(null);
+                }}
+                setGuestStudent={setGuestStudent}
+                handleGuestLookup={handleGuestLookup}
+                guestLookupError={guestLookupError}
+                myResults={lookedUpResults}
+                students={students}
+                openPosterForResult={openPosterForResult}
+              />
+            </div>
+          )}
 
-      {activeTab === 'results' && (
-        <StudentAllResultsTab
-          results={results}
-          leaderboard={leaderboard}
-        />
-      )}
+          {activeTab === 'results' && (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('my_results')}
+                className="md:hidden w-full rounded-2xl p-4 text-[#FFFDF5] flex items-center justify-between gap-3 shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                style={{ backgroundImage: 'linear-gradient(172deg, rgb(14, 31, 24) 8%, rgb(30, 66, 52) 54%, rgb(10, 23, 17) 92%)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0 text-left">
+                  <span className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                    <Award className="w-4 h-4 text-[#FFD23F]" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-heading font-extrabold text-[#FFFDF5] truncate">
+                      My Results &amp; Celebration Posters
+                    </div>
+                    <div className="text-[11px] text-[#FFF8E7]/80 truncate">
+                      {myWinCount > 0 ? `${myWinCount} wins • ${myTotalPoints} pts` : 'Check your personal wins & posters'}
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#FFD23F] shrink-0" />
+              </button>
+
+              <StudentAllResultsTab
+                results={results}
+                leaderboard={leaderboard}
+                userAfflNo={userAfflNo}
+                initialCollegeFilter={selectedCollegeFilter}
+                onClearCollegeFilter={() => setSelectedCollegeFilter('')}
+                showAllSectionsOnMobile
+              />
+            </div>
+          )}
+
+          {activeTab === 'pass' && (
+            <div className="space-y-5 max-w-2xl mx-auto">
+              {/* Deep Espresso Identity Card with Inset Frosted-Gold Tiles (NAPS Profile Pattern) */}
+              <section
+                className="relative overflow-hidden rounded-3xl p-5 sm:p-7 text-[#FFFDF5] shadow-xl border border-[#af9e81]/30"
+                style={{ background: 'linear-gradient(168deg, rgb(35, 18, 9) 8%, rgb(86, 50, 25) 48%, rgb(26, 13, 6) 92%)' }}
+              >
+                <TilePattern id="tiles-pass-tab" className="text-amber-200 opacity-[0.06]" />
+                <div className="relative z-10 space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-16 h-16 rounded-2xl bg-white/10 border border-[#FFD23F]/40 flex items-center justify-center overflow-hidden shrink-0">
+                        {photoUrl && !photoFailed ? (
+                          <img
+                            src={photoUrl}
+                            alt={displayName}
+                            className="w-full h-full object-cover"
+                            onError={() => setPhotoFailed(true)}
+                          />
+                        ) : (
+                          <GraduationCap className="w-7 h-7 text-[#FFD23F]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-heading font-black text-[#FFFDF5] leading-tight break-words">
+                          {displayName}
+                        </h2>
+                        <p className="text-xs font-mono text-[#FAF0E6]/80 mt-0.5">
+                          {cicIdentifier ? `@cic-${cicIdentifier}` : 'Public Fest Viewer'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Inset Frosted Metadata Tiles */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 px-3.5 py-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-[#FAF0E6]/70 font-heading font-semibold">
+                        College
+                      </div>
+                      <div className="text-xs font-heading font-bold text-[#FFFDF5] truncate mt-0.5">
+                        {studentCollege?.short_name || studentCollege?.name || 'Wafy Arts Fest'}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 px-3.5 py-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-[#FAF0E6]/70 font-heading font-semibold">
+                        Category
+                      </div>
+                      <div className="text-xs font-heading font-bold text-[#FFFDF5] truncate mt-0.5">
+                        {targetStu?.phase ? formatStudentCategory(targetStu.phase) : 'General'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyIdentifier('chest', canonicalChest)}
+                      className="rounded-2xl bg-white/10 hover:bg-white/15 backdrop-blur-sm border border-white/15 px-3.5 py-2.5 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="text-[10px] uppercase tracking-wider text-[#FAF0E6]/70 font-heading font-semibold">
+                        Chest No.
+                      </div>
+                      <div className="text-xs font-mono font-extrabold text-[#FDE68A] mt-0.5">
+                        {copiedField === 'chest' ? 'Copied!' : targetStu && canonicalChest !== '—' ? `#${canonicalChest}` : '—'}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Grouped Action List */}
+              <section className="rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] divide-y divide-[var(--sp-border)] overflow-hidden shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('my_results')}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/50 transition-colors text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] flex items-center justify-center">
+                      <UserSearch className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">Find Another Participant</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">View results by Chest No., CIC, or Name</div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+                </button>
+
+                {/* Color Theme Selector */}
+                <div className="px-5 py-4 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] flex items-center justify-center shrink-0">
+                      <Palette className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">Color Theme</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">Customize your portal palette</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    {(
+                      [
+                        { id: 'emerald', label: 'Emerald', swatch: 'bg-[#0F5132]' },
+                        { id: 'sunlit', label: 'Sunlit', swatch: 'bg-[#FFB800]' },
+                        { id: 'indigo', label: 'Indigo', swatch: 'bg-[#4338CA]' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = portalThemePreset === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSelectColorTheme(opt.id)}
+                          className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[var(--sp-emerald-soft)] border-[var(--sp-emerald)] text-[var(--sp-emerald-text)] shadow-xs'
+                              : 'bg-[var(--sp-subtle)]/50 border-[var(--sp-border)] text-[var(--text-secondary)] hover:text-[var(--sp-ink)]'
+                          }`}
+                        >
+                          <span className={`w-2.5 h-2.5 rounded-full ${opt.swatch} shrink-0`} />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {festSettings.rulebook_url && (
+                  <a
+                    href={festSettings.rulebook_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/50 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-xl bg-amber-500/15 text-[var(--sp-gold-text)] flex items-center justify-center">
+                        <FileText className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">Official Fest Rulebook</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">Guidelines &amp; judging criteria</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+                  </a>
+                )}
+
+                {loggedInStudent ? (
+                  <button
+                    type="button"
+                    onClick={handleSignOutStudent}
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-rose-500/10 transition-colors text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-xl bg-[var(--sp-crimson-soft)] text-[var(--sp-crimson)] flex items-center justify-center">
+                        <LogOut className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <div className="text-sm font-heading font-bold text-[var(--sp-crimson)]">Sign Out</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">Exit your verified student session</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[var(--sp-crimson)]" />
+                  </button>
+                ) : (
+                  <Link
+                    href="/student-login"
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-[var(--sp-subtle)]/50 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-9 h-9 rounded-xl bg-[var(--sp-emerald)] text-white flex items-center justify-center">
+                        <LogIn className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">Sign In with CIC Number</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">Access personal schedule &amp; hall ticket</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
+                  </Link>
+                )}
+              </section>
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
+
+      {/* ── Sticky Mobile Bottom Navigation Bar ── */}
+      <StudentBottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        scheduleCount={targetStu ? studentSchedules.length : undefined}
+        liveScheduleCount={liveScheduleCount}
+        winCount={targetStu ? myWinCount : undefined}
+      />
 
       <ResultPosterModal
         isOpen={isPosterOpen}

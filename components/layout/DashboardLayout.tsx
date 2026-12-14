@@ -33,6 +33,7 @@ export interface DashboardLayoutProps {
   navigationTabs?: NavItem[];
   currentTab?: string;
   onTabChange?: (id: string) => void;
+  hideMobileDrawer?: boolean;
   children: React.ReactNode;
 }
 
@@ -47,6 +48,7 @@ export function DashboardLayout({
   currentTab,
   onSelectNavItem,
   onTabChange,
+  hideMobileDrawer = false,
   children,
 }: DashboardLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -90,7 +92,7 @@ export function DashboardLayout({
       <ImportantNoticeModal />
 
       {/* Mobile Drawer Backdrop */}
-      {mobileMenuOpen && (
+      {!hideMobileDrawer && mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden transition-opacity duration-300"
           onClick={() => setMobileMenuOpen(false)}
@@ -187,6 +189,7 @@ export function DashboardLayout({
       </aside>
 
       {/* Mobile Slide-out Drawer */}
+      {!hideMobileDrawer && (
       <div
         className={`fixed top-0 bottom-0 left-0 z-50 w-72 bg-[var(--bg-subtle)]/95 backdrop-blur-xl border-r border-[var(--border-subtle)] p-5 flex flex-col overflow-hidden transform transition-transform duration-300 ease-out md:hidden shadow-2xl ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
@@ -285,18 +288,21 @@ export function DashboardLayout({
           </button>
         </div>
       </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-x-clip relative z-10">
-        {/* Top Header Bar */}
+        {/* Top Header Bar (hidden on mobile when hideMobileDrawer is enabled for native app header) */}
         <Header
           portalTitle={effectivePortalTitle}
           roleBadge={effectiveRoleBadge}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onOpenMobileMenu={hideMobileDrawer ? undefined : () => setMobileMenuOpen(true)}
+          hideMobileUserChip={hideMobileDrawer}
+          className={hideMobileDrawer ? 'hidden md:flex' : ''}
         />
 
         {/* Dynamic Route Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">{children}</main>
+        <main className={`flex-1 overflow-y-auto ${hideMobileDrawer ? 'px-3.5 pt-3 pb-4 sm:p-6 lg:p-8' : 'p-4 sm:p-6 lg:p-8'}`}>{children}</main>
       </div>
     </div>
   );

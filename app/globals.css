@@ -1370,39 +1370,43 @@ textarea:focus {
   transform-origin: top right;
 }
 
-/* ─── Student Portal Scoped Design System (Emerald, Alabaster & Burnished Gold) ─── */
+/* ─── Student Portal Scoped Design System (White & Emerald Default) ─── */
 .student-portal-theme {
-  --sp-canvas: #f7f6f2;
+  --sp-canvas: #f6f9f7;
   --sp-surface: #ffffff;
-  --sp-subtle: #efece4;
+  --sp-subtle: #e9f2ed;
   --sp-ink: #0b221b;
   --sp-emerald: #0f5132;
   --sp-emerald-hover: #0b3d26;
-  --sp-emerald-soft: rgba(15, 81, 50, 0.09);
+  --sp-emerald-soft: rgba(15, 81, 50, 0.1);
   --sp-emerald-text: #0b3d26;
   --sp-gold: #c98a1b;
   --sp-gold-soft: rgba(201, 138, 27, 0.13);
   --sp-gold-text: #85580a;
-  --sp-border: rgba(11, 34, 27, 0.1);
+  --sp-crimson: #E62E2D;
+  --sp-crimson-soft: rgba(230, 46, 45, 0.12);
+  --sp-border: rgba(15, 81, 50, 0.14);
   --sp-pass-bg: linear-gradient(135deg, #0b221b 0%, #11382c 55%, #091a14 100%);
   --sp-pass-stub: #112a22;
 }
 
 .dark .student-portal-theme {
-  --sp-canvas: #060b09;
-  --sp-surface: #0d1512;
-  --sp-subtle: #13201b;
-  --sp-ink: #ecfdf5;
-  --sp-emerald: #10b981;
-  --sp-emerald-hover: #059669;
-  --sp-emerald-soft: rgba(16, 185, 129, 0.14);
-  --sp-emerald-text: #6ee7b7;
-  --sp-gold: #f59e0b;
-  --sp-gold-soft: rgba(245, 158, 11, 0.14);
-  --sp-gold-text: #fcd34d;
-  --sp-border: rgba(236, 253, 245, 0.1);
-  --sp-pass-bg: linear-gradient(135deg, #081510 0%, #0f2920 55%, #06100c 100%);
-  --sp-pass-stub: #0a1b15;
+  --sp-canvas: #09090B;
+  --sp-surface: #141418;
+  --sp-subtle: #1F1F26;
+  --sp-ink: #FAFAFA;
+  --sp-emerald: #D97706;
+  --sp-emerald-hover: #B45309;
+  --sp-emerald-soft: rgba(245, 158, 11, 0.14);
+  --sp-emerald-text: #FBBF24;
+  --sp-gold: #FBBF24;
+  --sp-gold-soft: rgba(251, 191, 36, 0.14);
+  --sp-gold-text: #FDE68A;
+  --sp-crimson: #FB7185;
+  --sp-crimson-soft: rgba(251, 113, 133, 0.14);
+  --sp-border: rgba(255, 255, 255, 0.1);
+  --sp-pass-bg: linear-gradient(135deg, #18181B 0%, #27272A 55%, #09090B 100%);
+  --sp-pass-stub: #121215;
 }
 
 
