@@ -24,25 +24,25 @@ export function SunlitAtmosphereOverlay() {
         />
         {/* Soft warm solar halo at top-left */}
         <div
-          className="absolute -top-32 -left-32 w-[560px] h-[560px] rounded-full opacity-60 blur-3xl"
+          className="absolute -top-32 -left-32 w-[560px] h-[560px] rounded-full opacity-60"
           style={{
             background:
-              'radial-gradient(circle, rgba(255,248,210,0.88) 0%, rgba(255,212,70,0.38) 50%, transparent 75%)',
+              'radial-gradient(circle, rgba(255,248,210,0.88) 0%, rgba(255,212,70,0.38) 45%, transparent 72%)',
           }}
         />
         {/* Mid-right sunlit warmth & lower-left amber bounce */}
         <div
-          className="absolute top-[38%] -right-40 w-[520px] h-[520px] rounded-full opacity-45 blur-3xl"
+          className="absolute top-[38%] -right-40 w-[520px] h-[520px] rounded-full opacity-45"
           style={{
             background:
-              'radial-gradient(circle, rgba(255,243,196,0.75) 0%, rgba(255,184,0,0.22) 55%, transparent 75%)',
+              'radial-gradient(circle, rgba(255,243,196,0.75) 0%, rgba(255,184,0,0.22) 50%, transparent 72%)',
           }}
         />
         <div
-          className="absolute bottom-[8%] -left-28 w-[460px] h-[460px] rounded-full opacity-40 blur-3xl"
+          className="absolute bottom-[8%] -left-28 w-[460px] h-[460px] rounded-full opacity-40"
           style={{
             background:
-              'radial-gradient(circle, rgba(255,248,220,0.7) 0%, rgba(255,190,40,0.2) 55%, transparent 75%)',
+              'radial-gradient(circle, rgba(255,248,220,0.7) 0%, rgba(255,190,40,0.2) 50%, transparent 72%)',
           }}
         />
         {/* Illustrated Sunburst Mandala & Arch Backdrop */}

@@ -100,9 +100,9 @@ export function AppuppanTaadiField() {
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: false,
         alpha: true,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -114,10 +114,10 @@ export function AppuppanTaadiField() {
     let vh = Math.max(1, window.innerHeight);
     const isMobileInit = vw < 640;
     const isTabletInit = vw >= 640 && vw < 1024;
-    const activeCount = isMobileInit ? 12 : isTabletInit ? 16 : EDITORIAL_SEEDS.length;
-    const hairsPerSeed = isMobileInit ? 360 : isTabletInit ? 550 : 750;
+    const activeCount = isMobileInit ? 8 : isTabletInit ? 10 : 14;
+    const hairsPerSeed = isMobileInit ? 200 : isTabletInit ? 300 : 420;
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileInit ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(vw, vh);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;

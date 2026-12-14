@@ -91,22 +91,30 @@ export function ScrollSeedIndicator() {
       }
 
       // Smooth parachute-like damping toward scroll target along the wind-stitch path
-      currentY += (targetY - currentY) * 0.085;
+      const diffY = targetY - currentY;
+      currentY += diffY * 0.1;
       const smoothedProgress = Math.max(0, Math.min(1, currentY / Math.max(1, trackHeight)));
       const velocity = (progress - smoothedProgress) * 120;
       fallTime += 0.025;
 
-      const bobY = Math.sin(fallTime * 1.5) * 1.5;
+      const settled = Math.abs(diffY) < 0.35;
+      if (settled) {
+        currentY = targetY;
+      }
+
+      const bobY = settled ? 0 : Math.sin(fallTime * 1.5) * 1.5;
       const curveSlopeTilt = Math.cos(smoothedProgress * Math.PI * 2) * 5;
-      const tilt = Math.max(
-        -22,
-        Math.min(22, Math.sin(fallTime * 1.1 + smoothedProgress * Math.PI * 2) * 8 - velocity * 5 + curveSlopeTilt)
-      );
+      const tilt = settled
+        ? curveSlopeTilt
+        : Math.max(
+            -22,
+            Math.min(22, Math.sin(fallTime * 1.1 + smoothedProgress * Math.PI * 2) * 8 - velocity * 5 + curveSlopeTilt)
+          );
       const clampedY = Math.max(0, Math.min(trackHeight, currentY + bobY));
 
       updateVisuals(smoothedProgress, clampedY, tilt);
 
-      if (document.visibilityState === 'visible') {
+      if (!settled && document.visibilityState === 'visible') {
         rafId = requestAnimationFrame(tick);
       }
     };

@@ -41,8 +41,10 @@ const caveat = Caveat({
   display: 'swap',
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://wafyfest.org'),
+  metadataBase: new URL(siteUrl),
   title: {
     default: '14th Wafy Arts Fest | Official Fest Management Portal',
     template: '%s | 14th Wafy Arts Fest',
@@ -73,7 +75,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://wafyfest.org',
+    url: siteUrl,
     siteName: '14th Wafy Arts Fest',
     title: '14th Wafy Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC with live stage calls, blind judging, and instant hall tickets.',
@@ -83,6 +85,13 @@ export const metadata: Metadata = {
     title: '14th Wafy Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC.',
   },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? {
+        verification: {
+          google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+        },
+      }
+    : {}),
 };
 
 export default function RootLayout({

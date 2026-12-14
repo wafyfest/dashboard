@@ -102,7 +102,8 @@ export function SunlitWatercolorBackdrop() {
     let lastViewH = window.innerHeight;
 
     const paint = () => {
-      D = Math.min(window.devicePixelRatio || 1, 1.5);
+      // Cap backdrop at 1x DPR for fast paint & low GPU fill-rate
+      D = 1;
       W = Math.floor(window.innerWidth * D);
       H = Math.floor(window.innerHeight * D);
       bg.width = fg.width = W;
@@ -260,12 +261,12 @@ export function SunlitWatercolorBackdrop() {
       b.drawImage(S, 0, 0, W, HZ, 0, 0, W, HZ);
 
       const span = H - HZ;
-      for (let y = HZ; y < H; y++) {
+      for (let y = HZ; y < H; y += 3) {
         const dd = y - HZ;
         const srcY = Math.max(0, Math.floor(HZ - dd * 0.9 - 2));
         const dx = Math.sin((dd * 0.11) / D + rnd() * 0.25) * (1 + (dd / H) * 6.5) * D;
         b.globalAlpha = 0.52 * (1 - (dd / span) * 0.55);
-        b.drawImage(S, 0, srcY, W, 1, dx, y, W, 1);
+        b.drawImage(S, 0, srcY, W, 1, dx, y, W, 3);
       }
       b.globalAlpha = 1;
 
@@ -324,11 +325,21 @@ export function SunlitWatercolorBackdrop() {
         b.stroke();
       }
 
-      // Soft warm watercolor paper grain
-      const grainCount = Math.min(28000, Math.floor((W * H) / 140));
-      for (let gI = 0; gI < grainCount; gI++) {
-        b.fillStyle = rnd() < 0.5 ? 'rgba(255,252,238,0.06)' : 'rgba(120,76,28,0.035)';
-        b.fillRect(rnd() * W, rnd() * H, D * (1 + rnd()), D * (1 + rnd()));
+      // Soft warm watercolor paper grain via tiled 128x128 pattern (avoids 28k fillRects)
+      const tile = document.createElement('canvas');
+      tile.width = 128;
+      tile.height = 128;
+      const tc = tile.getContext('2d');
+      if (tc) {
+        for (let gI = 0; gI < 650; gI++) {
+          tc.fillStyle = rnd() < 0.5 ? 'rgba(255,252,238,0.06)' : 'rgba(120,76,28,0.035)';
+          tc.fillRect(rnd() * 128, rnd() * 128, 1 + rnd(), 1 + rnd());
+        }
+        const pat = b.createPattern(tile, 'repeat');
+        if (pat) {
+          b.fillStyle = pat;
+          b.fillRect(0, 0, W, H);
+        }
       }
 
       // Ink-and-wash Appuppan Taadi sprites
@@ -384,8 +395,8 @@ export function SunlitWatercolorBackdrop() {
 
       seeds = [];
       const sc = Math.max(0.55, Math.min(1.25, W / D / 1500));
-      for (let n = 0; n < 12; n++) {
-        const near = n < 3;
+      for (let n = 0; n < 6; n++) {
+        const near = n < 2;
         seeds.push({
           x: rnd() * W,
           y: H * (0.1 + rnd() * 0.48),
@@ -399,11 +410,19 @@ export function SunlitWatercolorBackdrop() {
       }
     };
 
+    let lastFrameDraw = 0;
     const draw = (now: number) => {
+      if (!reduce && document.visibilityState === 'visible') {
+        rafId = requestAnimationFrame(draw);
+      }
+      // Throttle foreground watercolor seed drift to ~30fps to save fill-rate
+      if (now - lastFrameDraw < 32) return;
+      lastFrameDraw = now;
+
       const f = fg.getContext('2d');
       if (!f) return;
       const t = now / 1000;
-      const dt = last ? Math.min(t - last, 0.05) : 0;
+      const dt = last ? Math.min(t - last, 0.06) : 0;
       last = t;
 
       f.clearRect(0, 0, W, H);
@@ -436,10 +455,6 @@ export function SunlitWatercolorBackdrop() {
           f.restore();
         }
       });
-
-      if (!reduce && document.visibilityState === 'visible') {
-        rafId = requestAnimationFrame(draw);
-      }
     };
 
     const start = () => {
