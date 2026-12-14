@@ -14,7 +14,8 @@ import {
   College,
   Student,
   StageStatus,
-  isStageVenueApplicable
+  isStageVenueApplicable,
+  isScreeningEvent
 } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
@@ -202,6 +203,10 @@ export function ScheduleClashCheckTab({
       if (!itmId || isNaN(itmId)) continue;
 
       const item = itemMap.get(itmId);
+      // For screening/pre-fest events, only qualified participants compete on stage
+      if (item && isScreeningEvent(item) && reg.screening_status !== 'qualified') {
+        continue;
+      }
       const isGroup = item ? (item.point_type === 'group' || item.item_type === 'Group') : false;
       const col = collegeMap.get(Number(reg.college_affl_no));
 
