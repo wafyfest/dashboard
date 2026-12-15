@@ -3383,13 +3383,13 @@ class FestService {
               error: `Student ${student.name || student.full_name} (${stuLabel}) [${stuCat || 'Unknown'}] is not eligible for ${item.phase || 'this'} event.`
             };
           }
-        }
-        const quotaCheck = checkStudentQuota(student, item, collegeRegs, allItems, quotaLimits);
-        if (!quotaCheck.allowed) {
-          return {
-            success: false,
-            error: `Student ${student.name || student.full_name} (${stuLabel}): ${quotaCheck.reason}`
-          };
+          const quotaCheck = checkStudentQuota(student, item, collegeRegs, allItems, quotaLimits);
+          if (!quotaCheck.allowed) {
+            return {
+              success: false,
+              error: `Student ${student.name || student.full_name} (${stuLabel}): ${quotaCheck.reason}`
+            };
+          }
         }
       }
     }

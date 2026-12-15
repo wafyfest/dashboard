@@ -524,15 +524,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enforce college ownership: a college user may only modify its own registrations
+    // Enforce college ownership: a college user may only modify its own registrations; admins may override
     if (action === 'register' || action === 'unregister') {
-      if (auth.role !== 'college') {
+      const isAdminOverride = auth.role === 'admin';
+      if (auth.role !== 'college' && !isAdminOverride) {
         return NextResponse.json(
-          { error: 'Forbidden: only college representatives can register or unregister participants. Administrative registration is disabled.' },
+          { error: 'Forbidden: only college representatives or administrators can register or unregister participants.' },
           { status: 403 }
         );
       }
-      if (auth.collegeAfflNo === null || Number(auth.collegeAfflNo) !== collegeAfflNo) {
+      if (auth.role === 'college' && (auth.collegeAfflNo === null || Number(auth.collegeAfflNo) !== collegeAfflNo)) {
         return NextResponse.json(
           { error: 'Forbidden: you can only manage registrations for your own college.' },
           { status: 403 }
@@ -748,8 +749,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           success: true,
           rows: dbRows ?? [],
-          deadlineTier: deadlineEval.tier,
-          fineAmount: deadlineEval.fineAmount,
+          adminOverride: isAdminOverride,
+          deadlineTier: isAdminOverride ? 'on_time' : deadlineEval.tier,
+          fineAmount: isAdminOverride ? 0 : deadlineEval.fineAmount,
         });
       }
 

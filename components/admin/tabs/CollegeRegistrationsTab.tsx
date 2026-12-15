@@ -31,7 +31,8 @@ import {
   DollarSign,
   FileText,
   ChevronDown,
-  Loader2
+  Loader2,
+  SquarePen
 } from 'lucide-react';
 import {
   Item,
@@ -67,6 +68,7 @@ import { generateCollegeAttendanceSheetPdf } from '@/lib/utils/attendanceSheetPd
 import { createZipArchive } from '@/lib/utils/zipExport';
 import { downloadCsv, getFilenameTimestamp } from '@/lib/utils/csvExport';
 import { ExportModal } from '../ExportModal';
+import { AdminEditRegistrationModal } from '../AdminEditRegistrationModal';
 
 export interface LateRegistrationEntry {
   id: string;
@@ -352,8 +354,8 @@ export function CollegeRegistrationsTab({
 
   // Modals State
   const [selectedStudentForDetails, setSelectedStudentForDetails] = useState<Student | null>(null);
-  // View-only roster modal state (admin does not register students for colleges)
   const [viewRosterItem, setViewRosterItem] = useState<Item | null>(null);
+  const [editRegItem, setEditRegItem] = useState<Item | null>(null);
 
   // Pre-index maps for late evaluation performance
   const collegeMap = useMemo(() => new Map(colleges.map(c => [Number(c.affl_no), c])), [colleges]);
@@ -1334,20 +1336,39 @@ export function CollegeRegistrationsTab({
 
                           <TableCell className="py-2.5 pr-4 align-middle text-right whitespace-nowrap">
                             {isReg ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => setViewRosterItem(item)}
+                                  className="h-7 px-2 text-xs font-semibold cursor-pointer"
+                                  title="View enrolled students"
+                                >
+                                  <Eye className="w-3.5 h-3.5 mr-1 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]" />
+                                  View
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => setEditRegItem(item)}
+                                  className="h-7 px-2 text-xs font-semibold cursor-pointer hover:border-[var(--f-saffron)] hover:text-[var(--f-saffron-text)]"
+                                  title="Edit registration (Admin Override)"
+                                >
+                                  <SquarePen className="w-3.5 h-3.5 mr-1" />
+                                  Edit
+                                </Button>
+                              </div>
+                            ) : (
                               <Button
                                 size="xs"
-                                variant="outline"
-                                onClick={() => setViewRosterItem(item)}
+                                variant="saffron"
+                                onClick={() => setEditRegItem(item)}
                                 className="h-7 px-2.5 text-xs font-semibold cursor-pointer"
-                                title="View enrolled students"
+                                title="Register college for this event (Admin Override)"
                               >
-                                <Eye className="w-3.5 h-3.5 mr-1 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]" />
-                                View Roster
+                                <Plus className="w-3.5 h-3.5 mr-1" />
+                                Register
                               </Button>
-                            ) : (
-                              <span className="text-xs text-[var(--text-muted)] italic pr-2">
-                                Not Registered
-                              </span>
                             )}
                           </TableCell>
                         </TableRow>
@@ -2339,7 +2360,20 @@ export function CollegeRegistrationsTab({
                   )}
                 </div>
 
-                <div className="pt-2 flex justify-end border-t border-[var(--border-subtle)]">
+                <div className="pt-2 flex items-center justify-between border-t border-[var(--border-subtle)]">
+                  <Button
+                    type="button"
+                    variant="saffron"
+                    size="sm"
+                    onClick={() => {
+                      const target = viewRosterItem;
+                      setViewRosterItem(null);
+                      setEditRegItem(target);
+                    }}
+                  >
+                    <SquarePen className="w-3.5 h-3.5 mr-1.5" />
+                    Edit Registration
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -2354,6 +2388,18 @@ export function CollegeRegistrationsTab({
           })()}
         </Modal>
       )}
+
+      {/* 7B. ADMIN EDIT REGISTRATION MODAL */}
+      <AdminEditRegistrationModal
+        isOpen={Boolean(editRegItem)}
+        onClose={() => setEditRegItem(null)}
+        item={editRegItem}
+        college={currentCol}
+        collegeStudents={collegeStudents}
+        registrations={registrations}
+        allItems={items}
+        onSaved={() => triggerRefresh()}
+      />
 
       {/* 8. STUDENT DETAILS MODAL */}
       {selectedStudentForDetails && (

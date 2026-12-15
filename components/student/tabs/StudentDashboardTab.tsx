@@ -19,10 +19,12 @@ import {
   ChevronRight,
   X,
   GraduationCap,
+  Zap,
 } from 'lucide-react';
 import { StudentTab } from '@/components/roles/StudentView';
 import { Announcement, Schedule } from '@/lib/types/fest';
 import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
+import { FestMoodHub } from '@/components/fest/mood/FestMoodHub';
 
 interface NotableStarWin {
   itemName: string;
@@ -202,6 +204,7 @@ export function StudentDashboardTab({
   const [announcementIdx, setAnnouncementIdx] = useState(0);
   const [selectedResultDetail, setSelectedResultDetail] = useState<any | null>(null);
   const [showAllStarsModal, setShowAllStarsModal] = useState(false);
+  const [festMoodOpen, setFestMoodOpen] = useState(false);
 
   const displayStars: Array<{
     isPlaceholder: boolean;
@@ -412,18 +415,16 @@ export function StudentDashboardTab({
                 </p>
               </div>
             ) : (
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] text-[11px] font-heading font-bold">
-                  <Trophy className="w-3 h-3" />
-                  <span>Championship Tracker</span>
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] text-[11px] font-heading font-bold">
+                  <Zap className="w-3 h-3 fill-current" />
+                  <span>Fest Mood</span>
                 </div>
                 <h2 className="text-lg sm:text-xl font-heading font-extrabold text-[var(--sp-ink)] leading-snug">
-                  {publishedResults.length > 0
-                    ? `${publishedResults.length} Events Ratified & Published`
-                    : 'Competitions & Stage Updates'}
+                  Live Campus Buzz, Stories &amp; Fan Cup
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--text-muted)] font-sans leading-relaxed">
-                  Track real-time college standings, personal stage timings, and download celebration posters as results are ratified.
+                  Post college shoutouts, vote in live polls, share 24h stories, and cheer your college up the Fan Cup.
                 </p>
               </div>
             )}
@@ -432,16 +433,28 @@ export function StudentDashboardTab({
               <span className="text-[11px] text-[var(--text-muted)] font-sans">
                 {nextPersonalEvent
                   ? `${studentSchedules.length} total event${studentSchedules.length !== 1 ? 's' : ''} in your schedule`
-                  : 'Real-time updates synced from stage controllers'}
+                  : activeAnnouncement
+                  ? 'Real-time updates synced from stage controllers'
+                  : 'Interactive campus fan zone'}
               </span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab(nextPersonalEvent ? 'schedule' : 'results')}
-                className="inline-flex items-center gap-1.5 text-xs font-heading font-bold text-[var(--sp-emerald-text)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] rounded"
-              >
-                <span>{nextPersonalEvent ? 'View Full Schedule' : 'Browse All Results'}</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setFestMoodOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--sp-emerald)] text-[#FFFDF5] text-xs font-heading font-bold hover:opacity-95 active:scale-95 transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)]"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-current" />
+                  <span>Open Fest Mood</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab(nextPersonalEvent ? 'schedule' : 'results')}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-bold text-[var(--sp-emerald-text)] hover:underline cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--sp-emerald)] rounded"
+                >
+                  <span>{nextPersonalEvent ? 'View Full Schedule' : 'Browse All Results'}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1088,6 +1101,11 @@ export function StudentDashboardTab({
               })}
             </div>
           </div>
+        </div>
+      )}
+      {festMoodOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#FAFAFA]">
+          <FestMoodHub active={festMoodOpen} onExitFestMood={() => setFestMoodOpen(false)} />
         </div>
       )}
     </div>
