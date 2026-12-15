@@ -11,8 +11,11 @@
     "db:backup": "node --env-file=.env.local scripts/backup-database.mjs",
     "db:snapshot": "node --env-file=.env.local scripts/backup-database.mjs",
     "db:restore": "node --env-file=.env.local scripts/restore-database.mjs",
-    "festmood:sync-students": "node --env-file=.env.local scripts/sync-students-cache.mjs",
+<<<<<<< HEAD
+    "festmood:sync-students": "node --env-file=.env.local scripts/sync-students-cache.mjs"
+=======
     "live": "node .agent/skills/live-edit/scripts/live.mjs start"
+>>>>>>> 8fbb7b9961d45acb34414e24a22e796f2aa48bbf
   },
   "keywords": [],
   "author": "",

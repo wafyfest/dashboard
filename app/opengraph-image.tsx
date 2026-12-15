@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-export const alt = '14th Wafy State Arts Fest | WSF Cultural Conclave';
+export const alt = '14th Wafy Arts Fest | Official Management Portal';
 export const size = {
   width: 1200,
   height: 630,
@@ -17,62 +17,53 @@ export default async function OpenGraphImage() {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          background: 'linear-gradient(145deg, #2D1B06 0%, #4A2C0A 52%, #1E1103 100%)',
-          padding: '56px 70px',
+          background: 'linear-gradient(135deg, #090d16 0%, #0d1b2a 40%, #064e3b 100%)',
+          padding: '60px 70px',
           fontFamily: 'sans-serif',
-          color: '#FFFDF5',
+          color: '#ffffff',
           position: 'relative',
         }}
       >
-        {/* Warm sunlit ambient glow */}
+        {/* Glow ambient circle */}
         <div
           style={{
             position: 'absolute',
-            top: '-120px',
-            right: '-80px',
-            width: '480px',
-            height: '480px',
+            top: '-100px',
+            right: '-100px',
+            width: '450px',
+            height: '450px',
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(255, 184, 0, 0.28) 0%, transparent 70%)',
-          }}
-        />
-        <div
-          style={{
-            position: 'absolute',
-            bottom: '-140px',
-            left: '-100px',
-            width: '420px',
-            height: '420px',
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(255, 210, 63, 0.14) 0%, transparent 70%)',
+            background: 'radial-gradient(circle, rgba(16, 185, 129, 0.25) 0%, transparent 70%)',
           }}
         />
 
-        {/* Top Bar: Brand & Live Badge */}
+        {/* Top Bar: Badges */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div
               style={{
-                width: '50px',
-                height: '50px',
+                width: '48px',
+                height: '48px',
                 borderRadius: '14px',
-                background: 'linear-gradient(135deg, #FFD23F 0%, #FFB800 100%)',
+                background: '#059669',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '22px',
+                fontSize: '26px',
                 fontWeight: 900,
-                color: '#2D1B06',
-                boxShadow: '0 8px 24px rgba(255, 184, 0, 0.35)',
+                color: '#ffffff',
+                boxShadow: '0 8px 24px rgba(5, 150, 105, 0.4)',
               }}
             >
-              14
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" />
+              </svg>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '1px', color: '#FFFDF5' }}>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '1px', color: '#ffffff' }}>
                 WAFY ARTS FEST
               </span>
-              <span style={{ fontSize: '13px', color: '#FDE68A', fontWeight: 500 }}>
+              <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 500 }}>
                 Coordination of Islamic Colleges (CIC)
               </span>
             </div>
@@ -85,82 +76,81 @@ export default async function OpenGraphImage() {
               gap: '8px',
               padding: '8px 18px',
               borderRadius: '999px',
-              background: 'rgba(255, 184, 0, 0.16)',
-              border: '1.5px solid rgba(255, 210, 63, 0.45)',
-              color: '#FFD23F',
+              background: 'rgba(16, 185, 129, 0.15)',
+              border: '1.5px solid rgba(52, 211, 153, 0.4)',
+              color: '#34d399',
               fontSize: '14px',
               fontWeight: 700,
             }}
           >
-            <span style={{ color: '#E62E2D', fontSize: '14px' }}>●</span>
-            <span>LIVE FEST PORTAL</span>
+            ● LIVE FEST PORTAL
           </div>
         </div>
 
         {/* Center: Main Headline */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '940px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '900px' }}>
           <div
             style={{
-              fontSize: '15px',
+              fontSize: '14px',
               fontWeight: 800,
               letterSpacing: '3px',
               textTransform: 'uppercase',
-              color: '#FFD23F',
+              color: '#34d399',
             }}
           >
-            14TH EDITION • WSF STATE ARTS FEST
+            14th Edition • WSF Grand Cultural Conclave
           </div>
           <div
             style={{
-              fontSize: '62px',
+              fontSize: '56px',
               fontWeight: 900,
               letterSpacing: '-1.5px',
-              lineHeight: 1.08,
-              color: '#FFFDF5',
+              lineHeight: 1.1,
+              color: '#ffffff',
             }}
           >
-            14th Wafy State Arts Fest
+            Inter-College Arts Fest Management System
           </div>
           <div
             style={{
-              fontSize: '22px',
+              fontSize: '20px',
               lineHeight: 1.4,
-              color: '#FAF0E6',
-              fontWeight: 500,
+              color: '#cbd5e1',
+              fontWeight: 400,
             }}
           >
-            Live Scoreboard • Stage Schedules • Results &amp; Student Portal
+            Hall Tickets • Blind Tabulation • Stage Schedules • Real-Time Scoreboards
           </div>
         </div>
 
-        {/* Bottom Bar: Key Fest Metrics */}
+        {/* Bottom Bar: Key Metrics */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '24px',
-            borderTop: '1px solid rgba(255, 210, 63, 0.22)',
+            borderTop: '1px solid rgba(148, 163, 184, 0.2)',
             paddingTop: '24px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '22px', fontWeight: 900, color: '#FFD23F' }}>25+</span>
-            <span style={{ fontSize: '15px', color: '#FAF0E6' }}>Colleges</span>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#34d399' }}>25+</span>
+            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Colleges</span>
           </div>
-          <span style={{ color: 'rgba(255, 210, 63, 0.4)' }}>•</span>
+          <span style={{ color: 'rgba(148, 163, 184, 0.4)' }}>•</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '22px', fontWeight: 900, color: '#FFD23F' }}>1,700+</span>
-            <span style={{ fontSize: '15px', color: '#FAF0E6' }}>Participants</span>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#34d399' }}>1,700+</span>
+            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Candidates</span>
           </div>
-          <span style={{ color: 'rgba(255, 210, 63, 0.4)' }}>•</span>
+          <span style={{ color: 'rgba(148, 163, 184, 0.4)' }}>•</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '22px', fontWeight: 900, color: '#FFD23F' }}>84+</span>
-            <span style={{ fontSize: '15px', color: '#FAF0E6' }}>Events</span>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#34d399' }}>84+</span>
+            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Events</span>
           </div>
-          <span style={{ color: 'rgba(255, 210, 63, 0.4)' }}>•</span>
+          <span style={{ color: 'rgba(148, 163, 184, 0.4)' }}>•</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '15px', color: '#FDE68A', fontWeight: 700 }}>
-              fest.wafycic.com
+            <span style={{ fontSize: '14px', color: '#cbd5e1', fontWeight: 600 }}>
+              Wafy Students Federation (WSF)
             </span>
           </div>
         </div>
