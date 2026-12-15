@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam, Caveat } from 'next/font/google';
+import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam, Anek_Malayalam, Caveat } from 'next/font/google';
 import './globals.css';
 import { FestProvider } from '@/lib/context/FestContext';
 import AnalyticsTracker from '@/components/analytics/AnalyticsTracker';
@@ -27,6 +27,13 @@ const notoSansMalayalam = Noto_Sans_Malayalam({
   display: 'swap',
 });
 
+const anekMalayalam = Anek_Malayalam({
+  subsets: ['malayalam', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-anek-malayalam',
+  display: 'swap',
+});
+
 const caveat = Caveat({
   subsets: ['latin'],
   weight: ['500', '600', '700'],
@@ -34,8 +41,10 @@ const caveat = Caveat({
   display: 'swap',
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://wafyfest.org'),
+  metadataBase: new URL(siteUrl),
   title: {
     default: '14th Wafy Arts Fest | Official Fest Management Portal',
     template: '%s | 14th Wafy Arts Fest',
@@ -66,7 +75,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://wafyfest.org',
+    url: siteUrl,
     siteName: '14th Wafy Arts Fest',
     title: '14th Wafy Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC with live stage calls, blind judging, and instant hall tickets.',
@@ -76,6 +85,13 @@ export const metadata: Metadata = {
     title: '14th Wafy Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC.',
   },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? {
+        verification: {
+          google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+        },
+      }
+    : {}),
 };
 
 export default function RootLayout({
@@ -86,11 +102,10 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable} ${caveat.variable}`}
+      className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable} ${anekMalayalam.variable} ${caveat.variable}`}
       suppressHydrationWarning
     >
       <head>
-        <script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -102,6 +117,9 @@ export default function RootLayout({
                     document.documentElement.classList.add('dark');
                   } else {
                     document.documentElement.classList.remove('dark');
+                  }
+                  if (sessionStorage.getItem('wsf_preloader_seen') === '1') {
+                    document.documentElement.dataset.preloaderSeen = '1';
                   }
                 } catch (e) {}
               })();

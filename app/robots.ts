@@ -1,13 +1,13 @@
 import { MetadataRoute } from 'next';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://wafyfest.org';
+  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
 
   return {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/student-login', '/login', '/privacy'],
+        allow: ['/', '/gallery', '/student-login', '/login', '/privacy'],
         disallow: [
           '/admin',
           '/admin/',
@@ -19,6 +19,12 @@ export default function robots(): MetadataRoute.Robots {
           '/stage-controller/',
           '/result-entry',
           '/result-entry/',
+          '/student',
+          '/student/',
+          '/supervisor',
+          '/supervisor/',
+          '/preview',
+          '/preview/',
           '/api/',
         ],
       },

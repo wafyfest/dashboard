@@ -8,6 +8,7 @@ import {
   Shuffle
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { StageControllerResultView } from '@/components/roles/StageControllerResultView';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useFest } from '@/lib/context/FestContext';
@@ -24,21 +25,30 @@ export default function StageControllerPage() {
   }, []);
 
   useEffect(() => {
-    if (stages.length > 0 && !activeTab.startsWith('stage-')) {
+    if (stages.length > 0 && activeTab !== 'outdoor' && !activeTab.startsWith('stage-')) {
       setActiveTab(`stage-${stages[0].stage_number}`);
     }
   }, [stages, activeTab]);
 
-  // Sidebar navigation: Stages from the stages table
+  // Sidebar navigation: Stages from the stages table (Stage 1 renamed to Active Events) + Outdoor tab
+  // Guard with isMounted so SSR and initial client hydration render identical navItems (prevents React #418)
   const navItems: NavItem[] = useMemo(() => {
-    return stages.map(st => ({
+    if (!isMounted) return [];
+    const stageItems: NavItem[] = stages.map(st => ({
       id: `stage-${st.stage_number}`,
-      label: st.name,
+      label: st.stage_number === 1 ? 'Active Events' : st.name,
       icon: Radio
     }));
-  }, [stages]);
+    stageItems.push({
+      id: 'outdoor',
+      label: 'Outdoor',
+      icon: MapPin
+    });
+    return stageItems;
+  }, [isMounted, stages]);
 
-  const activeStageNumber = useMemo(() => {
+  const activeStageNumber = useMemo<number | null>(() => {
+    if (activeTab === 'outdoor') return null;
     if (activeTab.startsWith('stage-')) {
       const num = parseInt(activeTab.replace('stage-', ''), 10);
       return isNaN(num) ? 1 : num;
@@ -55,10 +65,7 @@ export default function StageControllerPage() {
         activeItemId={activeTab}
         onSelectNavItem={setActiveTab}
       >
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="h-28 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-          <div className="h-64 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-        </div>
+        <DashboardSkeleton statCards={0} />
       </DashboardLayout>
     );
   }
@@ -75,7 +82,7 @@ export default function StageControllerPage() {
         <div className="max-w-7xl mx-auto">
           <StageControllerResultView
             selectedStageNumber={activeStageNumber}
-            onSelectStageNumber={(num) => setActiveTab(`stage-${num}`)}
+            onSelectStageNumber={(num) => setActiveTab(num === null ? 'outdoor' : `stage-${num}`)}
           />
         </div>
       </DashboardLayout>

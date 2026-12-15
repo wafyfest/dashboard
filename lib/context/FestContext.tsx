@@ -47,6 +47,17 @@ function isPublicAuthOrStaticRoute(): boolean {
   );
 }
 
+function isAdminAppealsRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.pathname !== '/admin') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tab') === 'appeals';
+  } catch {
+    return false;
+  }
+}
+
 function readStudentSessionFromStorage(): { afflNo: number } | null {
   if (typeof window === 'undefined') return null;
   const raw = localStorage.getItem('arts_fest_student_session');
@@ -265,6 +276,19 @@ export function FestProvider({ children }: { children: ReactNode }) {
 
       // Supervisors use the dedicated Supervisor DB; skip main DB full sync
       if (role === 'supervisor') {
+        return true;
+      }
+
+      // On the Admin Appeals tab (?tab=appeals), only fetch the needed appeals + referenced
+      // events/colleges/students instead of running a full 21-table sync (reduces Supabase free-tier usage).
+      if ((role === 'admin' || role === 'convenor') && isAdminAppealsRoute() && !festService.hasAuthenticatedSync()) {
+        festService.fetchAdminAppeals(forceSync).then(() => {
+          setIsSupabaseConnected(true);
+          setFestSettings(festService.getFestSettings());
+          if (updateRefresh) setRefreshKey(prev => prev + 1);
+        }).catch(err => {
+          console.warn('Appeals sync error:', err);
+        });
         return true;
       }
 

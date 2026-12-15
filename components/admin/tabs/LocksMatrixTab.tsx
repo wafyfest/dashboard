@@ -112,6 +112,21 @@ export function LocksMatrixTab() {
     });
   }, [items, selectedPhase, selectedMode, searchQuery]);
 
+  const hasActiveItemFilter = selectedMode !== 'All' || selectedPhase !== 'All' || searchQuery.trim().length > 0;
+  const activeScopeLabel = useMemo(() => {
+    if (!hasActiveItemFilter) return 'All';
+    if (selectedMode !== 'All' && selectedPhase === 'All' && !searchQuery.trim()) {
+      return selectedMode === 'onstage'
+        ? 'On Stage'
+        : selectedMode === 'offstage'
+          ? 'Off Stage'
+          : selectedMode === 'submission'
+            ? 'Submission'
+            : 'Screening';
+    }
+    return 'Filtered';
+  }, [hasActiveItemFilter, selectedMode, selectedPhase, searchQuery]);
+
   const toggleExpand = (itemId: number) => {
     setExpandedItemIds(prev => {
       const next = new Set(prev);
@@ -242,28 +257,44 @@ export function LocksMatrixTab() {
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={hasActiveItemFilter && filteredItems.length === 0}
                   className="text-xs font-heading font-semibold border-[var(--border-subtle)] hover:border-emerald-500/40 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                   onClick={async () => {
-                    await festService.setAllEntryLocks(true);
+                    const targetIds = hasActiveItemFilter ? filteredItems.map(i => i.item_id) : undefined;
+                    if (hasActiveItemFilter) {
+                      const confirmed = window.confirm(
+                        `Unlock registration for ${filteredItems.length} ${activeScopeLabel} event(s) only?`
+                      );
+                      if (!confirmed) return;
+                    }
+                    await festService.setAllEntryLocks(true, targetIds);
                     startTransition(() => {
                       triggerRefresh();
                     });
                   }}
                 >
-                  <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" /> Open All
+                  <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" /> Open {activeScopeLabel}
                 </Button>
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={hasActiveItemFilter && filteredItems.length === 0}
                   className="text-xs font-heading font-semibold border-[var(--border-subtle)] hover:border-rose-500/40 hover:bg-rose-500/10 text-rose-700 dark:text-rose-400"
                   onClick={async () => {
-                    await festService.setAllEntryLocks(false);
+                    const targetIds = hasActiveItemFilter ? filteredItems.map(i => i.item_id) : undefined;
+                    if (hasActiveItemFilter) {
+                      const confirmed = window.confirm(
+                        `Lock registration for ${filteredItems.length} ${activeScopeLabel} event(s) only?`
+                      );
+                      if (!confirmed) return;
+                    }
+                    await festService.setAllEntryLocks(false, targetIds);
                     startTransition(() => {
                       triggerRefresh();
                     });
                   }}
                 >
-                  <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock All
+                  <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock {activeScopeLabel}
                 </Button>
 
                 <div className="h-4 w-px bg-[var(--border-subtle)] mx-1 hidden sm:block" />
@@ -313,32 +344,40 @@ export function LocksMatrixTab() {
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={hasActiveItemFilter && filteredItems.length === 0}
                   className="text-xs font-heading font-semibold border-emerald-500/30 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                   onClick={async () => {
-                    const confirmed = window.confirm('Unlock link submission for all eligible pre-fest events?');
+                    const section = selectedMode === 'screening' ? 'SCREENING' : selectedMode === 'submission' ? 'SUBMISSION' : undefined;
+                    const targetIds = hasActiveItemFilter ? filteredItems.map(i => i.item_id) : undefined;
+                    const scopeText = hasActiveItemFilter ? `${filteredItems.length} ${activeScopeLabel} event(s)` : 'all eligible pre-fest events';
+                    const confirmed = window.confirm(`Unlock link submission for ${scopeText}?`);
                     if (!confirmed) return;
-                    await festService.setAllPreFestLinkLocks(false);
+                    await festService.setAllPreFestLinkLocks(false, section, targetIds);
                     startTransition(() => {
                       triggerRefresh();
                     });
                   }}
                 >
-                  <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" /> Open All Links
+                  <Unlock className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" /> Open {activeScopeLabel} Links
                 </Button>
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={hasActiveItemFilter && filteredItems.length === 0}
                   className="text-xs font-heading font-semibold border-rose-500/30 hover:bg-rose-500/10 text-rose-700 dark:text-rose-400"
                   onClick={async () => {
-                    const confirmed = window.confirm('Lock link submission for all pre-fest events?');
+                    const section = selectedMode === 'screening' ? 'SCREENING' : selectedMode === 'submission' ? 'SUBMISSION' : undefined;
+                    const targetIds = hasActiveItemFilter ? filteredItems.map(i => i.item_id) : undefined;
+                    const scopeText = hasActiveItemFilter ? `${filteredItems.length} ${activeScopeLabel} event(s)` : 'all pre-fest events';
+                    const confirmed = window.confirm(`Lock link submission for ${scopeText}?`);
                     if (!confirmed) return;
-                    await festService.setAllPreFestLinkLocks(true);
+                    await festService.setAllPreFestLinkLocks(true, section, targetIds);
                     startTransition(() => {
                       triggerRefresh();
                     });
                   }}
                 >
-                  <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock All Links
+                  <Lock className="w-3.5 h-3.5 mr-1 text-rose-600 dark:text-rose-400" /> Lock {activeScopeLabel} Links
                 </Button>
               </>
             ) : (

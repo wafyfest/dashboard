@@ -586,12 +586,81 @@ export function CollegeRegistrationTab({
                     <div className="flex items-center justify-center gap-1.5 flex-wrap">
                       {isRegistered ? (
                         <>
-                          {/* Pre-fest Video/File link button */}
+                          {/* Pre-fest Video/File link button(s) */}
                           {requiresPreFestSubmission(item) && (() => {
                             const itmId = Number(item.item_id || item.id);
-                            const sub = _submissions.find(s => Number(s.item_id) === itmId);
+                            const isGroupItem =
+                              isSpecialGroup ||
+                              String(item.point_type || '').toLowerCase() === 'group' ||
+                              String(item.item_type || '').toLowerCase() === 'group';
                             const linkCheck = festService.isLinkSubmissionOpen(currentCollegeAfflNo || currentCollegeId || 0, itmId);
                             const isLinkLocked = !linkCheck.canSubmitLink;
+
+                            if (!isGroupItem && isSubmissionEvent(item) && rosterParticipants.length > 0) {
+                              return rosterParticipants.map((participant, pIdx) => {
+                                const canonicalChest = getCanonicalChestNo(participant);
+                                const targetChest = canonicalChest !== '—'
+                                  ? canonicalChest
+                                  : (participant.chest_no || String(participant.cic_no || participant.admission_no || participant.id || '—'));
+                                const targetName = participant.full_name || participant.name || `Participant ${pIdx + 1}`;
+                                const sub = _submissions.find(
+                                  s =>
+                                    Number(s.item_id) === itmId &&
+                                    String(s.chest_no || '').trim().toUpperCase() === String(targetChest).trim().toUpperCase()
+                                ) || (rosterParticipants.length === 1
+                                  ? _submissions.find(s => Number(s.item_id) === itmId)
+                                  : undefined);
+
+                                const shortLabel = rosterParticipants.length > 1
+                                  ? (canonicalChest !== '—' ? `#${canonicalChest}` : targetName.split(' ')[0])
+                                  : '';
+
+                                return (
+                                  <Button
+                                    key={`${itmId}-link-${participant.id || targetChest || pIdx}`}
+                                    size="xs"
+                                    variant="outline"
+                                    className={`h-8 px-2.5 rounded-lg text-xs font-heading font-semibold hover:border-rose-500 hover:text-rose-600 dark:hover:text-rose-400 ${
+                                      isLinkLocked ? 'opacity-50 cursor-not-allowed' : ''
+                                    }`}
+                                    title={
+                                      isLinkLocked
+                                        ? `Link submission is locked (${linkCheck.reason || 'Locked'})`
+                                        : sub?.file_url
+                                          ? `Edit Submitted Video/File Link for ${targetName} (${targetChest})`
+                                          : `Submit Video/File Link for ${targetName} (${targetChest})`
+                                    }
+                                    disabled={isLinkLocked}
+                                    onClick={() => {
+                                      if (isLinkLocked) return;
+                                      setSelectedSubmissionTarget({
+                                        collegeAfflNo: Number(currentCollegeAfflNo || currentCollegeId),
+                                        chestNo: targetChest,
+                                        studentName: targetName,
+                                        itemId: itmId,
+                                        itemCode: item.item_code || item.code || '',
+                                        itemName: item.name_eng || item.name || '',
+                                        isScreening: isScreeningEvent(item),
+                                        existingUrl: sub?.file_url,
+                                      });
+                                    }}
+                                  >
+                                    {isLinkLocked ? (
+                                      <Lock className="w-3.5 h-3.5 mr-1 text-[var(--text-muted)]" />
+                                    ) : (
+                                      <Link2 className="w-3.5 h-3.5 mr-1 text-rose-500" />
+                                    )}
+                                    {isLinkLocked
+                                      ? (shortLabel ? `Locked (${shortLabel})` : 'Link Locked')
+                                      : sub?.file_url
+                                        ? (shortLabel ? `Edit (${shortLabel})` : 'Edit Link')
+                                        : (shortLabel ? `Submit (${shortLabel})` : 'Submit Link')}
+                                  </Button>
+                                );
+                              });
+                            }
+
+                            const sub = _submissions.find(s => Number(s.item_id) === itmId);
                             return (
                               <Button
                                 size="xs"

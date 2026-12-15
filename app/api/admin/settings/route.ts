@@ -24,6 +24,7 @@ const ALLOWED_COLUMNS = new Set([
   'replacement_locked_general',
   'replacement_locked_special',
   'fine_payment_blocked',
+  'appeal_locked',
 ]);
 
 export async function POST(req: NextRequest) {
@@ -53,6 +54,8 @@ export async function POST(req: NextRequest) {
           if (mode === 'offstage' || mode === 'onstage' || mode === 'both') {
             cleanPayload[key] = mode;
           }
+        } else if (key === 'appeal_locked') {
+          cleanPayload[key] = Boolean(val);
         } else {
           cleanPayload[key] = val;
         }

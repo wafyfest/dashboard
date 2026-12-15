@@ -5,6 +5,40 @@ import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/** Recomputes and updates colleges.fine_status across late_registrations, appeals, and manual fines. */
+async function recalculateCollegeFineStatus(db: any, afflNo: number): Promise<boolean> {
+  const [lateRes, appealRes, colRes] = await Promise.all([
+    db
+      .from('late_registrations')
+      .select('id')
+      .eq('college_affl_no', afflNo)
+      .eq('is_waived', false)
+      .eq('is_paid', false)
+      .limit(1),
+    db
+      .from('appeals')
+      .select('id')
+      .eq('college_affl_no', afflNo)
+      .eq('is_waived', false)
+      .eq('is_paid', false)
+      .limit(1),
+    db
+      .from('colleges')
+      .select('manual_fine_amount')
+      .eq('affl_no', afflNo)
+      .maybeSingle(),
+  ]);
+
+  const shouldBeFineStatus = Boolean(
+    (lateRes.data && lateRes.data.length > 0) ||
+    (appealRes.data && appealRes.data.length > 0) ||
+    (colRes.data && (colRes.data.manual_fine_amount || 0) > 0)
+  );
+
+  await db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+  return shouldBeFineStatus;
+}
+
 async function syncScheduleToSupervisorDb(mainDb: any, itemId: number) {
   if (!isSupervisorDbConfigured()) return;
   const supDb = getSupervisorDb();
@@ -235,15 +269,22 @@ export async function POST(req: NextRequest) {
         fine_reason: null,
       }).eq('affl_no', afflNo);
 
-      // Waive all late registrations for this college
+      // Waive all late registrations and unpaid appeals for this college
+      const nowIso = new Date().toISOString();
       const lateUpdate = auth.db.from('late_registrations').update({
         is_waived: true,
-        waived_at: new Date().toISOString(),
+        waived_at: nowIso,
       }).eq('college_affl_no', afflNo);
 
-      const [resCol, resLate] = await Promise.all([collegeUpdate, lateUpdate]);
+      const appealUpdate = auth.db.from('appeals').update({
+        is_waived: true,
+        waived_at: nowIso,
+      }).eq('college_affl_no', afflNo).eq('is_paid', false);
+
+      const [resCol, resLate, resAppeal] = await Promise.all([collegeUpdate, lateUpdate, appealUpdate]);
       if (resCol.error) return NextResponse.json({ error: resCol.error.message }, { status: 500 });
       if (resLate.error) return NextResponse.json({ error: resLate.error.message }, { status: 500 });
+      if (resAppeal.error) return NextResponse.json({ error: resAppeal.error.message }, { status: 500 });
 
       return NextResponse.json({ success: true });
     }
@@ -297,17 +338,37 @@ export async function POST(req: NextRequest) {
 
       const affl = collegeAfflNo ?? (data && data[0]?.college_affl_no);
       if (affl) {
-        // Check if college still has any active (unwaived) late registrations or manual fine
-        const [activeLateRes, colRes] = await Promise.all([
-          auth.db.from('late_registrations').select('id').eq('college_affl_no', affl).eq('is_waived', false).limit(1),
-          auth.db.from('colleges').select('manual_fine_amount').eq('affl_no', affl).maybeSingle(),
-        ]);
+        await recalculateCollegeFineStatus(auth.db, Number(affl));
+      }
 
-        const hasActiveLate = Boolean(activeLateRes.data && activeLateRes.data.length > 0);
-        const hasManualFine = Boolean(colRes.data && (colRes.data.manual_fine_amount || 0) > 0);
-        const shouldBeFineStatus = hasActiveLate || hasManualFine;
+      return NextResponse.json({ success: true, isWaived });
+    }
 
-        await auth.db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', affl);
+    if (action === 'toggle_appeal_waiver') {
+      if (auth.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden: only executive admin can waive appeal fees.' }, { status: 403 });
+      }
+      const appealId = String(body?.appealId ?? '').trim();
+      const isWaived = Boolean(body?.isWaived);
+      if (!appealId) {
+        return NextResponse.json({ error: 'appealId is required.' }, { status: 400 });
+      }
+
+      const { data: updatedAppeal, error: updErr } = await auth.db
+        .from('appeals')
+        .update({
+          is_waived: isWaived,
+          waived_at: isWaived ? new Date().toISOString() : null,
+        })
+        .eq('id', appealId)
+        .select('college_affl_no')
+        .maybeSingle();
+
+      if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+      if (!updatedAppeal) return NextResponse.json({ error: 'Appeal not found.' }, { status: 404 });
+
+      if (updatedAppeal.college_affl_no != null) {
+        await recalculateCollegeFineStatus(auth.db, Number(updatedAppeal.college_affl_no));
       }
 
       return NextResponse.json({ success: true, isWaived });
@@ -322,22 +383,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Valid college afflNo is required.' }, { status: 400 });
       }
 
-      const { data: activeLate } = await auth.db
-        .from('late_registrations')
-        .select('id')
-        .eq('college_affl_no', afflNo)
-        .eq('is_waived', false)
-        .limit(1);
-
-      const hasActiveLate = Boolean(activeLate && activeLate.length > 0);
-
       const { error } = await auth.db.from('colleges').update({
         manual_fine_amount: 0,
         fine_reason: null,
-        fine_status: hasActiveLate,
       }).eq('affl_no', afflNo);
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      await recalculateCollegeFineStatus(auth.db, afflNo);
       return NextResponse.json({ success: true });
     }
 
@@ -349,19 +401,28 @@ export async function POST(req: NextRequest) {
         ? Number(body.collegeAfflNo)
         : null;
 
-      const results =
-        afflNo !== null && !Number.isNaN(afflNo)
-          ? await Promise.all([
-            auth.db.from('late_registrations').delete().eq('college_affl_no', afflNo),
-            auth.db.from('colleges').update({ fine_status: false, manual_fine_amount: 0, fine_reason: null }).eq('affl_no', afflNo),
-          ])
-          : await Promise.all([
-            auth.db.from('late_registrations').delete().gte('college_affl_no', 0),
-            auth.db.from('colleges').update({ fine_status: false, manual_fine_amount: 0, fine_reason: null }).gte('college_affl_no', 0),
-          ]);
+      if (afflNo !== null && !Number.isNaN(afflNo)) {
+        const [delRes, colRes] = await Promise.all([
+          auth.db.from('late_registrations').delete().eq('college_affl_no', afflNo),
+          auth.db.from('colleges').update({ manual_fine_amount: 0, fine_reason: null }).eq('affl_no', afflNo),
+        ]);
+        const err = delRes.error || colRes.error;
+        if (err) return NextResponse.json({ error: err.message }, { status: 500 });
+        await recalculateCollegeFineStatus(auth.db, afflNo);
+      } else {
+        const [delRes, colRes, unpaidAppealColRes] = await Promise.all([
+          auth.db.from('late_registrations').delete().gte('college_affl_no', 0),
+          auth.db.from('colleges').update({ fine_status: false, manual_fine_amount: 0, fine_reason: null }).gte('college_affl_no', 0),
+          auth.db.from('appeals').select('college_affl_no').eq('is_paid', false).eq('is_waived', false),
+        ]);
+        const err = delRes.error || colRes.error;
+        if (err) return NextResponse.json({ error: err.message }, { status: 500 });
+        const appealAffls = Array.from(new Set((unpaidAppealColRes.data || []).map((r: any) => Number(r.college_affl_no)).filter(Boolean)));
+        if (appealAffls.length > 0) {
+          await auth.db.from('colleges').update({ fine_status: true }).in('affl_no', appealAffls);
+        }
+      }
 
-      const err = results.find(r => r.error)?.error;
-      if (err) return NextResponse.json({ error: err.message }, { status: 500 });
       return NextResponse.json({ success: true });
     }
 

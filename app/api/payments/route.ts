@@ -4,6 +4,42 @@ import { requireServerRole } from '@/lib/serverAuth';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Recomputes and persists colleges.fine_status across late_registrations, appeals, and manual fines. */
+async function recalculateCollegeFineStatus(db: any, afflNo: number): Promise<boolean> {
+  const [lateRes, appealRes, colRes] = await Promise.all([
+    db
+      .from('late_registrations')
+      .select('id')
+      .eq('college_affl_no', afflNo)
+      .eq('is_waived', false)
+      .eq('is_paid', false)
+      .limit(1),
+    db
+      .from('appeals')
+      .select('id')
+      .eq('college_affl_no', afflNo)
+      .eq('is_waived', false)
+      .eq('is_paid', false)
+      .limit(1),
+    db
+      .from('colleges')
+      .select('manual_fine_amount')
+      .eq('affl_no', afflNo)
+      .maybeSingle(),
+  ]);
+
+  const shouldBeFineStatus = Boolean(
+    (lateRes.data && lateRes.data.length > 0) ||
+    (appealRes.data && appealRes.data.length > 0) ||
+    (colRes.data && (colRes.data.manual_fine_amount || 0) > 0)
+  );
+
+  await db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+  return shouldBeFineStatus;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await requireServerRole(['admin', 'convenor', 'college']);
@@ -145,6 +181,8 @@ export async function POST(req: NextRequest) {
     }
 
     const trackingToken = body?.trackingToken ? String(body.trackingToken).trim() : null;
+    const rawAppealId = body?.appealId ? String(body.appealId).trim() : null;
+    const appealId = rawAppealId && UUID_REGEX.test(rawAppealId) ? rawAppealId : null;
 
     if (itemId !== null) {
       const { data: eventExists } = await auth.db
@@ -168,6 +206,7 @@ export async function POST(req: NextRequest) {
         tracking_token: trackingToken,
         item_id: itemId,
         event_code: eventCode,
+        appeal_id: appealId,
         receipt_url: receiptUrl,
         status: 'pending',
         notes: notes || 'Submitted by college coordinator for verification',
@@ -211,26 +250,7 @@ export async function PATCH(req: NextRequest) {
         .eq('item_id', targetItemId);
 
       // Re-evaluate college fine status (unsettled = neither waived nor paid)
-      const { data: remainingLate } = await auth.db
-        .from('late_registrations')
-        .select('id')
-        .eq('college_affl_no', afflNo)
-        .eq('is_waived', false)
-        .eq('is_paid', false)
-        .limit(1);
-
-      const { data: col } = await auth.db
-        .from('colleges')
-        .select('manual_fine_amount')
-        .eq('affl_no', afflNo)
-        .maybeSingle();
-
-      const shouldBeFineStatus = Boolean(
-        (remainingLate && remainingLate.length > 0) ||
-        (col && (col.manual_fine_amount || 0) > 0)
-      );
-
-      await auth.db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+      await recalculateCollegeFineStatus(auth.db, afflNo);
 
       // Update payment allocation
       const { data, error } = await auth.db
@@ -269,15 +289,76 @@ export async function PATCH(req: NextRequest) {
 
       const afflNo = Number(body?.collegeAfflNo || existingPay.college_affl_no);
       let targetItemId = body?.itemId != null && Number(body.itemId) > 0 ? Number(body.itemId) : (existingPay.allocated_to_item_id || existingPay.item_id || null);
+      const rawBodyAppealId = body?.appealId ? String(body.appealId).trim() : null;
+      let targetAppealId: string | null =
+        (rawBodyAppealId && UUID_REGEX.test(rawBodyAppealId) ? rawBodyAppealId : null) ||
+        existingPay.appeal_id ||
+        null;
 
       const normalizedPayReason = (existingPay.payment_reason || '').toLowerCase();
-      // Settle late fine registrations if applicable (including bulk 'all'/'general' payments)
-      const isLateFineReason = ['late_fine', 'super_fine', 'fine', 'appeal', 'all', 'general', 'late', 'super'].includes(normalizedPayReason);
-      const isBulkSettlement = ['all', 'general'].includes(normalizedPayReason) && !(body?.itemId != null && Number(body.itemId) > 0) && !existingPay.allocated_to_item_id && !existingPay.item_id;
+      // Settle late fine registrations if applicable (excluding dedicated 'appeal' & 'replacement')
+      const isLateFineReason = ['late_fine', 'super_fine', 'fine', 'all', 'general', 'late', 'super'].includes(normalizedPayReason);
+      const isAppealReason = normalizedPayReason === 'appeal';
+      const isBulkSettlement = ['all', 'general'].includes(normalizedPayReason) && !(body?.itemId != null && Number(body.itemId) > 0) && !existingPay.allocated_to_item_id && !existingPay.item_id && !targetAppealId;
+      const nowIso = new Date().toISOString();
+
+      if (isAppealReason && afflNo) {
+        if (targetAppealId) {
+          const { data: paidAppeal } = await auth.db
+            .from('appeals')
+            .update({
+              is_paid: true,
+              paid_at: nowIso,
+              payment_id: paymentId,
+            })
+            .eq('id', targetAppealId)
+            .eq('college_affl_no', afflNo)
+            .select('item_id')
+            .maybeSingle();
+
+          if (!targetItemId && paidAppeal?.item_id) {
+            targetItemId = Number(paidAppeal.item_id);
+          }
+        } else {
+          const appealSlots = Math.max(1, Math.floor((Number(existingPay.amount) || 500) / 500));
+          const { data: unpaidAppeals } = await auth.db
+            .from('appeals')
+            .select('id, item_id, fee_amount')
+            .eq('college_affl_no', afflNo)
+            .eq('is_waived', false)
+            .eq('is_paid', false)
+            .order('created_at', { ascending: true });
+
+          const matchingByItem = targetItemId
+            ? (unpaidAppeals || []).filter((a: any) => Number(a.item_id) === Number(targetItemId))
+            : [];
+          const pool = matchingByItem.length > 0 ? matchingByItem : (unpaidAppeals || []);
+          const selectedAppeals = pool.slice(0, appealSlots);
+
+          if (selectedAppeals.length > 0) {
+            const idsToPay = selectedAppeals.map((a: any) => a.id);
+            await auth.db
+              .from('appeals')
+              .update({
+                is_paid: true,
+                paid_at: nowIso,
+                payment_id: paymentId,
+              })
+              .in('id', idsToPay);
+
+            targetAppealId = selectedAppeals[0].id;
+            if (!targetItemId && selectedAppeals[0].item_id) {
+              targetItemId = Number(selectedAppeals[0].item_id);
+            }
+          }
+        }
+
+        await recalculateCollegeFineStatus(auth.db, afflNo);
+      }
 
       if (isLateFineReason && afflNo) {
         if (isBulkSettlement) {
-          // Settle unpaid late_registrations up to the paid amount (or all if amount covers them)
+          // Settle unpaid late_registrations, then unpaid appeals, then manual_fine_amount
           const { data: unpaidLates } = await auth.db
             .from('late_registrations')
             .select('id, fine_amount')
@@ -290,7 +371,7 @@ export async function PATCH(req: NextRequest) {
           const idsToMarkPaid: string[] = [];
           for (const lr of (unpaidLates || [])) {
             const amt = Number(lr.fine_amount) || 0;
-            if (remainingCredit >= amt || idsToMarkPaid.length === 0) {
+            if (remainingCredit >= amt || (idsToMarkPaid.length === 0 && (unpaidLates || []).length > 0 && remainingCredit > 0)) {
               idsToMarkPaid.push(lr.id);
               remainingCredit = Math.max(0, remainingCredit - amt);
             }
@@ -302,10 +383,42 @@ export async function PATCH(req: NextRequest) {
               .from('late_registrations')
               .update({
                 is_paid: true,
-                paid_at: new Date().toISOString(),
+                paid_at: nowIso,
                 payment_id: paymentId,
               })
               .in('id', idsToMarkPaid);
+          }
+
+          // Settle unpaid appeals with remaining credit
+          if (remainingCredit > 0) {
+            const { data: unpaidAppeals } = await auth.db
+              .from('appeals')
+              .select('id, fee_amount')
+              .eq('college_affl_no', afflNo)
+              .eq('is_waived', false)
+              .eq('is_paid', false)
+              .order('created_at', { ascending: true });
+
+            const appealIdsToPay: string[] = [];
+            for (const ap of (unpaidAppeals || [])) {
+              const amt = Number(ap.fee_amount) || 500;
+              if (remainingCredit >= amt) {
+                appealIdsToPay.push(ap.id);
+                remainingCredit = Math.max(0, remainingCredit - amt);
+              }
+              if (remainingCredit <= 0) break;
+            }
+
+            if (appealIdsToPay.length > 0) {
+              await auth.db
+                .from('appeals')
+                .update({
+                  is_paid: true,
+                  paid_at: nowIso,
+                  payment_id: paymentId,
+                })
+                .in('id', appealIdsToPay);
+            }
           }
 
           // Deduct any remaining credit from manual_fine_amount if present
@@ -343,7 +456,7 @@ export async function PATCH(req: NextRequest) {
               .from('late_registrations')
               .update({
                 is_paid: true,
-                paid_at: new Date().toISOString(),
+                paid_at: nowIso,
                 payment_id: paymentId,
               })
               .eq('college_affl_no', afflNo)
@@ -364,7 +477,7 @@ export async function PATCH(req: NextRequest) {
                 .from('late_registrations')
                 .update({
                   is_paid: true,
-                  paid_at: new Date().toISOString(),
+                  paid_at: nowIso,
                   payment_id: paymentId,
                 })
                 .eq('id', earliestLate[0].id);
@@ -373,26 +486,7 @@ export async function PATCH(req: NextRequest) {
         }
 
         // Re-evaluate college fine status (unsettled = neither waived nor paid)
-        const { data: remainingLate } = await auth.db
-          .from('late_registrations')
-          .select('id')
-          .eq('college_affl_no', afflNo)
-          .eq('is_waived', false)
-          .eq('is_paid', false)
-          .limit(1);
-
-        const { data: col } = await auth.db
-          .from('colleges')
-          .select('manual_fine_amount')
-          .eq('affl_no', afflNo)
-          .maybeSingle();
-
-        const shouldBeFineStatus = Boolean(
-          (remainingLate && remainingLate.length > 0) ||
-          (col && (col.manual_fine_amount || 0) > 0)
-        );
-
-        await auth.db.from('colleges').update({ fine_status: shouldBeFineStatus }).eq('affl_no', afflNo);
+        await recalculateCollegeFineStatus(auth.db, afflNo);
       }
 
       // Handle manual fine deduction if reason is manual_fine
@@ -406,23 +500,12 @@ export async function PATCH(req: NextRequest) {
         const currentManual = Number(col?.manual_fine_amount) || 0;
         const newManual = Math.max(0, currentManual - (Number(existingPay.amount) || 0));
 
-        const { data: remainingLate } = await auth.db
-          .from('late_registrations')
-          .select('id')
-          .eq('college_affl_no', afflNo)
-          .eq('is_waived', false)
-          .eq('is_paid', false)
-          .limit(1);
-
-        const shouldBeFine = Boolean(newManual > 0 || (remainingLate && remainingLate.length > 0));
-
         await auth.db
           .from('colleges')
-          .update({
-            manual_fine_amount: newManual,
-            fine_status: shouldBeFine,
-          })
+          .update({ manual_fine_amount: newManual })
           .eq('affl_no', afflNo);
+
+        await recalculateCollegeFineStatus(auth.db, afflNo);
       }
 
       // Update the college payment record to verified
@@ -432,8 +515,9 @@ export async function PATCH(req: NextRequest) {
           status: 'verified',
           allocated_to_item_id: targetItemId || existingPay.allocated_to_item_id,
           item_id: targetItemId || existingPay.item_id,
-          settled_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          appeal_id: targetAppealId || existingPay.appeal_id,
+          settled_at: nowIso,
+          updated_at: nowIso,
           notes: body?.notes || 'Payment verified by administrator',
         })
         .eq('id', paymentId)
@@ -482,39 +566,29 @@ export async function PATCH(req: NextRequest) {
         .eq('id', paymentId)
         .maybeSingle();
 
-      // If any late registrations were linked to this payment, unlink them and mark unpaid
-      await auth.db
-        .from('late_registrations')
-        .update({
-          is_paid: false,
-          paid_at: null,
-          payment_id: null,
-        })
-        .eq('payment_id', paymentId);
+      // If any late registrations or appeals were linked to this payment, unlink them and mark unpaid
+      await Promise.all([
+        auth.db
+          .from('late_registrations')
+          .update({
+            is_paid: false,
+            paid_at: null,
+            payment_id: null,
+          })
+          .eq('payment_id', paymentId),
+        auth.db
+          .from('appeals')
+          .update({
+            is_paid: false,
+            paid_at: null,
+            payment_id: null,
+          })
+          .eq('payment_id', paymentId),
+      ]);
 
       // Re-evaluate fine status for this college
       if (existingPay?.college_affl_no) {
-        const affl = existingPay.college_affl_no;
-        const { data: remainingLate } = await auth.db
-          .from('late_registrations')
-          .select('id')
-          .eq('college_affl_no', affl)
-          .eq('is_waived', false)
-          .eq('is_paid', false)
-          .limit(1);
-
-        const { data: col } = await auth.db
-          .from('colleges')
-          .select('manual_fine_amount')
-          .eq('affl_no', affl)
-          .maybeSingle();
-
-        const shouldBeFine = Boolean(
-          (remainingLate && remainingLate.length > 0) ||
-          (col && (col.manual_fine_amount || 0) > 0)
-        );
-
-        await auth.db.from('colleges').update({ fine_status: shouldBeFine }).eq('affl_no', affl);
+        await recalculateCollegeFineStatus(auth.db, Number(existingPay.college_affl_no));
       }
 
       const { data, error } = await auth.db

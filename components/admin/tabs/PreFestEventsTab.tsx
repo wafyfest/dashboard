@@ -52,6 +52,8 @@ import {
   ScreeningStatus,
   isSubmissionEvent,
   isScreeningEvent,
+  isNoLinkScreeningEvent,
+  isSpecialGroupEvent,
   getEffectiveStageMode
 } from '@/lib/types/fest';
 import {
@@ -121,6 +123,17 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
   const [selectedModalStatus, setSelectedModalStatus] = useState<ScreeningStatus>('qualified');
   const [modalRemarks, setModalRemarks] = useState<string>('');
   const [isSavingDecision, setIsSavingDecision] = useState<boolean>(false);
+
+  // Bulk Screening Selection State
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Set<string>>(new Set());
+  const [bulkRemarks, setBulkRemarks] = useState<string>('');
+  const [isSavingBulkDecision, setIsSavingBulkDecision] = useState<boolean>(false);
+
+  const getRowSelectionKey = (reg: Registration) => `${reg.college_affl_no}:${reg.item_id}`;
+
+  useEffect(() => {
+    setSelectedRowKeys(new Set());
+  }, [activeSection, filterEventId, filterMode, filterSubmissionStatus, filterScreeningStatus, searchQuery]);
 
   const openScreeningModal = (
     item: Item,
@@ -232,9 +245,9 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         if (existingIdx >= 0) {
           mergedSubs[existingIdx] = {
             ...mergedSubs[existingIdx],
-            file_url: ps.youtube_url || mergedSubs[existingIdx].file_url,
-            status: ps.submission_status || mergedSubs[existingIdx].status,
-            submitted_at: ps.submitted_at || mergedSubs[existingIdx].submitted_at
+            file_url: mergedSubs[existingIdx].file_url || ps.youtube_url,
+            status: mergedSubs[existingIdx].status || ps.submission_status,
+            submitted_at: mergedSubs[existingIdx].submitted_at || ps.submitted_at
           };
         } else {
           mergedSubs.push(subRecord);
@@ -303,27 +316,101 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
   }, [sectionEvents]);
 
   // Deduplicated registrations for active section
+  // For individual submission events, keep each participant as a separate registration row
   const sectionRegistrations = useMemo(() => {
-    // Unique by college_affl_no + item_id
+    const eventById = new Map<number, Item>();
+    for (const ev of sectionEvents) {
+      eventById.set(Number(ev.item_id || ev.id), ev);
+    }
+
     const map = new Map<string, Registration>();
+    const hasRealParticipantForColEvent = new Set<string>();
+
     for (const r of registrationsList) {
       const itmId = Number(r.item_id);
-      if (sectionEventIds.has(itmId)) {
+      if (!sectionEventIds.has(itmId)) continue;
+      const ev = eventById.get(itmId);
+      const isGroup = Boolean(
+        ev &&
+          (isSpecialGroupEvent(ev) ||
+            String(ev.point_type || '').toLowerCase() === 'group' ||
+            String(ev.item_type || '').toLowerCase() === 'group')
+      );
+      const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+
+      if (!isIndivSub) {
         const key = `${r.college_affl_no}:${itmId}`;
         if (!map.has(key)) {
           map.set(key, r);
         }
+        continue;
+      }
+
+      if (r.participants && r.participants.length > 0) {
+        r.participants.forEach((p, idx) => {
+          const chestOrCic = String(p.chest_no || (p as any).cic_no || p.admission_no || p.id || `p-${idx}`).trim();
+          const colEventKey = `${r.college_affl_no}:${itmId}`;
+          hasRealParticipantForColEvent.add(colEventKey);
+          const key = `${colEventKey}:${chestOrCic.toUpperCase()}`;
+          if (!map.has(key)) {
+            map.set(key, {
+              ...r,
+              id: `${r.id || colEventKey}-${chestOrCic}`,
+              chest_no: p.chest_no || r.chest_no,
+              cic_no: (p as any).cic_no || p.admission_no || r.cic_no,
+              student: p,
+              participants: [p],
+            });
+          }
+        });
+      } else {
+        const colEventKey = `${r.college_affl_no}:${itmId}`;
+        const chestOrCic = String(r.chest_no || r.cic_no || '').trim();
+        if (chestOrCic && chestOrCic !== '—') {
+          hasRealParticipantForColEvent.add(colEventKey);
+          const key = `${colEventKey}:${chestOrCic.toUpperCase()}`;
+          if (!map.has(key)) {
+            map.set(key, r);
+          }
+        } else {
+          const key = `${colEventKey}:__PLACEHOLDER__`;
+          if (!map.has(key)) {
+            map.set(key, r);
+          }
+        }
       }
     }
-    return Array.from(map.values());
-  }, [registrationsList, sectionEventIds]);
 
-  // Submissions map by college_affl_no + item_id
+    return Array.from(map.entries())
+      .filter(([key]) => {
+        if (key.endsWith(':__PLACEHOLDER__')) {
+          const colEventKey = key.replace(':__PLACEHOLDER__', '');
+          return !hasRealParticipantForColEvent.has(colEventKey);
+        }
+        return true;
+      })
+      .map(([, reg]) => reg);
+  }, [registrationsList, sectionEventIds, sectionEvents]);
+
+  // Submissions map by college_affl_no + item_id (and per-chest map for multi-participant individual events)
   const submissionsMap = useMemo(() => {
     const map = new Map<string, SubmissionEntry>();
     for (const s of submissionsList) {
       const key = `${s.college_affl_no}:${s.item_id}`;
-      map.set(key, s);
+      if (!map.has(key) || s.file_url) {
+        map.set(key, s);
+      }
+    }
+    return map;
+  }, [submissionsList]);
+
+  const submissionsByItemChestMap = useMemo(() => {
+    const map = new Map<string, SubmissionEntry>();
+    for (const s of submissionsList) {
+      const chest = String(s.chest_no || '').trim().toUpperCase();
+      if (chest && chest !== '—') {
+        map.set(`${s.college_affl_no}:${s.item_id}:${chest}`, s);
+      }
     }
     return map;
   }, [submissionsList]);
@@ -335,8 +422,20 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
     const totalRegs = sectionRegistrations.length;
     let totalSubs = 0;
     for (const r of sectionRegistrations) {
-      const key = `${r.college_affl_no}:${r.item_id}`;
-      const sub = submissionsMap.get(key);
+      const itmId = Number(r.item_id);
+      const ev = sectionEvents.find(e => Number(e.item_id || e.id) === itmId);
+      const isGroup = Boolean(
+        ev &&
+          (isSpecialGroupEvent(ev) ||
+            String(ev.point_type || '').toLowerCase() === 'group' ||
+            String(ev.item_type || '').toLowerCase() === 'group')
+      );
+      const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+      const p = r.participants?.[0] || r.student;
+      const chest = p ? getCanonicalChestNo(p) : String(r.chest_no || '').trim();
+      const sub = isIndivSub && chest && chest !== '—'
+        ? submissionsByItemChestMap.get(`${r.college_affl_no}:${itmId}:${chest.toUpperCase()}`)
+        : submissionsMap.get(`${r.college_affl_no}:${itmId}`);
       if (sub && Boolean(sub.file_url)) totalSubs++;
     }
     const pendingSubs = Math.max(0, totalRegs - totalSubs);
@@ -399,6 +498,114 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
     });
   }, [sectionRegistrations, sectionEvents, collegesList, submissionsMap, filterEventId, filterMode, filterSubmissionStatus, filterScreeningStatus, searchQuery, activeSection, registrationsList]);
 
+  const reviewableRowKeys = useMemo(() => {
+    if (activeSection !== 'SCREENING') return [];
+    const keys: string[] = [];
+    for (const r of filteredRegistrations) {
+      const itmId = Number(r.item_id);
+      const colAffl = Number(r.college_affl_no);
+      const ev = sectionEvents.find(e => Number(e.item_id || e.id) === itmId);
+      const sub = submissionsMap.get(`${colAffl}:${itmId}`);
+      const canReview = Boolean((sub?.file_url && sub.file_url.trim()) || isNoLinkScreeningEvent(ev));
+      if (canReview) {
+        keys.push(`${colAffl}:${itmId}`);
+      }
+    }
+    return keys;
+  }, [activeSection, filteredRegistrations, sectionEvents, submissionsMap]);
+
+  const handleToggleRowKey = (rowKey: string) => {
+    setSelectedRowKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = () => {
+    setSelectedRowKeys(prev => {
+      if (reviewableRowKeys.length > 0 && reviewableRowKeys.every(k => prev.has(k))) {
+        return new Set();
+      }
+      return new Set(reviewableRowKeys);
+    });
+  };
+
+  const handleBulkScreeningDecision = async (status: ScreeningStatus) => {
+    if (selectedRowKeys.size === 0) return;
+
+    // Group matching registration IDs by itemId so each event's audit log & update is clean
+    const regIdsByItem = new Map<number, string[]>();
+    const allUpdatedIds = new Set<string>();
+
+    for (const key of selectedRowKeys) {
+      const [colStr, itemStr] = key.split(':');
+      const colAffl = Number(colStr);
+      const itmId = Number(itemStr);
+      if (Number.isNaN(colAffl) || Number.isNaN(itmId)) continue;
+
+      const matchingRegs = registrationsList.filter(
+        r => Number(r.college_affl_no) === colAffl && Number(r.item_id) === itmId && Boolean(r.id)
+      );
+      if (matchingRegs.length === 0) continue;
+
+      const bucket = regIdsByItem.get(itmId) || [];
+      for (const r of matchingRegs) {
+        if (r.id && !allUpdatedIds.has(r.id)) {
+          allUpdatedIds.add(r.id);
+          bucket.push(r.id);
+        }
+      }
+      if (bucket.length > 0) {
+        regIdsByItem.set(itmId, bucket);
+      }
+    }
+
+    if (allUpdatedIds.size === 0) {
+      setToast({ type: 'error', message: 'No matching registration records found for selected rows.' });
+      return;
+    }
+
+    setIsSavingBulkDecision(true);
+    try {
+      const trimmedRemarks = bulkRemarks.trim() || undefined;
+      for (const [itmId, regIds] of regIdsByItem.entries()) {
+        const res = await festService.updateScreeningStatus({
+          registrationIds: regIds,
+          itemId: itmId,
+          status,
+          remarks: trimmedRemarks,
+        });
+        if (!res.success) {
+          setToast({ type: 'error', message: res.error || 'Failed to update screening status for some entries.' });
+          return;
+        }
+      }
+
+      setRegistrationsList(prev =>
+        prev.map(r =>
+          allUpdatedIds.has(r.id)
+            ? {
+                ...r,
+                screening_status: status,
+                ...(trimmedRemarks !== undefined ? { screening_remarks: trimmedRemarks } : {}),
+              }
+            : r
+        )
+      );
+      setToast({
+        type: 'success',
+        message: `Updated ${selectedRowKeys.size} selected entry(s) to "${status === 'qualified' ? 'Qualified' : status === 'eliminated' ? 'Not Shortlisted' : 'Pending'}".`,
+      });
+      setSelectedRowKeys(new Set());
+      setBulkRemarks('');
+      triggerRefresh();
+    } finally {
+      setIsSavingBulkDecision(false);
+    }
+  };
+
   const handleDownloadScreeningCsv = () => {
     const headers = ['Item Code', 'Chest No', 'Link', 'Event Name', 'Category', 'Mode'];
     const rows: string[][] = [];
@@ -437,16 +644,25 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
           ? 'Off Stage (Submission)'
           : 'Off Stage'
         : '—';
-      const link = sub?.file_url || 'Not Submitted';
-
       if (rosterParticipants.length > 0) {
         rosterParticipants.forEach(p => {
           const chest = getCanonicalChestNo(p);
           const finalChest = chest !== '—' ? chest : (reg.chest_no || `COL-${colAffl}`);
+          const isGroup = Boolean(
+            ev &&
+              (isSpecialGroupEvent(ev) ||
+                String(ev.point_type || '').toLowerCase() === 'group' ||
+                String(ev.item_type || '').toLowerCase() === 'group')
+          );
+          const pSub =
+            ev && !isGroup && isSubmissionEvent(ev)
+              ? submissionsByItemChestMap.get(`${colAffl}:${itmId}:${String(finalChest).trim().toUpperCase()}`) ||
+                (rosterParticipants.length === 1 ? sub : undefined)
+              : sub;
           rows.push([
             itemCode,
             String(finalChest),
-            link,
+            pSub?.file_url || 'Not Submitted',
             eventName,
             category,
             modeLabel
@@ -457,7 +673,7 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         rows.push([
           itemCode,
           String(finalChest),
-          link,
+          sub?.file_url || 'Not Submitted',
           eventName,
           category,
           modeLabel
@@ -847,10 +1063,79 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         </CardHeader>
 
         <CardContent className="p-0">
+          {activeSection === 'SCREENING' && selectedRowKeys.size > 0 && (
+            <div className="px-4 py-2.5 bg-indigo-500/10 border-b border-indigo-500/25 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500 text-white">
+                  {selectedRowKeys.size} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRowKeys(new Set())}
+                  className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline cursor-pointer"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={bulkRemarks}
+                  onChange={e => setBulkRemarks(e.target.value)}
+                  placeholder="Optional remarks for selected..."
+                  disabled={isSavingBulkDecision}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] w-52"
+                />
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('qualified')}
+                  className="h-8 px-3 text-xs font-bold border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{isSavingBulkDecision ? 'Saving...' : 'Qualify Selected'}</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('eliminated')}
+                  className="h-8 px-3 text-xs font-bold border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25 gap-1.5"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Eliminate Selected</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('pending')}
+                  className="h-8 px-2.5 text-xs font-semibold border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Pending</span>
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <Table className="w-full text-xs">
               <TableHeader>
                 <TableRow className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60">
+                  {activeSection === 'SCREENING' && (
+                    <TableHead className="w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={reviewableRowKeys.length > 0 && reviewableRowKeys.every(k => selectedRowKeys.has(k))}
+                        onChange={handleToggleSelectAll}
+                        disabled={reviewableRowKeys.length === 0}
+                        title="Select all reviewable rows"
+                        className="rounded border-[var(--border-medium)] text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                    </TableHead>
+                  )}
                   <TableHead className="w-12 text-center">#</TableHead>
                   <TableHead className="w-28">Code</TableHead>
                   <TableHead>Event Name</TableHead>
@@ -1050,10 +1335,79 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
         </CardHeader>
 
         <CardContent className="p-0">
+          {activeSection === 'SCREENING' && selectedRowKeys.size > 0 && (
+            <div className="px-4 py-2.5 bg-indigo-500/10 border-b border-indigo-500/25 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-500 text-white">
+                  {selectedRowKeys.size} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRowKeys(new Set())}
+                  className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline cursor-pointer"
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={bulkRemarks}
+                  onChange={e => setBulkRemarks(e.target.value)}
+                  placeholder="Optional remarks for selected..."
+                  disabled={isSavingBulkDecision}
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] w-52"
+                />
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('qualified')}
+                  className="h-8 px-3 text-xs font-bold border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{isSavingBulkDecision ? 'Saving...' : 'Qualify Selected'}</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('eliminated')}
+                  className="h-8 px-3 text-xs font-bold border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25 gap-1.5"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Eliminate Selected</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isSavingBulkDecision}
+                  onClick={() => handleBulkScreeningDecision('pending')}
+                  className="h-8 px-2.5 text-xs font-semibold border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Pending</span>
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <Table className="w-full text-xs">
               <TableHeader>
                 <TableRow className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60">
+                  {activeSection === 'SCREENING' && (
+                    <TableHead className="w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={reviewableRowKeys.length > 0 && reviewableRowKeys.every(k => selectedRowKeys.has(k))}
+                        onChange={handleToggleSelectAll}
+                        disabled={reviewableRowKeys.length === 0}
+                        title="Select all reviewable rows"
+                        className="rounded border-[var(--border-medium)] text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                    </TableHead>
+                  )}
                   <TableHead className="w-12 text-center">#</TableHead>
                   <TableHead className="w-56">College Institution</TableHead>
                   <TableHead>Event Code & Name</TableHead>
@@ -1068,7 +1422,7 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
               <TableBody>
                 {filteredRegistrations.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={activeSection === 'SCREENING' ? 7 : 6} className="text-center py-8 text-[var(--text-muted)] italic">
+                    <TableCell colSpan={activeSection === 'SCREENING' ? 8 : 6} className="text-center py-8 text-[var(--text-muted)] italic">
                       No registrations found matching the filters.
                     </TableCell>
                   </TableRow>
@@ -1079,7 +1433,6 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                     const ev = sectionEvents.find(e => Number(e.item_id || e.id) === itmId);
                     const col = collegesList.find(c => Number(c.affl_no) === colAffl);
                     const subKey = `${colAffl}:${itmId}`;
-                    const sub = submissionsMap.get(subKey);
 
                     // Resolve roster participants
                     const rosterParticipants: Student[] = [];
@@ -1096,8 +1449,37 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                       if (found && !rosterParticipants.some(rp => rp.id === found.id)) rosterParticipants.push(found);
                     }
 
+                    const isGroup = Boolean(
+                      ev &&
+                        (isSpecialGroupEvent(ev) ||
+                          String(ev.point_type || '').toLowerCase() === 'group' ||
+                          String(ev.item_type || '').toLowerCase() === 'group')
+                    );
+                    const isIndivSub = Boolean(ev && !isGroup && isSubmissionEvent(ev));
+                    const singleParticipant = rosterParticipants[0];
+                    const singleChest = singleParticipant
+                      ? getCanonicalChestNo(singleParticipant)
+                      : String(reg.chest_no || '').trim();
+                    const sub = isIndivSub && singleChest && singleChest !== '—'
+                      ? submissionsByItemChestMap.get(`${colAffl}:${itmId}:${singleChest.toUpperCase()}`)
+                      : submissionsMap.get(subKey);
+                    const rowKey = getRowSelectionKey(reg);
+                    const canReviewRow = Boolean((sub?.file_url && sub.file_url.trim()) || isNoLinkScreeningEvent(ev));
+
                     return (
                       <TableRow key={reg.id || idx} className="border-b border-[var(--border-subtle)]/40 hover:bg-[var(--bg-hover)]">
+                        {activeSection === 'SCREENING' && (
+                          <TableCell className="text-center align-middle">
+                            <input
+                              type="checkbox"
+                              checked={selectedRowKeys.has(rowKey)}
+                              onChange={() => handleToggleRowKey(rowKey)}
+                              disabled={!canReviewRow || isSavingBulkDecision}
+                              title={canReviewRow ? 'Select for bulk screening decision' : 'Upload submission link first'}
+                              className="rounded border-[var(--border-medium)] text-indigo-600 focus:ring-indigo-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className="text-center font-mono text-[var(--text-muted)]">{idx + 1}</TableCell>
                         <TableCell>
                           <div className="font-bold text-[var(--text-primary)]">
@@ -1137,7 +1519,49 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                           <ItemModeBadge mode={ev?.mode} />
                         </TableCell>
                         <TableCell className="text-center">
-                          {sub?.file_url ? (
+                          {isIndivSub && rosterParticipants.length > 1 ? (
+                            <div className="flex flex-col items-center gap-1.5">
+                              {rosterParticipants.map((p, pIdx) => {
+                                const chest = getCanonicalChestNo(p);
+                                const lookupChest = chest !== '—' ? chest : String(p.chest_no || p.cic_no || p.admission_no || '').trim();
+                                const pSub = lookupChest
+                                  ? submissionsByItemChestMap.get(`${reg.college_affl_no}:${reg.item_id}:${lookupChest.toUpperCase()}`)
+                                  : undefined;
+                                const tag = chest !== '—' ? `#${chest}` : (p.full_name || p.name || `P${pIdx + 1}`).split(' ')[0];
+                                return (
+                                  <div key={p.id || lookupChest || pIdx} className="inline-flex items-center gap-1.5">
+                                    <span className="font-mono text-[10px] font-bold text-[var(--text-muted)]">{tag}:</span>
+                                    {pSub?.file_url ? (
+                                      isValidYouTubeUrl(pSub.file_url) ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPreviewYouTubeUrl(pSub.file_url || null)}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-500/40 bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                        >
+                                          <YouTubeIcon className="w-3 h-3" />
+                                          <span>Watch</span>
+                                        </button>
+                                      ) : (
+                                        <a
+                                          href={pSub.file_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-indigo-500/40 bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 text-[10.5px] font-bold cursor-pointer transition-colors"
+                                        >
+                                          <ExternalLink className="w-3 h-3" />
+                                          <span>Open</span>
+                                        </a>
+                                      )
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-400">
+                                        Pending
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : sub?.file_url ? (
                             <div className="inline-flex flex-col items-center gap-1">
                               {isValidYouTubeUrl(sub.file_url) ? (
                                 <button
@@ -1165,6 +1589,10 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                                 </span>
                               )}
                             </div>
+                          ) : isNoLinkScreeningEvent(ev) ? (
+                            <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                              Online Screening (No Link)
+                            </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-amber-500/30 bg-amber-500/10 text-amber-400">
                               Pending Link
@@ -1179,12 +1607,13 @@ export function PreFestEventsTab({ mode = 'all', onNavigateTab }: PreFestEventsT
                           );
                           const screenStatus = (reg.screening_status || matchingRegs.find(r => r.screening_status)?.screening_status || 'pending') as ScreeningStatus;
                           const hasValidSub = Boolean(sub?.file_url && sub.file_url.trim());
+                          const canReview = hasValidSub || isNoLinkScreeningEvent(ev);
 
                           return (
                             <TableCell className="text-center align-middle">
                               <div className="flex flex-col items-center gap-1.5">
                                 <ScreeningStatusBadge status={screenStatus} size="sm" />
-                                {hasValidSub ? (
+                                {canReview ? (
                                   <button
                                     type="button"
                                     onClick={() => openScreeningModal(ev || (reg as any), reg, matchingRegs, rosterParticipants, sub)}

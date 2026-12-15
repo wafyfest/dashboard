@@ -1369,3 +1369,57 @@ textarea:focus {
   animation: gentle-sway-reverse 11s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   transform-origin: top right;
 }
+
+/* ─── Student Portal Scoped Design System (White & Emerald Default) ─── */
+.student-portal-theme {
+  --sp-canvas: #f6f9f7;
+  --sp-surface: #ffffff;
+  --sp-subtle: #e9f2ed;
+  --sp-ink: #0b221b;
+  --sp-emerald: #0f5132;
+  --sp-emerald-hover: #0b3d26;
+  --sp-emerald-soft: rgba(15, 81, 50, 0.1);
+  --sp-emerald-text: #0b3d26;
+  --sp-gold: #c98a1b;
+  --sp-gold-soft: rgba(201, 138, 27, 0.13);
+  --sp-gold-text: #85580a;
+  --sp-crimson: #E62E2D;
+  --sp-crimson-soft: rgba(230, 46, 45, 0.12);
+  --sp-border: rgba(15, 81, 50, 0.14);
+  --sp-pass-bg: linear-gradient(135deg, #0b221b 0%, #11382c 55%, #091a14 100%);
+  --sp-pass-stub: #112a22;
+}
+
+.dark .student-portal-theme {
+  --sp-canvas: #09090B;
+  --sp-surface: #141418;
+  --sp-subtle: #1F1F26;
+  --sp-ink: #FAFAFA;
+  --sp-emerald: #D97706;
+  --sp-emerald-hover: #B45309;
+  --sp-emerald-soft: rgba(245, 158, 11, 0.14);
+  --sp-emerald-text: #FBBF24;
+  --sp-gold: #FBBF24;
+  --sp-gold-soft: rgba(251, 191, 36, 0.14);
+  --sp-gold-text: #FDE68A;
+  --sp-crimson: #FB7185;
+  --sp-crimson-soft: rgba(251, 113, 133, 0.14);
+  --sp-border: rgba(255, 255, 255, 0.1);
+  --sp-pass-bg: linear-gradient(135deg, #18181B 0%, #27272A 55%, #09090B 100%);
+  --sp-pass-stub: #121215;
+}
+
+
+/* ─── Hide Native Scrollbar on Sunlit Home Page ─────────────────────── */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent repeat-visit preloader flash before React hydrates */
+html[data-preloader-seen="1"] [data-preloader-overlay] {
+  display: none !important;
+}

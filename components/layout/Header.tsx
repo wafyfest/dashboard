@@ -17,6 +17,7 @@ export interface HeaderProps {
   portalTitle?: string;
   roleBadge?: string;
   onOpenMobileMenu?: () => void;
+  hideMobileUserChip?: boolean;
   className?: string;
 }
 
@@ -24,6 +25,7 @@ export function Header({
   portalTitle,
   roleBadge,
   onOpenMobileMenu,
+  hideMobileUserChip = false,
   className = '',
 }: HeaderProps) {
   const { festSettings, theme, toggleTheme, currentRole, currentCollegeAfflNo } = useFest();
@@ -142,7 +144,7 @@ export function Header({
         </button>
 
         {/* User Identity Chip */}
-        <div className="flex items-center gap-2.5 pl-2.5 sm:pl-3 border-l border-[var(--border-subtle)]">
+        <div className={`${hideMobileUserChip ? 'hidden md:flex' : 'flex'} items-center gap-2.5 pl-2.5 sm:pl-3 border-l border-[var(--border-subtle)]`}>
           <div className="relative group cursor-pointer" title={`Active Role: ${currentRole}`}>
             <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron)] flex items-center justify-center font-bold text-xs shadow-xs transition-transform duration-200 hover:scale-105 hover:border-amber-500/60">
               <User className="w-4 h-4 text-[var(--f-saffron)]" />

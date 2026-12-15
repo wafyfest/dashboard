@@ -151,9 +151,7 @@ export async function POST(req: NextRequest) {
   // ── Strategy 2: Direct Table Fallback (if RPC didn't verify and service role is available) ──
   if (!safeStudent && hasServiceRole && serviceRoleKey) {
     try {
-      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+      const adminClient = supabase;
 
       const numericCic = parseInt(cleanCic.replace(/\D/g, ''), 10);
       if (!isNaN(numericCic)) {

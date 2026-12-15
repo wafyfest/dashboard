@@ -8,10 +8,12 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge, ItemModeBadge, ScreeningStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { StageStatus, isScreeningEvent, isSubmissionEvent, requiresPreFestSubmission } from '@/lib/types/fest';
+import { AttendanceStatus, StageStatus, isScreeningEvent, isSubmissionEvent, requiresPreFestSubmission } from '@/lib/types/fest';
 import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { getCanonicalChestNo, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { TilePattern } from '@/components/fest/FestPattern';
+import { downloadDebateAttendancePdf } from '@/lib/utils/debateAttendancePdf';
+import { CodeLetterWheel } from './CodeLetterWheel';
 import {
   Dices,
   ArrowLeft,
@@ -23,16 +25,20 @@ import {
   Sparkles,
   Radio,
   UserCheck,
+  UserX,
+  Check,
   X,
   Loader2,
   RefreshCw,
+  RotateCcw,
+  FileDown,
   AlertTriangle,
   ExternalLink
 } from 'lucide-react';
 
 interface StageControllerResultViewProps {
-  selectedStageNumber?: number;
-  onSelectStageNumber?: (stageNumber: number) => void;
+  selectedStageNumber?: number | null;
+  onSelectStageNumber?: (stageNumber: number | null) => void;
 }
 
 export function StageControllerResultView({
@@ -41,30 +47,85 @@ export function StageControllerResultView({
 }: StageControllerResultViewProps) {
   const { refreshKey, triggerRefresh } = useFest();
 
+  const [eventDataVersion, setEventDataVersion] = useState(0);
+
   // Load stages, schedules, items, registrations, colleges, students
   const stages = useMemo(() => festService.getStages(), [refreshKey]);
   const schedules = useMemo(() => festService.getSchedules(), [refreshKey]);
   const allItems = useMemo(() => festService.getItems(), [refreshKey]);
-  const allRegistrations = useMemo(() => festService.getRegistrations(), [refreshKey]);
+  const allRegistrations = useMemo(() => festService.getRegistrations(), [refreshKey, eventDataVersion]);
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
-  const students = useMemo(() => festService.getStudents(), [refreshKey]);
-  const codeLetters = useMemo(() => festService.getCodeLetters(), [refreshKey]);
-  const chestNosMapping = useMemo(() => festService.getChestNos(), [refreshKey]);
-  const submissions = useMemo(() => festService.getSubmissionEntries(), [refreshKey]);
+  const students = useMemo(() => festService.getStudents(), [refreshKey, eventDataVersion]);
+  const codeLetters = useMemo(() => festService.getCodeLetters(), [refreshKey, eventDataVersion]);
+  const chestNosMapping = useMemo(() => festService.getChestNos(), [refreshKey, eventDataVersion]);
+  const submissions = useMemo(() => festService.getSubmissionEntries(), [refreshKey, eventDataVersion]);
 
-  // Stage selection state
-  const [internalStageNumber, setInternalStageNumber] = useState<number>(() => {
+  // Stage selection state (null = Outdoor / Off-Stage)
+  const [internalStageNumber, setInternalStageNumber] = useState<number | null>(() => {
     return stages[0] ? stages[0].stage_number : 1;
   });
-  const currentStageNumber = controlledStageNumber ?? internalStageNumber;
+  const currentStageNumber = controlledStageNumber !== undefined ? controlledStageNumber : internalStageNumber;
+  const isOutdoor = currentStageNumber === null;
+  const isActiveEventsTab = currentStageNumber === 1;
+
+  // Live clock for schedule status & overrun checks
+  const nowMs = useCurrentTimeMs();
 
   // Selected stage object
-  const currentStage = stages.find(s => s.stage_number === currentStageNumber) || stages[0];
+  const currentStage = isOutdoor ? null : (stages.find(s => s.stage_number === currentStageNumber) || stages[0]);
+  const stageDisplayName = isOutdoor
+    ? 'Outdoor'
+    : isActiveEventsTab
+      ? 'Active Events'
+      : (currentStage?.name || `Stage ${currentStageNumber}`);
 
-  // Events scheduled for this stage
+  // Events scheduled for this stage (Active Events = Stage 1 + any currently On_Going/Starting_Soon/Next_Item; Outdoor = Debate events)
   const stageSchedules = useMemo(() => {
-    return schedules
-      .filter(s => s.stage_number === currentStageNumber)
+    if (isOutdoor) {
+      const debateItems = allItems.filter(item =>
+        String(item.name_eng || item.name || '').toLowerCase().includes('debate')
+      );
+      return debateItems
+        .map(item => {
+          const existingSch = schedules.find(s => Number(s.item_id) === Number(item.item_id));
+          const rawRegs = allRegistrations.filter(r => Number(r.item_id) === Number(item.item_id));
+          const regs = isScreeningEvent(item)
+            ? rawRegs.filter(r => r.screening_status === 'qualified')
+            : rawRegs;
+          const itemCodeLetters = codeLetters.filter(cl => Number(cl.item_id) === Number(item.item_id));
+          const allocatedCount = regs.filter(r => {
+            const cleanChest = (r.chest_no || '').trim().toUpperCase();
+            return Boolean(r.code_letter) || itemCodeLetters.some(cl => (cl.chest_no || '').trim().toUpperCase() === cleanChest);
+          }).length;
+
+          return {
+            ...(existingSch || {
+              id: `outdoor-${item.item_id}`,
+              item_id: Number(item.item_id),
+              stage_number: null,
+              starting: '',
+              ending: '',
+              status: 'Upcoming' as StageStatus,
+              status_override: false,
+            }),
+            item,
+            registrationsCount: regs.length,
+            totalRegisteredCount: rawRegs.length,
+            allocatedCount,
+          };
+        })
+        .sort((a, b) => Number(a.item_id) - Number(b.item_id));
+    }
+
+    const filteredSchedules = isActiveEventsTab
+      ? schedules.filter(s => {
+        if (s.stage_number === 1) return true;
+        const eff = getEffectiveScheduleStatus(s, nowMs);
+        return eff === 'On_Going' || eff === 'Starting_Soon' || eff === 'Next_Item';
+      })
+      : schedules.filter(s => s.stage_number === currentStageNumber);
+
+    return filteredSchedules
       .map(s => {
         const item = s.item || allItems.find(i => Number(i.item_id) === Number(s.item_id));
         const rawRegs = allRegistrations.filter(r => Number(r.item_id) === Number(s.item_id));
@@ -86,18 +147,43 @@ export function StageControllerResultView({
         };
       })
       .sort((a, b) => new Date(a.starting).getTime() - new Date(b.starting).getTime());
-  }, [schedules, currentStageNumber, allItems, allRegistrations, codeLetters]);
+  }, [schedules, currentStageNumber, isOutdoor, isActiveEventsTab, nowMs, allItems, allRegistrations, codeLetters]);
 
   // Selected event state for detail view
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  useEffect(() => {
+    setSelectedEventId(null);
+  }, [currentStageNumber]);
   const selectedSchedule = stageSchedules.find(s => Number(s.item_id) === Number(selectedEventId));
   const selectedItem = selectedSchedule?.item || allItems.find(i => Number(i.item_id) === Number(selectedEventId));
 
   // Live per-event loading state
   const [isLoadingParticipants, setIsLoadingParticipants] = useState<boolean>(false);
   const [showAllScreening, setShowAllScreening] = useState<boolean>(false);
+  const [eventWorkflowTab, setEventWorkflowTab] = useState<'attendance' | 'code_letters'>('attendance');
+  const [activeRound, setActiveRound] = useState<1 | 2>(1);
+  const [showRound2Selector, setShowRound2Selector] = useState<boolean>(false);
+  const [swapCandidate, setSwapCandidate] = useState<{ chestNo: string; inGroupB: boolean; name: string } | null>(null);
 
-  // Fetch event-specific registrations, chest numbers, and code letters when event is selected
+  const isDebate = Boolean(
+    selectedItem && String(selectedItem.name_eng || selectedItem.name || '').toLowerCase().includes('debate')
+  );
+  const debateConfig = useMemo(() => {
+    if (!isDebate || !selectedItem) return null;
+    const isAliya =
+      String(selectedItem.phase || '').toLowerCase().includes('aliya') ||
+      String(selectedItem.item_code || '').toUpperCase().startsWith('A');
+    return isAliya ? { r1Target: 8, r2Target: 6 } : { r1Target: 8, r2Target: 10 };
+  }, [isDebate, selectedItem]);
+  const effectiveRound: 1 | 2 = isDebate ? activeRound : 1;
+
+  useEffect(() => {
+    setActiveRound(1);
+    setShowRound2Selector(false);
+    setSwapCandidate(null);
+  }, [selectedEventId]);
+
+  // Fetch event-specific registrations, chest numbers, and code letters only when selectedEventId changes
   useEffect(() => {
     if (!selectedEventId) return;
     let isCancelled = false;
@@ -105,6 +191,11 @@ export function StageControllerResultView({
 
     festService
       .fetchEventParticipantsData(selectedEventId)
+      .then(() => {
+        if (!isCancelled) {
+          setEventDataVersion(v => v + 1);
+        }
+      })
       .finally(() => {
         if (!isCancelled) {
           setIsLoadingParticipants(false);
@@ -114,7 +205,7 @@ export function StageControllerResultView({
     return () => {
       isCancelled = true;
     };
-  }, [selectedEventId, refreshKey]);
+  }, [selectedEventId]);
 
   const allEventRegistrations = useMemo(() => {
     if (!selectedEventId) return [];
@@ -130,7 +221,7 @@ export function StageControllerResultView({
   }, [allEventRegistrations]);
 
   // Registered participants for selected event (only Qualified finalists by default for screening events)
-  const eventParticipants = useMemo(() => {
+  const allRoundParticipants = useMemo(() => {
     if (!selectedEventId) return [];
     const screeningActive = isScreeningEvent(selectedItem);
     const eventRegs = screeningActive && !showAllScreening
@@ -146,10 +237,23 @@ export function StageControllerResultView({
       const col = colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
       const stu = reg.student || findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
       const cleanChest = (reg.chest_no || '').trim().toUpperCase();
-      const letterEntry = codeLetters.find(
-        cl => Number(cl.item_id) === Number(selectedEventId) && (cl.chest_no || '').trim().toUpperCase() === cleanChest
+      const letterEntryR1 = codeLetters.find(
+        cl =>
+          Number(cl.item_id) === Number(selectedEventId) &&
+          Number(cl.round || 1) === 1 &&
+          (cl.chest_no || '').trim().toUpperCase() === cleanChest
       );
-      const activeCodeLetter = reg.code_letter || letterEntry?.code_letter || null;
+      const letterEntryR2 = codeLetters.find(
+        cl =>
+          Number(cl.item_id) === Number(selectedEventId) &&
+          Number(cl.round || 1) === 2 &&
+          (cl.chest_no || '').trim().toUpperCase() === cleanChest
+      );
+      const r1CodeLetter = reg.code_letter || letterEntryR1?.code_letter || null;
+      const r2CodeLetter = reg.round2_code_letter || letterEntryR2?.code_letter || null;
+      const r1Attendance: AttendanceStatus = reg.attendance_status || 'pending';
+      const r2Attendance: AttendanceStatus = reg.round2_attendance_status || 'pending';
+      const round2Qualified = Boolean(reg.round2_qualified);
 
       // Chest mapping lookup for cic_no
       const chestMapping = chestNosMapping.find(
@@ -180,15 +284,46 @@ export function StageControllerResultView({
         chestNo: reg.chest_no,
         canonicalChestNo: stu ? getCanonicalChestNo(stu) : (reg.chest_no || '—'),
         admissionNo: stu?.admission_no || stu?.cic_no || chestMapping?.cic_no || 'N/A',
-        codeLetter: activeCodeLetter,
+        codeLetter: effectiveRound === 2 ? r2CodeLetter : r1CodeLetter,
+        attendanceStatus: effectiveRound === 2 ? r2Attendance : r1Attendance,
+        r1CodeLetter,
+        r2CodeLetter,
+        r1Attendance,
+        r2Attendance,
+        round2Qualified,
         submissionEntry
       };
     });
-  }, [selectedEventId, selectedItem, showAllScreening, allEventRegistrations, colleges, students, codeLetters, chestNosMapping, submissions]);
+  }, [selectedEventId, selectedItem, showAllScreening, effectiveRound, allEventRegistrations, colleges, students, codeLetters, chestNosMapping, submissions]);
+
+  const round2QualifiedCount = useMemo(
+    () => allRoundParticipants.filter(p => p.round2Qualified).length,
+    [allRoundParticipants]
+  );
+  const round1Count = allRoundParticipants.length - round2QualifiedCount;
+
+  const eventParticipants = useMemo(() => {
+    if (isDebate) {
+      return effectiveRound === 2
+        ? allRoundParticipants.filter(p => p.round2Qualified)
+        : allRoundParticipants.filter(p => !p.round2Qualified);
+    }
+    return allRoundParticipants;
+  }, [allRoundParticipants, isDebate, effectiveRound]);
 
   // Loading/busy feedback for code generation
   const [isProcessing, setIsProcessing] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
+
+  // Styled confirmation dialog state (replaces native window.confirm)
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'saffron';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   // Modal verification state
   const [verifyingParticipant, setVerifyingParticipant] = useState<any | null>(null);
@@ -203,34 +338,276 @@ export function StageControllerResultView({
   }, [verifyingParticipant, eventParticipants]);
 
   const showTemporaryMessage = (msg: string) => {
+    setActionErrorMessage(null);
     setActionSuccessMessage(msg);
     setTimeout(() => setActionSuccessMessage(null), 3000);
   };
 
-  // Random single participant code letter allocation (One-time only)
-  const handleAssignRandomCode = async (chestNo: string, collegeAfflNo: number) => {
-    if (!selectedEventId) return;
+  const showErrorMessage = (msg: string) => {
+    setActionSuccessMessage(null);
+    setActionErrorMessage(msg);
+    setTimeout(() => setActionErrorMessage(null), 4500);
+  };
+
+  // Random single participant code letter allocation via Spin Wheel
+  const handleSpinDraw = async (chestNo: string, collegeAfflNo: number): Promise<string | null> => {
+    if (!selectedEventId) return null;
     setIsProcessing(true);
     try {
-      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo);
+      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound);
       if (res.success && res.codeLetter) {
-        showTemporaryMessage(`Assigned Code Letter "${res.codeLetter}" to Chest ${chestNo}!`);
-        triggerRefresh();
-        // Update verifying participant state
-        setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: res.codeLetter } : null));
-      } else {
-        alert(res.error || 'Failed to assign code letter');
+        return res.codeLetter;
       }
+      showErrorMessage(res.error || 'Failed to assign code letter');
+      return null;
     } catch (err: any) {
-      alert(err.message || 'Error assigning random code letter');
+      showErrorMessage(err.message || 'Error assigning random code letter');
+      return null;
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Update schedule status by stage controller
-  const nowMs = useCurrentTimeMs();
+  const handleWheelRevealComplete = (chestNo: string, codeLetter: string) => {
+    showTemporaryMessage(`Assigned${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter "${codeLetter}" to Chest ${chestNo}!`);
+    setEventDataVersion(v => v + 1);
+    triggerRefresh();
+    setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter } : null));
+  };
 
+  // Mark participant attendance (present / absent / pending) for active round
+  const handleMarkAttendance = async (chestNo: string, status: AttendanceStatus) => {
+    if (!selectedEventId || !chestNo) return;
+    setIsProcessing(true);
+    try {
+      const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status, effectiveRound);
+      if (res.success) {
+        const label = status === 'present' ? 'Present' : status === 'absent' ? 'Absent' : 'Pending';
+        showTemporaryMessage(`Marked Chest ${chestNo} as ${label}${isDebate ? ` (Round ${effectiveRound})` : ''}.`);
+        setEventDataVersion(v => v + 1);
+        setVerifyingParticipant((prev: any) =>
+          prev
+            ? {
+              ...prev,
+              attendanceStatus: status,
+              registration: {
+                ...prev.registration,
+                ...(effectiveRound === 2
+                  ? {
+                    round2_attendance_status: status,
+                    round2_attendance_marked_at: res.attendance_marked_at ?? null,
+                  }
+                  : {
+                    attendance_status: status,
+                    attendance_marked_at: res.attendance_marked_at ?? null,
+                  }),
+              },
+            }
+            : null
+        );
+      } else {
+        showErrorMessage(res.error || 'Failed to update attendance');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error updating attendance');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Move a Debate participant between Round 1 (Batch 1) and Round 2 (Batch 2)
+  const handleToggleRound2Qualified = async (chestNo: string, moveToRound2: boolean) => {
+    if (!selectedEventId || !chestNo) return;
+    const participant = allRoundParticipants.find(p => p.chestNo === chestNo);
+    if (moveToRound2 && participant?.r1CodeLetter) {
+      showErrorMessage(`Reset Group A code letter "${participant.r1CodeLetter}" before moving Chest ${chestNo} to Group B.`);
+      return;
+    }
+    if (!moveToRound2 && participant?.r2CodeLetter) {
+      showErrorMessage(`Reset Group B code letter "${participant.r2CodeLetter}" before moving Chest ${chestNo} to Group A.`);
+      return;
+    }
+    if (moveToRound2 && debateConfig && round2QualifiedCount >= debateConfig.r2Target) {
+      showErrorMessage(`Group B quota reached (${debateConfig.r2Target} participants max). Move one to Group A first.`);
+      return;
+    }
+    if (!moveToRound2 && debateConfig && round1Count >= debateConfig.r1Target) {
+      showErrorMessage(`Group A quota reached (${debateConfig.r1Target} participants max). Move one to Group B first.`);
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const res = await festService.updateRound2Qualified(selectedEventId, [chestNo], moveToRound2);
+      if (res.success) {
+        showTemporaryMessage(
+          moveToRound2
+            ? `Moved Chest ${chestNo} to Group B.`
+            : `Moved Chest ${chestNo} to Group A.`
+        );
+        setEventDataVersion(v => v + 1);
+      } else {
+        showErrorMessage(res.error || 'Failed to move participant between rounds');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error moving participant between rounds');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Smart group click in Edit Groups: moves if under quota, or swaps 1-for-1 across Group A <-> Group B when full
+  const handleEditGroupClick = async (chestNo: string, inGroupB: boolean, displayName: string) => {
+    if (!selectedEventId) return;
+
+    if (swapCandidate) {
+      if (swapCandidate.chestNo === chestNo) {
+        setSwapCandidate(null);
+        return;
+      }
+      if (swapCandidate.inGroupB === inGroupB) {
+        setSwapCandidate({ chestNo, inGroupB, name: displayName });
+        return;
+      }
+      const toGroupB = inGroupB ? swapCandidate.chestNo : chestNo;
+      const toGroupA = inGroupB ? chestNo : swapCandidate.chestNo;
+      setIsProcessing(true);
+      try {
+        const res = await festService.swapDebateGroups(selectedEventId, toGroupB, toGroupA);
+        if (res.success) {
+          showTemporaryMessage(`Swapped Chest ${toGroupB} (→ Group B) with Chest ${toGroupA} (→ Group A).`);
+          setSwapCandidate(null);
+          setEventDataVersion(v => v + 1);
+        } else {
+          showErrorMessage(res.error || 'Failed to swap groups');
+        }
+      } catch (err: any) {
+        showErrorMessage(err.message || 'Error swapping groups');
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
+
+    const movingToB = !inGroupB;
+    const targetFull =
+      debateConfig &&
+      (movingToB ? round2QualifiedCount >= debateConfig.r2Target : round1Count >= debateConfig.r1Target);
+
+    if (targetFull) {
+      setSwapCandidate({ chestNo, inGroupB, name: displayName });
+      showTemporaryMessage(
+        `Selected ${displayName} (${inGroupB ? 'Group B' : 'Group A'}). Click someone in ${inGroupB ? 'Group A' : 'Group B'} to swap.`
+      );
+      return;
+    }
+
+    await handleToggleRound2Qualified(chestNo, movingToB);
+  };
+
+  // Auto-split Debate participants into Round 1 (r1Target) and Round 2 (remaining)
+  const handleAutoSplitDebate = async () => {
+    if (!selectedEventId || !debateConfig) return;
+    const anyHasCode = allRoundParticipants.some(p => Boolean(p.r1CodeLetter || p.r2CodeLetter));
+    if (anyHasCode) {
+      showErrorMessage('Reset existing code letters before auto-splitting rounds.');
+      return;
+    }
+    const r1Chests = allRoundParticipants.slice(0, debateConfig.r1Target).map(p => p.chestNo);
+    const r2Chests = allRoundParticipants.slice(debateConfig.r1Target).map(p => p.chestNo);
+    setIsProcessing(true);
+    try {
+      const [res1, res2] = await Promise.all([
+        festService.updateRound2Qualified(selectedEventId, r1Chests, false),
+        festService.updateRound2Qualified(selectedEventId, r2Chests, true),
+      ]);
+      if (res1.success && res2.success) {
+        showTemporaryMessage(`Split into Round 1 (${r1Chests.length}) & Round 2 (${r2Chests.length}).`);
+        setEventDataVersion(v => v + 1);
+      } else {
+        showErrorMessage(res1.error || res2.error || 'Failed to auto-split participants');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error auto-splitting participants');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Bulk mark attendance (e.g., Mark All Present or Mark Remaining Absent)
+  const handleBulkMarkAttendance = async (chestNos: string[], status: AttendanceStatus, successMsg: string) => {
+    if (!selectedEventId || chestNos.length === 0) return;
+    setIsProcessing(true);
+    try {
+      const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status, effectiveRound);
+      if (res.success) {
+        showTemporaryMessage(successMsg);
+        setEventDataVersion(v => v + 1);
+      } else {
+        showErrorMessage(res.error || 'Failed to update attendance in bulk');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error updating bulk attendance');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Confirm full attendance and move to Code Letter Allotment tab
+  const handleConfirmFullAttendance = () => {
+    if (!selectedEventId) return;
+    if (pendingAttendanceCount > 0) {
+      const pendingChests = eventParticipants
+        .filter(p => p.attendanceStatus === 'pending')
+        .map(p => p.chestNo);
+      setConfirmDialog({
+        title: `Confirm${isDebate ? ` Round ${effectiveRound}` : ''} Full Attendance`,
+        message: `${pendingAttendanceCount} participant(s) are still Pending. Mark remaining as Absent and proceed to Code Letter Allotment?`,
+        confirmLabel: 'Mark Absent & Proceed',
+        tone: 'saffron',
+        onConfirm: async () => {
+          await handleBulkMarkAttendance(
+            pendingChests,
+            'absent',
+            `Marked ${pendingChests.length} remaining participant(s) Absent & confirmed attendance.`
+          );
+          setEventWorkflowTab('code_letters');
+        },
+      });
+      return;
+    }
+    setEventWorkflowTab('code_letters');
+  };
+
+  // Reset a single participant's allocated code letter
+  const handleResetCodeLetter = (chestNo: string, currentCodeLetter?: string | null) => {
+    if (!selectedEventId || !chestNo) return;
+    setConfirmDialog({
+      title: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter`,
+      message: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter${currentCodeLetter ? ` "${currentCodeLetter}"` : ''} for Chest ${chestNo}? This slot will return to the pool.`,
+      confirmLabel: 'Reset Code Letter',
+      tone: 'danger',
+      onConfirm: async () => {
+        setIsProcessing(true);
+        try {
+          const res = await festService.removeCodeLetter(selectedEventId, chestNo, effectiveRound);
+          if (res.success) {
+            showTemporaryMessage(`Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter for Chest ${chestNo}.`);
+            triggerRefresh();
+            setEventDataVersion(v => v + 1);
+            setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: null } : null));
+          } else {
+            showErrorMessage(res.error || 'Failed to reset code letter');
+          }
+        } catch (err: any) {
+          showErrorMessage(err.message || 'Error resetting code letter');
+        } finally {
+          setIsProcessing(false);
+        }
+      },
+    });
+  };
+
+  // Update schedule status by stage controller
   const handleStatusChange = async (itemId: number, value: string) => {
     setIsProcessing(true);
     try {
@@ -246,7 +623,7 @@ export function StageControllerResultView({
       }
       triggerRefresh();
     } catch (err: any) {
-      alert(err.message || 'Error updating event status');
+      showErrorMessage(err.message || 'Error updating event status');
     } finally {
       setIsProcessing(false);
     }
@@ -266,20 +643,79 @@ export function StageControllerResultView({
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
+  // Format letter pool upper bound (A..Z, AA..AZ, ...)
+  const formatLetterPoolEnd = (count: number) => {
+    const idx = Math.max(count - 1, 0);
+    if (idx < 26) return String.fromCharCode(65 + idx);
+    const first = String.fromCharCode(65 + Math.floor(idx / 26) - 1);
+    const second = String.fromCharCode(65 + (idx % 26));
+    return `${first}${second}`;
+  };
+
+  const presentParticipants = useMemo(
+    () => eventParticipants.filter(p => p.attendanceStatus === 'present'),
+    [eventParticipants]
+  );
+  const presentCount = presentParticipants.length;
+  const absentCount = useMemo(
+    () => eventParticipants.filter(p => p.attendanceStatus === 'absent').length,
+    [eventParticipants]
+  );
+  const pendingAttendanceCount = eventParticipants.length - presentCount - absentCount;
+
+  // Auto-select tab when switching events or rounds: open Code Draw if roll call already done, else Attendance
+  useEffect(() => {
+    if (!selectedEventId) return;
+    if (eventParticipants.length > 0 && pendingAttendanceCount === 0 && presentCount > 0) {
+      setEventWorkflowTab('code_letters');
+    } else {
+      setEventWorkflowTab('attendance');
+    }
+  }, [selectedEventId, isLoadingParticipants, effectiveRound]);
+
+  // Remaining unallocated letters for the Spin Wheel (sized strictly to Present participants, shuffled with no pattern)
+  const availableLetters = useMemo(() => {
+    const poolSize = Math.max(presentCount, 1);
+    const used = new Set(
+      eventParticipants
+        .map(p => (p.codeLetter || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const remaining: string[] = [];
+    for (let i = 0; i < poolSize; i++) {
+      const letter = formatLetterPoolEnd(i + 1);
+      if (!used.has(letter)) remaining.push(letter);
+    }
+    const pool = remaining.length > 0 ? remaining : [formatLetterPoolEnd(poolSize + 1)];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool;
+  }, [eventParticipants, presentCount]);
+
   // Check if an event has overrun its scheduled ending time
-  const checkIsOverrun = (endingTime?: string | null, status?: string) => {
-    if (!endingTime || status === 'Ended') return false;
-    return new Date(endingTime).getTime() < Date.now();
+  const checkIsOverrun = (endingTime?: string | null, effectiveStatus?: string) => {
+    if (!endingTime || effectiveStatus === 'Ended') return false;
+    return new Date(endingTime).getTime() < nowMs;
   };
 
   return (
     <div className="space-y-6">
-      {/* Toast Alert Message */}
+      {/* Toast Alert Messages */}
       {actionSuccessMessage && (
-        <div className="fixed top-20 right-6 z-50 animate-in fade-in slide-in-from-top-4 duration-300">
+        <div className="fixed top-20 right-6 z-[120] animate-in fade-in slide-in-from-top-4 duration-300">
           <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-semibold">
             <CheckCircle2 className="w-4 h-4 text-emerald-200" />
             <span>{actionSuccessMessage}</span>
+          </div>
+        </div>
+      )}
+      {actionErrorMessage && (
+        <div className="fixed top-20 right-6 z-[120] animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="bg-rose-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 text-rose-200" />
+            <span>{actionErrorMessage}</span>
           </div>
         </div>
       )}
@@ -300,16 +736,24 @@ export function StageControllerResultView({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] uppercase font-mono tracking-widest text-[var(--f-saffron-text)] font-extrabold flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--f-saffron)] shadow-[0_0_6px_var(--f-saffron)] animate-pulse" />
-                    STAGE {currentStage?.stage_number}
+                    {isOutdoor ? 'OUTDOOR' : isActiveEventsTab ? 'LIVE & STAGE 1' : `STAGE ${currentStage?.stage_number}`}
                   </span>
-                  <Badge variant="saffron" size="sm" className="font-semibold">Active Venue</Badge>
+                  <Badge variant="saffron" size="sm" className="font-semibold">
+                    {isOutdoor ? 'Outdoor Venue' : isActiveEventsTab ? 'Active Events' : 'Active Venue'}
+                  </Badge>
                 </div>
                 <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-[var(--text-primary)] tracking-tight mt-0.5">
-                  {currentStage?.name || `Stage ${currentStageNumber}`}
+                  {stageDisplayName}
                 </h2>
                 <p className="text-xs font-sans text-[var(--text-secondary)] flex items-center gap-1.5 mt-1">
                   <MapPin className="w-3.5 h-3.5 text-[var(--f-saffron-text)]" />
-                  <span>{currentStage?.location || 'Campus Fest Ground'}</span>
+                  <span>
+                    {isOutdoor
+                      ? 'Outdoor Stage · Debate Events'
+                      : isActiveEventsTab
+                        ? 'Live, Starting Soon & Stage 1 Events'
+                        : (currentStage?.location || 'Campus Fest Ground')}
+                  </span>
                 </p>
               </div>
             </div>
@@ -328,7 +772,7 @@ export function StageControllerResultView({
               <div>
                 <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-[var(--f-saffron)]" />
-                  Scheduled Events on {currentStage?.name}
+                  {isActiveEventsTab ? 'Active & Stage 1 Events' : `Scheduled Events on ${stageDisplayName}`}
                 </CardTitle>
                 <CardDescription className="text-xs font-sans">
                   Click on any event row to view registered participants and allocate anonymous blind code letters (A, B, C...)
@@ -405,7 +849,7 @@ export function StageControllerResultView({
                           <TableCell className="text-xs font-mono text-[var(--text-secondary)] whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span>{formatTime(sch.ending)}</span>
-                              {checkIsOverrun(sch.ending, sch.status) && (
+                              {checkIsOverrun(sch.ending, getEffectiveScheduleStatus(sch, nowMs)) && (
                                 <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[9px] px-1 py-0 animate-pulse font-mono">
                                   OVERRUN
                                 </Badge>
@@ -470,26 +914,57 @@ export function StageControllerResultView({
               className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Back to {currentStage?.name} Events</span>
+              <span>Back to {stageDisplayName}</span>
             </button>
 
-            <button
-              onClick={() => {
-                if (selectedEventId) {
-                  setIsLoadingParticipants(true);
-                  festService.fetchEventParticipantsData(selectedEventId).finally(() => {
-                    setIsLoadingParticipants(false);
-                    triggerRefresh();
-                  });
-                }
-              }}
-              disabled={isLoadingParticipants}
-              className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
-              title="Refresh participants and code letters"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingParticipants ? 'animate-spin text-[var(--f-saffron)]' : ''}`} />
-              <span>Refresh Roster</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const eventName = String(selectedItem.name_eng || selectedItem.name || `Item ${selectedItem.item_id}`);
+                  const rows = allRoundParticipants
+                    .map(p => ({
+                      eventName,
+                      chestNo: String(p.canonicalChestNo || p.chestNo || '').trim(),
+                      studentName: String(
+                        p.student?.full_name || p.student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`
+                      ),
+                      collegeName: String(
+                        p.college?.short_name || p.college?.name || `College #${p.registration.college_affl_no}`
+                      ),
+                      roundNum: isDebate && p.round2Qualified ? 2 : 1,
+                      roundLabel: isDebate ? (p.round2Qualified ? 'Group B' : 'Group A') : 'Group A',
+                      codeLetter: isDebate && p.round2Qualified ? p.r2CodeLetter : p.r1CodeLetter,
+                    }))
+                    .sort((a, b) => a.roundNum - b.roundNum || (Number(a.chestNo) - Number(b.chestNo)) || a.chestNo.localeCompare(b.chestNo));
+                  await downloadDebateAttendancePdf(selectedItem, rows);
+                }}
+                disabled={isLoadingParticipants || allRoundParticipants.length === 0}
+                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Download A4 Attendance & Code Letter PDF"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Attendance PDF</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  if (selectedEventId) {
+                    setIsLoadingParticipants(true);
+                    festService.fetchEventParticipantsData(selectedEventId, { force: true }).finally(() => {
+                      setIsLoadingParticipants(false);
+                      triggerRefresh();
+                    });
+                  }
+                }}
+                disabled={isLoadingParticipants}
+                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
+                title="Refresh participants and code letters"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingParticipants ? 'animate-spin text-[var(--f-saffron)]' : ''}`} />
+                <span>Refresh Roster</span>
+              </button>
+            </div>
           </div>
 
           {/* Event Header Card */}
@@ -535,7 +1010,7 @@ export function StageControllerResultView({
                   <span className="text-xs font-mono font-bold text-[var(--text-primary)] flex items-center gap-1.5 mt-0.5">
                     <Clock className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
                     {formatTime(selectedSchedule?.starting)} - {formatTime(selectedSchedule?.ending)}
-                    {checkIsOverrun(selectedSchedule?.ending, selectedSchedule?.status) && (
+                    {checkIsOverrun(selectedSchedule?.ending, getEffectiveScheduleStatus(selectedSchedule, nowMs)) && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/40 animate-pulse">
                         <AlertTriangle className="w-3 h-3 text-amber-500" /> Overrun
                       </span>
@@ -544,11 +1019,11 @@ export function StageControllerResultView({
                 </div>
                 <div className="h-8 w-px bg-[var(--border-subtle)] hidden sm:block" />
                 <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Letter Pool</span>
+                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Letter Pool (Present)</span>
                   <span className="text-xs font-mono font-bold text-[var(--text-primary)]">
-                    {eventParticipants.length > 0
-                      ? `A to ${String.fromCharCode(64 + Math.min(eventParticipants.length, 26))}`
-                      : 'None'}
+                    {presentCount > 0
+                      ? `A to ${formatLetterPoolEnd(presentCount)} (${presentCount})`
+                      : 'None (0 Present)'}
                   </span>
                 </div>
                 <div className="h-8 w-px bg-[var(--border-subtle)] hidden sm:block" />
@@ -581,173 +1056,565 @@ export function StageControllerResultView({
             </div>
           </div>
 
-          {/* Participants Table with Individual Random Selection & Verification Modal */}
-          <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
-            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-              <div>
-                <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[var(--f-saffron)]" />
-                  {isScreeningEvent(selectedItem)
-                    ? (showAllScreening ? 'All Screening Registrations & Code Letters' : 'Qualified Finalists & Code Letters')
-                    : 'Registered Participants & Code Letters'}
-                </CardTitle>
-                <CardDescription className="text-xs font-sans">
-                  {isScreeningEvent(selectedItem)
-                    ? `Screening round event: ${screeningSummary.qualified} Qualified for Finals · ${screeningSummary.pending} Pending · ${screeningSummary.eliminated} Eliminated (out of ${screeningSummary.total} entries).`
-                    : 'Click on a student row or the "Draw Code" button to verify participant credentials and allocate their anonymous blind code letter.'}
-                </CardDescription>
-              </div>
-              {isScreeningEvent(selectedItem) && (
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={showAllScreening}
-                    onChange={(e) => setShowAllScreening(e.target.checked)}
-                    className="rounded border-[var(--border-medium)] text-[var(--f-saffron)] h-3.5 w-3.5 cursor-pointer"
-                  />
-                  <span>Show all ({screeningSummary.total})</span>
-                </label>
-              )}
-            </CardHeader>
+          {/* Debate 2-Round Participant Split (Thamheediyya: 10 / 8 | Aliya: 8 / 6) */}
+          {isDebate && debateConfig && (
+            <div className="bg-[var(--bg-surface)] p-3 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => { setActiveRound(1); setShowRound2Selector(false); }}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${effectiveRound === 1
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                  >
+                    <span>Group A</span>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 1 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}>
+                      {round1Count}/{debateConfig.r1Target}
+                    </span>
+                  </button>
 
-            <CardContent className="p-0 overflow-x-auto">
-              {isLoadingParticipants ? (
-                <div className="py-16 text-center space-y-3">
-                  <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
-                  <p className="text-xs font-sans text-[var(--text-muted)]">
-                    Loading registered participants and code letters from Supabase database...
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveRound(2)}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${effectiveRound === 2
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                  >
+                    <span>Group B</span>
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${effectiveRound === 2 ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                      }`}>
+                      {round2QualifiedCount}/{debateConfig.r2Target}
+                    </span>
+                  </button>
                 </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12 text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">#</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Student Name</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
-                      <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
-                      <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Assigned Code Letter</TableHead>
-                      <TableHead className="text-right w-44 font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {eventParticipants.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
-                          No students are currently registered for this event in the registrations table.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      eventParticipants.map((p, idx) => {
-                        const student = p.student;
-                        const college = p.college;
-                        const hasCode = Boolean(p.codeLetter);
 
-                        return (
-                          <TableRow
-                            key={p.registration.id || p.chestNo}
-                            className="hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                            onClick={() => setVerifyingParticipant(p)}
-                          >
-                            <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs font-mono">
-                              {idx + 1}
-                            </TableCell>
-                            <TableCell>
-                              <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
-                                {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                                  {student?.category || student?.phase || selectedItem.phase || 'Senior'}
-                                </span>
-                                {isScreeningEvent(selectedItem) && (
-                                  <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
-                                )}
-                                {requiresPreFestSubmission(selectedItem) && (
-                                  p.submissionEntry?.file_url ? (
-                                    <a
-                                      href={p.submissionEntry.file_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                                      title={p.submissionEntry.file_url}
-                                    >
-                                      <ExternalLink className="w-2.5 h-2.5" />
-                                      View Link
-                                    </a>
-                                  ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                                      No link
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="font-medium text-xs font-sans text-[var(--text-primary)]">
-                                {college?.name || `College #${p.registration.college_affl_no}`}
-                              </div>
-                              <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                                Affl No: {p.registration.college_affl_no}
-                              </span>
-                            </TableCell>
-                            <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
-                              {p.canonicalChestNo}
-                            </TableCell>
-                            <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
-                              {p.admissionNo}
-                            </TableCell>
-                            <TableCell className="text-center">
-                              {hasCode ? (
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron-text)]">
-                                  <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                                  <span className="font-mono text-base font-extrabold tracking-wider">
-                                    {p.codeLetter}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-xs font-mono text-[var(--text-muted)] italic">
-                                  Unassigned
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                              <div className="flex items-center justify-end gap-1.5">
-                                {hasCode ? (
-                                  <Button
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() => setVerifyingParticipant(p)}
-                                    className="gap-1.5 font-heading font-semibold border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10 rounded-xl"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                                    <span>Verified ({p.codeLetter})</span>
-                                  </Button>
-                                ) : (
-                                  <Button
-                                    size="xs"
-                                    variant="saffron"
-                                    disabled={isProcessing}
-                                    onClick={() => setVerifyingParticipant(p)}
-                                    className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
-                                  >
-                                    <Dices className="w-3.5 h-3.5" />
-                                    <span>Draw Code</span>
-                                  </Button>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {round2QualifiedCount === 0 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="saffron"
+                      disabled={isProcessing || allRoundParticipants.length === 0}
+                      onClick={handleAutoSplitDebate}
+                      className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shrink-0 shadow-sm"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Auto-Split ({debateConfig.r1Target} / {debateConfig.r2Target})</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setShowRound2Selector(v => !v);
+                      setSwapCandidate(null);
+                    }}
+                    className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>
+                      {showRound2Selector
+                        ? 'Done Editing Groups'
+                        : `Edit Groups (A: ${round1Count} · B: ${round2QualifiedCount})`}
+                    </span>
+                  </Button>
+                </div>
+              </div>
+
+              {(showRound2Selector || (effectiveRound === 2 && round2QualifiedCount === 0)) && (
+                <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                      Edit Groups — Group A ({round1Count}/{debateConfig.r1Target}) &amp; Group B ({round2QualifiedCount}/{debateConfig.r2Target})
+                    </span>
+                    <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                      {swapCandidate
+                        ? `Swap mode: click a participant in ${swapCandidate.inGroupB ? 'Group A' : 'Group B'} to swap with ${swapCandidate.name} (or click again to cancel)`
+                        : 'Click any participant to move or swap between Group A & Group B'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                    {allRoundParticipants.map(p => {
+                      const inRound2 = p.round2Qualified;
+                      const lockedByCode = Boolean(inRound2 ? p.r2CodeLetter : p.r1CodeLetter);
+                      const isSwapSelected = swapCandidate?.chestNo === p.chestNo;
+                      const displayName = p.student?.full_name || p.student?.name || `Chest ${p.canonicalChestNo}`;
+                      return (
+                        <button
+                          key={p.chestNo}
+                          type="button"
+                          disabled={isProcessing || lockedByCode}
+                          onClick={() => handleEditGroupClick(p.chestNo, inRound2, displayName)}
+                          title={lockedByCode ? 'Reset assigned code letter before moving' : ''}
+                          className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left text-xs transition-colors ${
+                            isSwapSelected
+                              ? 'bg-amber-500/20 border-amber-500 ring-2 ring-amber-500/40 text-[var(--text-primary)]'
+                              : inRound2
+                              ? 'bg-indigo-500/15 border-indigo-500/40 text-[var(--text-primary)]'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                          } ${isProcessing || lockedByCode ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-heading font-bold truncate">
+                              {displayName}
+                            </div>
+                            <div className="text-[10px] font-mono text-[var(--text-muted)]">
+                              Chest {p.canonicalChestNo} {p.r1CodeLetter ? `· A: ${p.r1CodeLetter}` : ''}{p.r2CodeLetter ? `· B: ${p.r2CodeLetter}` : ''}
+                            </div>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-heading font-bold shrink-0 ${
+                            isSwapSelected
+                              ? 'bg-amber-500 text-[#090d1a]'
+                              : inRound2
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                          }`}>
+                            {isSwapSelected ? 'Swap...' : inRound2 ? 'Group B' : 'Group A'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          )}
+
+          {/* 2-Step Workflow Switcher: 1. Attendance Roll Call | 2. Code Letter Allotment */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-surface)] p-2 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setEventWorkflowTab('attendance')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'attendance'
+                  ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+              >
+                <span>1. Attendance Roll Call</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'attendance'
+                  ? 'bg-black/15 text-[#090d1a]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                  }`}>
+                  {presentCount}/{eventParticipants.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setEventWorkflowTab('code_letters')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'code_letters'
+                  ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+              >
+                <Dices className="w-3.5 h-3.5" />
+                <span>2. Code Letter Allotment</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'code_letters'
+                  ? 'bg-black/15 text-[#090d1a]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                  }`}>
+                  {presentParticipants.filter(p => Boolean(p.codeLetter)).length}/{presentCount}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-[var(--text-muted)]">
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{presentCount} Present</span>
+              <span>·</span>
+              <span className="text-rose-600 dark:text-rose-400 font-semibold">{absentCount} Absent</span>
+              <span>·</span>
+              <span>{pendingAttendanceCount} Pending</span>
+            </div>
+          </div>
+
+          {/* STEP 1: Separate Attendance Roll Call Card */}
+          {eventWorkflowTab === 'attendance' && (
+            <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
+              <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4">
+                <div>
+                  <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
+                    <UserCheck className="w-4 h-4 text-[var(--f-saffron)]" />
+                    Step 1: Confirm Participant Attendance
+                  </CardTitle>
+                  <CardDescription className="text-xs font-sans">
+                    {isScreeningEvent(selectedItem)
+                      ? `Screening round event: ${screeningSummary.qualified} Qualified · ${screeningSummary.pending} Pending · ${screeningSummary.eliminated} Eliminated.`
+                      : 'Mark each participant Present or Absent first. The code letter pool (A to N) is sized strictly to Present participants.'}
+                  </CardDescription>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {isScreeningEvent(selectedItem) && (
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={showAllScreening}
+                        onChange={(e) => setShowAllScreening(e.target.checked)}
+                        className="rounded border-[var(--border-medium)] text-[var(--f-saffron)] h-3.5 w-3.5 cursor-pointer"
+                      />
+                      <span>Show all ({screeningSummary.total})</span>
+                    </label>
+                  )}
+
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isProcessing || eventParticipants.length === 0}
+                    onClick={() =>
+                      handleBulkMarkAttendance(
+                        eventParticipants.map(p => p.chestNo),
+                        'present',
+                        `Marked all ${eventParticipants.length} participants Present.`
+                      )
+                    }
+                    className="gap-1.5 font-heading font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-xl cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Mark All Present</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="saffron"
+                    disabled={isProcessing || eventParticipants.length === 0}
+                    onClick={handleConfirmFullAttendance}
+                    className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shadow-sm"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Confirm Full Attendance →</span>
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent className="p-0 overflow-x-auto">
+                {isLoadingParticipants ? (
+                  <div className="py-16 text-center space-y-3">
+                    <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
+                    <p className="text-xs font-sans text-[var(--text-muted)]">
+                      Loading registered participants from Supabase database...
+                    </p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12 text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">#</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Student Name</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
+                        {isDebate && (
+                          <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Group</TableHead>
+                        )}
+                        <TableHead className="text-right font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Attendance</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {eventParticipants.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={isDebate ? 7 : 6} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
+                            {effectiveRound === 2
+                              ? 'No participants assigned to Group B yet. Use "Auto-Split" or "Manage Groups" above.'
+                              : 'No students are currently registered for this event in the registrations table.'}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        eventParticipants.map((p, idx) => {
+                          const student = p.student;
+                          const college = p.college;
+                          const hasCode = Boolean(p.codeLetter);
+                          const attendanceStatus: AttendanceStatus = p.attendanceStatus || 'pending';
+                          const isPresent = attendanceStatus === 'present';
+
+                          return (
+                            <TableRow key={p.registration.id || p.chestNo} className="hover:bg-[var(--bg-hover)] transition-colors">
+                              <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs font-mono">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
+                                  {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                                    {student?.category || student?.phase || selectedItem.phase || 'Senior'}
+                                  </span>
+                                  {isScreeningEvent(selectedItem) && (
+                                    <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
+                                  )}
+                                  {hasCode && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-[var(--f-saffron-text)] border border-amber-500/30">
+                                      Code: {p.codeLetter}
+                                    </span>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-medium text-xs font-sans text-[var(--text-primary)]">
+                                  {college?.name || `College #${p.registration.college_affl_no}`}
+                                </div>
+                                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                  Affl No: {p.registration.college_affl_no}
+                                </span>
+                              </TableCell>
+                              <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                {p.canonicalChestNo}
+                              </TableCell>
+                              <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
+                                {p.admissionNo}
+                              </TableCell>
+                              {isDebate && (
+                                <TableCell className="text-center">
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing || Boolean(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter)}
+                                    onClick={() => handleToggleRound2Qualified(p.chestNo, effectiveRound === 1)}
+                                    title={
+                                      (effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter)
+                                        ? `Reset Group ${effectiveRound === 2 ? 'B' : 'A'} code letter before moving`
+                                        : `Move participant to Group ${effectiveRound === 2 ? 'A' : 'B'}`
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                      } bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-indigo-600`}
+                                  >
+                                    <span>{effectiveRound === 2 ? 'Move to A' : 'Move to B'}</span>
+                                  </button>
+                                </TableCell>
+                              )}
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-subtle)]">
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() =>
+                                      handleMarkAttendance(p.chestNo, isPresent ? 'pending' : 'present')
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors cursor-pointer ${isPresent
+                                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                                      : 'text-[var(--text-muted)] hover:text-emerald-600 hover:bg-emerald-500/10'
+                                      }`}
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    <span>Present</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing || hasCode}
+                                    onClick={() =>
+                                      handleMarkAttendance(
+                                        p.chestNo,
+                                        attendanceStatus === 'absent' ? 'pending' : 'absent'
+                                      )
+                                    }
+                                    title={hasCode ? 'Reset code letter before marking absent' : 'Mark Absent'}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors ${hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                                      } ${attendanceStatus === 'absent'
+                                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40'
+                                        : 'text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10'
+                                      }`}
+                                  >
+                                    <UserX className="w-3 h-3" />
+                                    <span>Absent</span>
+                                  </button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* STEP 2: Code Letter Allotment (Present Participants Only) */}
+          {eventWorkflowTab === 'code_letters' && (
+            <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
+              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
+                <div>
+                  <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
+                    <Dices className="w-4 h-4 text-[var(--f-saffron)]" />
+                    Step 2: Present Participants &amp; Code Letter Spin
+                  </CardTitle>
+                  <CardDescription className="text-xs font-sans">
+                    Showing {presentCount} confirmed Present participant(s). Letter Pool: {presentCount > 0 ? `A to ${formatLetterPoolEnd(presentCount)}` : 'None'}.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setEventWorkflowTab('attendance')}
+                  className="gap-1.5 font-heading font-semibold rounded-xl cursor-pointer shrink-0"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>Edit Attendance</span>
+                </Button>
+              </CardHeader>
+
+              <CardContent className="p-0 overflow-x-auto">
+                {isLoadingParticipants ? (
+                  <div className="py-16 text-center space-y-3">
+                    <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
+                    <p className="text-xs font-sans text-[var(--text-muted)]">
+                      Loading registered participants and code letters from Supabase database...
+                    </p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12 text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">#</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Student Name</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">College / Institution</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Chest No</TableHead>
+                        <TableHead className="font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Adm / CIC No</TableHead>
+                        <TableHead className="text-center font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Assigned Code Letter</TableHead>
+                        <TableHead className="text-right w-44 font-heading font-bold text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {presentParticipants.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)] text-sm font-sans">
+                            No participants are marked Present yet. Go to <strong>1. Attendance Roll Call</strong> to confirm attendance.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        presentParticipants.map((p, idx) => {
+                          const student = p.student;
+                          const college = p.college;
+                          const hasCode = Boolean(p.codeLetter);
+
+                          return (
+                            <TableRow
+                              key={p.registration.id || p.chestNo}
+                              className="hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                              onClick={() => setVerifyingParticipant(p)}
+                            >
+                              <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs font-mono">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
+                                  {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                  <span className="text-[11px] font-sans text-[var(--text-muted)]">
+                                    {student?.category || student?.phase || selectedItem.phase || 'Senior'}
+                                  </span>
+                                  {isScreeningEvent(selectedItem) && (
+                                    <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
+                                  )}
+                                  {requiresPreFestSubmission(selectedItem) && (
+                                    p.submissionEntry?.file_url ? (
+                                      <a
+                                        href={p.submissionEntry.file_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
+                                        title={p.submissionEntry.file_url}
+                                      >
+                                        <ExternalLink className="w-2.5 h-2.5" />
+                                        View Link
+                                      </a>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                                        No link
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="font-medium text-xs font-sans text-[var(--text-primary)]">
+                                  {college?.name || `College #${p.registration.college_affl_no}`}
+                                </div>
+                                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                                  Affl No: {p.registration.college_affl_no}
+                                </span>
+                              </TableCell>
+                              <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                                {p.canonicalChestNo}
+                              </TableCell>
+                              <TableCell className="font-mono text-xs text-[var(--text-secondary)]">
+                                {p.admissionNo}
+                              </TableCell>
+                              <TableCell className="text-center">
+                                {hasCode ? (
+                                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron-text)]">
+                                    <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+                                    <span className="font-mono text-base font-extrabold tracking-wider">
+                                      {p.codeLetter}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs font-mono text-[var(--text-muted)] italic">
+                                    Unassigned
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {hasCode ? (
+                                    <>
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() => setVerifyingParticipant(p)}
+                                        className="gap-1.5 font-heading font-semibold border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10 rounded-xl"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+                                        <span>Verified ({p.codeLetter})</span>
+                                      </Button>
+                                      <Button
+                                        size="xs"
+                                        variant="outline"
+                                        disabled={isProcessing}
+                                        onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
+                                        title={`Reset code letter for Chest ${p.canonicalChestNo}`}
+                                        aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
+                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer"
+                                      >
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <Button
+                                      size="xs"
+                                      variant="saffron"
+                                      disabled={isProcessing}
+                                      onClick={() => setVerifyingParticipant(p)}
+                                      title="Open Spin Wheel to draw random blind code letter"
+                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
+                                    >
+                                      <Dices className="w-3.5 h-3.5" />
+                                      <span>Spin &amp; Draw</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 
@@ -833,7 +1700,63 @@ export function StageControllerResultView({
                 </div>
               </div>
 
-              {/* Status Section */}
+              {/* Attendance Control Section */}
+              <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                <div>
+                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">
+                    {isDebate ? `Round ${effectiveRound} Attendance` : 'Stage Attendance'}
+                  </span>
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    {activeVerifyingParticipant.attendanceStatus === 'present'
+                      ? 'Present (Eligible for Code Draw)'
+                      : activeVerifyingParticipant.attendanceStatus === 'absent'
+                        ? 'Absent'
+                        : 'Pending Verification'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isProcessing}
+                    onClick={() =>
+                      handleMarkAttendance(
+                        activeVerifyingParticipant.chestNo,
+                        activeVerifyingParticipant.attendanceStatus === 'present' ? 'pending' : 'present'
+                      )
+                    }
+                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'present'
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                      : ''
+                      }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Present</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isProcessing || Boolean(activeVerifyingParticipant.codeLetter)}
+                    onClick={() =>
+                      handleMarkAttendance(
+                        activeVerifyingParticipant.chestNo,
+                        activeVerifyingParticipant.attendanceStatus === 'absent' ? 'pending' : 'absent'
+                      )
+                    }
+                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'absent'
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
+                      : ''
+                      }`}
+                  >
+                    <UserX className="w-3.5 h-3.5" />
+                    <span>Absent</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Status / Spin Wheel Section */}
               {activeVerifyingParticipant.codeLetter ? (
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2">
                   <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[var(--f-saffron)] text-[#090d1a] font-mono font-extrabold text-2xl shadow-md shadow-amber-500/25">
@@ -841,67 +1764,151 @@ export function StageControllerResultView({
                   </div>
                   <div>
                     <span className="text-xs font-heading font-bold text-[var(--f-saffron-text)] block">
-                      Code Letter Allotted: {activeVerifyingParticipant.codeLetter}
+                      {isDebate ? `Round ${effectiveRound} ` : ''}Code Letter Allotted: {activeVerifyingParticipant.codeLetter}
                     </span>
                     <p className="text-[11px] font-sans text-[var(--text-muted)] mt-1">
-                      This participant has drawn their lot. Code letters are saved to the database. Re-rolls and resets are disabled.
+                      This participant has drawn their lot and it is saved to the database. You can reset it below if needed.
                     </p>
                   </div>
                 </div>
-              ) : (
+              ) : activeVerifyingParticipant.attendanceStatus !== 'present' ? (
                 <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
                   <div className="flex items-start gap-2.5">
-                    <Sparkles className="w-4 h-4 text-[var(--f-saffron)] shrink-0 mt-0.5" />
+                    <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                     <div className="text-xs font-sans">
                       <span className="font-heading font-bold text-[var(--f-saffron-text)] block">
-                        One-Time Random Lot Draw
+                        Attendance Required
                       </span>
                       <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                        Verify the candidate credentials above before drawing. A single random letter from the unused pool ({eventParticipants.length > 0 ? `A - ${String.fromCharCode(64 + Math.min(eventParticipants.length, 26))}` : 'A'}) will be drawn and saved to the database.
+                        Mark this participant as <strong>Present</strong> above to unlock the Spin Wheel and draw their blind code letter.
                       </p>
                     </div>
                   </div>
                 </div>
+              ) : (
+                <CodeLetterWheel
+                  key={`${selectedEventId}-r${effectiveRound}-${activeVerifyingParticipant.chestNo}`}
+                  availableLetters={availableLetters}
+                  disabled={isProcessing}
+                  onSpinDraw={() =>
+                    handleSpinDraw(
+                      activeVerifyingParticipant.chestNo,
+                      activeVerifyingParticipant.registration.college_affl_no
+                    )
+                  }
+                  onRevealComplete={(letter) =>
+                    handleWheelRevealComplete(activeVerifyingParticipant.chestNo, letter)
+                  }
+                />
               )}
             </div>
 
             {/* Modal Footer */}
             <div className="p-4 bg-[var(--bg-subtle)] border-t border-[var(--border-subtle)] flex items-center justify-end gap-2.5">
+              {activeVerifyingParticipant.codeLetter && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isProcessing}
+                  onClick={() =>
+                    handleResetCodeLetter(
+                      activeVerifyingParticipant.chestNo,
+                      activeVerifyingParticipant.codeLetter
+                    )
+                  }
+                  className="mr-auto gap-1.5 text-xs font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                >
+                  {isProcessing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  <span>Reset Code Letter</span>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setVerifyingParticipant(null)}
                 className="text-xs font-heading"
               >
-                {activeVerifyingParticipant.codeLetter ? 'Done' : 'Cancel'}
+                {activeVerifyingParticipant.codeLetter ? 'Done' : 'Close'}
               </Button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
-              {!activeVerifyingParticipant.codeLetter && (
-                <Button
-                  variant="saffron"
-                  size="sm"
-                  disabled={isProcessing}
-                  onClick={() =>
-                    handleAssignRandomCode(
-                      activeVerifyingParticipant.chestNo,
-                      activeVerifyingParticipant.registration.college_affl_no
-                    )
-                  }
-                  className="gap-2 text-xs font-heading font-bold shadow-md cursor-pointer"
-                >
-                  {isProcessing ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Drawing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Dices className="w-4 h-4" />
-                      <span>Confirm & Draw Random Code</span>
-                    </>
-                  )}
-                </Button>
-              )}
+      {/* Styled Confirmation Modal (replaces native browser confirm) */}
+      {confirmDialog && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => { if (!isProcessing) setConfirmDialog(null); }}
+        >
+          <div
+            className="bg-[var(--bg-elevated)] w-full max-w-md rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-elevated),var(--glass-highlight)] overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className={`p-5 border-b border-[var(--border-subtle)] flex items-center gap-3 ${confirmDialog.tone === 'danger'
+              ? 'bg-gradient-to-r from-rose-500/10 via-[var(--bg-subtle)] to-transparent'
+              : 'bg-gradient-to-r from-amber-500/10 via-[var(--bg-subtle)] to-transparent'
+              }`}>
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${confirmDialog.tone === 'danger'
+                ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+                : 'bg-amber-500/15 text-[var(--f-saffron-text)] border-amber-500/30'
+                }`}>
+                {confirmDialog.tone === 'danger' ? (
+                  <RotateCcw className="w-5 h-5" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-heading font-bold text-[var(--text-primary)]">
+                  {confirmDialog.title}
+                </h3>
+                <p className="text-xs font-sans text-[var(--text-muted)]">
+                  Please confirm this action
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5">
+              <p className="text-sm font-sans text-[var(--text-secondary)] leading-relaxed">
+                {confirmDialog.message}
+              </p>
+            </div>
+
+            <div className="p-4 bg-[var(--bg-subtle)] border-t border-[var(--border-subtle)] flex items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isProcessing}
+                onClick={() => setConfirmDialog(null)}
+                className="text-xs font-heading cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={confirmDialog.tone === 'danger' ? 'outline' : 'saffron'}
+                disabled={isProcessing}
+                onClick={async () => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  await fn();
+                }}
+                className={`gap-1.5 text-xs font-heading font-bold cursor-pointer ${confirmDialog.tone === 'danger'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
+                  : 'shadow-sm'
+                  }`}
+              >
+                {isProcessing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{confirmDialog.confirmLabel}</span>
+              </Button>
             </div>
           </div>
         </div>,

@@ -335,12 +335,49 @@ export function isScreeningEvent(item?: { is_screening?: boolean | null } | null
 }
 
 /**
+ * Returns true for online screening events that do NOT require video/link submission
+ * (Debate, Encounter, and Spot Translation A-M Aliya).
+ */
+export function isNoLinkScreeningEvent(
+  item?: {
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    phase?: string | null;
+    category?: string | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  const code = String(item.item_code || item.code || '').trim().toUpperCase();
+  if (code === 'TN029' || code === 'AN058' || code === 'AN059' || code === 'AN060') {
+    return true;
+  }
+  const name = String(item.name_eng || item.name || '').trim().toLowerCase();
+  const phase = String(item.phase || item.category || '').trim().toLowerCase();
+  if (name.includes('debate') || name.includes('encounter')) return true;
+  if (name.includes('spot translation') && phase.includes('aliya')) return true;
+  return false;
+}
+
+/**
  * Returns true if colleges must submit a digital/video link prior to judging
- * (either a Submission event or a Pre-Fest Screening event).
+ * (either a Submission event or a Pre-Fest Screening event that requires link upload).
  */
 export function requiresPreFestSubmission(
-  item?: { is_submission?: boolean | null; is_screening?: boolean | null; mode?: string | null } | null
+  item?: {
+    is_submission?: boolean | null;
+    is_screening?: boolean | null;
+    mode?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    phase?: string | null;
+    category?: string | null;
+  } | null
 ): boolean {
+  if (isNoLinkScreeningEvent(item)) return false;
   return isSubmissionEvent(item) || isScreeningEvent(item);
 }
 
@@ -479,9 +516,20 @@ export const DEFAULT_EVENT_DEADLINES: EventDeadlineSetting[] = [
 ];
 
 export function getEventKind(
-  item?: { is_screening?: boolean | null; is_submission?: boolean | null; mode?: string | null } | null
+  item?: {
+    is_screening?: boolean | null;
+    is_submission?: boolean | null;
+    mode?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+  } | null
 ): EventKind {
   if (!item) return 'general';
+  const code = String(item.item_code || item.code || '').trim().toUpperCase();
+  const name = String(item.name_eng || item.name || '').trim().toLowerCase();
+  if (code === 'TN029' || code === 'AN058' || name.includes('debate')) return 'onstage';
   if (isScreeningEvent(item) || (item as any).is_screening || (item.mode || '').toLowerCase() === 'screening') return 'screening';
   if (isSubmissionEvent(item) || (item as any).is_submission || (item.mode || '').toLowerCase() === 'submission') return 'submission';
   const stage = getEffectiveStageMode(item);
@@ -630,6 +678,7 @@ export interface Topic {
   id: number;
   created_at?: string;
   item_id: number;
+  college_affl_no?: number | null;
   outing_time: string;
   closing_time?: string | null;
   hide: boolean;
@@ -666,6 +715,8 @@ export interface MaxParticipation {
   group_max: number;
 }
 
+export type AttendanceStatus = 'pending' | 'present' | 'absent';
+
 export interface Registration {
   id: string;
   item_id: number;
@@ -674,6 +725,12 @@ export interface Registration {
   cic_no?: number | string;
   chest_no: string;
   code_letter?: string | null;
+  attendance_status?: AttendanceStatus;
+  attendance_marked_at?: string | null;
+  round2_qualified?: boolean;
+  round2_attendance_status?: AttendanceStatus;
+  round2_attendance_marked_at?: string | null;
+  round2_code_letter?: string | null;
   screening_status?: ScreeningStatus;
   screening_remarks?: string | null;
   screening_updated_at?: string | null;
@@ -727,6 +784,7 @@ export interface CollegePayment {
   tracking_token?: string | null;
   item_id?: number | null;
   event_code?: string | null;
+  appeal_id?: string | null;
   payer_name?: string | null;
   payer_phone?: string | null;
   payer_email?: string | null;
@@ -763,6 +821,7 @@ export interface CodeLetter {
   college_affl_no: number;
   chest_no: string;
   code_letter: string;
+  round?: number;
 }
 
 export interface SubmissionEntry {
@@ -908,12 +967,19 @@ export interface Appeal {
   team_manager_name: string;
   mobile_number: string;
   acknowledgment: boolean;
+  fee_amount?: number;
+  is_paid?: boolean;
+  paid_at?: string | null;
+  payment_id?: string | null;
+  is_waived?: boolean;
+  waived_at?: string | null;
   current_status: AppealStatus;
   status?: AppealStatus; // alias
   admin_remarks?: string | null;
   created_at?: string;
   item?: Item;
   college?: College;
+  student?: Student | null;
 }
 
 export interface Replacement {
@@ -1037,6 +1103,7 @@ export interface FestSettings {
   replacement_locked_general?: boolean;
   replacement_locked_special?: boolean;
   fine_payment_blocked?: boolean;
+  appeal_locked?: boolean;
 }
 
 export type NoticePriority = 'urgent' | 'warning' | 'info' | 'success';

@@ -28,6 +28,7 @@ import {
   StageStatus,
   AppealStatus,
   ScreeningStatus,
+  AttendanceStatus,
   SubmissionStatus,
   formatStudentCategory,
   normalizeCategoryKey,
@@ -89,6 +90,10 @@ export interface RegistrationStatus {
 
 class FestService {
   private isClient = typeof window !== 'undefined';
+  private inFlightEventParticipantFetches = new Map<
+    number,
+    Promise<{ registrations: Registration[]; codeLetters: CodeLetter[] }>
+  >();
   private cache: Record<string, any> = {
     festSettings: null,
     colleges: [],
@@ -964,24 +969,31 @@ class FestService {
             const normalizedCodes = codeData.map((c: any) => ({
               ...c,
               item_id: Number(c.item_id),
-              college_affl_no: Number(c.college_affl_no)
+              college_affl_no: Number(c.college_affl_no),
+              round: Number(c.round || 1)
             }));
             this.setStorage('code_letters', normalizedCodes);
 
             const regs = this.getStorage<Registration[]>('registrations', []);
             if (regs.length > 0) {
-              const codeMap = new Map<string, string>();
+              const codeMapR1 = new Map<string, string>();
+              const codeMapR2 = new Map<string, string>();
               normalizedCodes.forEach((c: any) => {
                 if (c.chest_no && c.code_letter) {
-                  codeMap.set(`${c.item_id}:${c.chest_no.trim().toUpperCase()}`, c.code_letter.trim());
+                  const key = `${c.item_id}:${c.chest_no.trim().toUpperCase()}`;
+                  if (Number(c.round || 1) === 2) {
+                    codeMapR2.set(key, c.code_letter.trim());
+                  } else {
+                    codeMapR1.set(key, c.code_letter.trim());
+                  }
                 }
               });
               regs.forEach(r => {
                 const cleanChest = (r.chest_no || '').trim().toUpperCase();
-                const foundCode = codeMap.get(`${r.item_id}:${cleanChest}`);
-                if (foundCode) {
-                  r.code_letter = foundCode;
-                }
+                const foundR1 = codeMapR1.get(`${r.item_id}:${cleanChest}`);
+                const foundR2 = codeMapR2.get(`${r.item_id}:${cleanChest}`);
+                if (foundR1) r.code_letter = foundR1;
+                if (foundR2) r.round2_code_letter = foundR2;
               });
               this.setStorage('registrations', regs);
             }
@@ -1063,11 +1075,9 @@ class FestService {
         } else if (activeRole === 'stage_controller') {
           await Promise.allSettled([
             syncFestSettings(),
-            syncDeadlines(),
             syncColleges(),
             syncEvents(),
             syncChestNo(),
-            syncStudents(),
             syncStagesAndSchedules(),
             syncRegistrations(),
             syncCodeLetters(),
@@ -1202,7 +1212,8 @@ class FestService {
       replacement_locked_screening: false,
       replacement_locked_general: false,
       replacement_locked_special: false,
-      fine_payment_blocked: true
+      fine_payment_blocked: true,
+      appeal_locked: false
     };
     // Merge stored value with defaults so newly added columns (e.g. replacement_locked_onstage)
     // are always present even if the cached object was stored before those columns were added.
@@ -1331,6 +1342,14 @@ class FestService {
 
   public async setFinePaymentBlocked(blocked: boolean): Promise<FestSettings> {
     return this.updateFestSettings({ fine_payment_blocked: blocked });
+  }
+
+  public isAppealLocked(): boolean {
+    return Boolean(this.getFestSettings().appeal_locked);
+  }
+
+  public async setAppealLocked(locked: boolean): Promise<FestSettings> {
+    return this.updateFestSettings({ appeal_locked: locked });
   }
 
   private async postServerApi<T = { success: boolean; error?: string }>(
@@ -1772,15 +1791,26 @@ class FestService {
       fine_reason: null,
     });
 
-    // Mark all late registrations for this college as waived in memory
+    // Mark all late registrations & unpaid appeals for this college as waived in memory
+    const nowIso = new Date().toISOString();
     const lateRegs = this.getStorage<LateRegistration[]>('late_registrations', []);
     const updatedLate = lateRegs.map(r => {
       if (r.college_affl_no === college.affl_no) {
-        return { ...r, is_waived: true, waived_at: new Date().toISOString() };
+        return { ...r, is_waived: true, waived_at: nowIso };
       }
       return r;
     });
     this.setStorage('late_registrations', updatedLate);
+
+    const appeals = this.getStorage<Appeal[]>('appeals', []);
+    const updatedAppeals = appeals.map(a => {
+      if (Number(a.college_affl_no) === Number(college.affl_no) && !a.is_paid) {
+        return { ...a, is_waived: true, waived_at: nowIso };
+      }
+      return a;
+    });
+    this.setStorage('appeals', updatedAppeals);
+    this.entityLastFetched.delete('admin-appeals');
 
     if (supabase) {
       await this.postServerApi('/api/admin/manage', {
@@ -1822,11 +1852,15 @@ class FestService {
     // Sync college fine_status in memory
     if (targetAffl != null) {
       const remainingUnwaived = updated.filter(
-        r => r.college_affl_no === targetAffl && !r.is_waived
+        r => r.college_affl_no === targetAffl && !r.is_waived && !r.is_paid
+      );
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      const hasPendingAppeal = appeals.some(
+        a => Number(a.college_affl_no) === Number(targetAffl) && !a.is_waived && !a.is_paid
       );
       const col = this.getCollege(targetAffl);
       const hasManual = (col?.manual_fine_amount || 0) > 0;
-      const shouldBeFlagged = remainingUnwaived.length > 0 || hasManual;
+      const shouldBeFlagged = remainingUnwaived.length > 0 || hasPendingAppeal || hasManual;
       if (col && col.fine_status !== shouldBeFlagged) {
         this.updateCollege(targetAffl, { fine_status: shouldBeFlagged });
       }
@@ -1845,17 +1879,55 @@ class FestService {
     return true;
   }
 
+  public async toggleAppealWaiver(
+    appealId: string,
+    isWaived: boolean
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      if (supabase) {
+        await this.postServerApi('/api/admin/manage', {
+          action: 'toggle_appeal_waiver',
+          appealId,
+          isWaived,
+        });
+      }
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      let afflNo: number | undefined;
+      const updatedAppeals = appeals.map(a => {
+        if (a.id === appealId) {
+          afflNo = a.college_affl_no ? Number(a.college_affl_no) : undefined;
+          return {
+            ...a,
+            is_waived: isWaived,
+            waived_at: isWaived ? new Date().toISOString() : null,
+          };
+        }
+        return a;
+      });
+      this.setStorage('appeals', updatedAppeals);
+      this.entityLastFetched.delete('admin-appeals');
+      await this.syncWithSupabase(undefined, true);
+      this.broadcastGlobalSync('appeals', { appealId, isWaived });
+      if (afflNo) this.broadcastGlobalSync('colleges', { afflNo });
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Failed to update appeal fee waiver.' };
+    }
+  }
+
   public async waiveCollegeManualFine(collegeAfflNo: number): Promise<boolean> {
     const col = this.getCollege(collegeAfflNo);
     if (!col) return false;
 
     const lateRegs = this.getLateRegistrations(collegeAfflNo);
-    const hasRemainingUnwaived = lateRegs.some(r => !r.is_waived);
+    const hasRemainingUnwaived = lateRegs.some(r => !r.is_waived && !r.is_paid);
+    const appeals = this.getAppeals(collegeAfflNo);
+    const hasRemainingAppeal = appeals.some(a => !a.is_waived && !a.is_paid);
 
     this.updateCollege(collegeAfflNo, {
       manual_fine_amount: 0,
       fine_reason: null,
-      fine_status: hasRemainingUnwaived,
+      fine_status: hasRemainingUnwaived || hasRemainingAppeal,
     });
 
     if (supabase) {
@@ -1872,6 +1944,10 @@ class FestService {
     paidAutoFine: number;
     waivedAutoFine: number;
     pendingAutoFine: number;
+    totalAppealFine: number;
+    paidAppealFine: number;
+    waivedAppealFine: number;
+    pendingAppealFine: number;
     manualFine: number;
     manualFineReason: string;
     netFine: number;
@@ -1884,6 +1960,10 @@ class FestService {
         paidAutoFine: 0,
         waivedAutoFine: 0,
         pendingAutoFine: 0,
+        totalAppealFine: 0,
+        paidAppealFine: 0,
+        waivedAppealFine: 0,
+        pendingAppealFine: 0,
         manualFine: 0,
         manualFineReason: '',
         netFine: 0,
@@ -1909,9 +1989,29 @@ class FestService {
       }
     }
 
+    const rawAppeals = this.getStorage<Appeal[]>('appeals', []).filter(
+      a => Number(a.college_affl_no) === Number(college.affl_no)
+    );
+    let totalAppealFine = 0;
+    let paidAppealFine = 0;
+    let waivedAppealFine = 0;
+    let pendingAppealFine = 0;
+
+    for (const ap of rawAppeals) {
+      const amount = Number(ap.fee_amount) > 0 ? Number(ap.fee_amount) : 500;
+      totalAppealFine += amount;
+      if (ap.is_paid) {
+        paidAppealFine += amount;
+      } else if (ap.is_waived) {
+        waivedAppealFine += amount;
+      } else {
+        pendingAppealFine += amount;
+      }
+    }
+
     const manualFine = Number(college.manual_fine_amount) || 0;
     const manualFineReason = college.fine_reason || '';
-    const netFine = pendingAutoFine + manualFine;
+    const netFine = pendingAutoFine + pendingAppealFine + manualFine;
     const hasActiveFine = netFine > 0 || Boolean(college.fine_status);
 
     return {
@@ -1919,6 +2019,10 @@ class FestService {
       paidAutoFine,
       waivedAutoFine,
       pendingAutoFine,
+      totalAppealFine,
+      paidAppealFine,
+      waivedAppealFine,
+      pendingAppealFine,
       manualFine,
       manualFineReason,
       netFine,
@@ -2382,7 +2486,10 @@ class FestService {
     }
   }
 
-  public async setAllEntryLocks(isOpen: boolean): Promise<void> {
+  public async setAllEntryLocks(isOpen: boolean, targetItemIds?: number[]): Promise<void> {
+    const targetSet = targetItemIds ? new Set(targetItemIds.map(Number)) : null;
+    if (targetSet && targetSet.size === 0) return;
+
     const items = this.getStorage<Item[]>('items', []);
     const colleges = this.getColleges();
     const locks = this.getEntryLocks();
@@ -2397,6 +2504,8 @@ class FestService {
     const bulkRows: Array<{ item_id: number; college_affl_no: number; is_open: boolean; updated_at: string }> = [];
 
     items.forEach(itm => {
+      if (targetSet && !targetSet.has(Number(itm.item_id))) return;
+
       itm.is_locked = !isOpen;
       (itm as any).updated_at = now;
       colleges.forEach(col => {
@@ -2428,7 +2537,7 @@ class FestService {
 
     this.setStorage('items', items);
     this.setStorage('entryLocks', locks);
-    this.broadcastGlobalSync('locks', { isOpen, all: true });
+    this.broadcastGlobalSync('locks', { isOpen, all: !targetSet, itemIds: targetItemIds });
 
     const client = supabase;
     if (client && bulkRows.length > 0) {
@@ -2437,6 +2546,7 @@ class FestService {
           action: 'set_all',
           isOpen,
           rows: bulkRows,
+          ...(targetItemIds ? { itemIds: targetItemIds } : {}),
         });
       } catch (err) {
         console.warn('Supabase bulk entry_locks upsert notice:', err);
@@ -2535,12 +2645,18 @@ class FestService {
    */
   public async setAllPreFestLinkLocks(
     isLocked: boolean,
-    section?: 'SCREENING' | 'SUBMISSION'
+    section?: 'SCREENING' | 'SUBMISSION',
+    targetItemIds?: number[]
   ): Promise<void> {
+    const targetSet = targetItemIds ? new Set(targetItemIds.map(Number)) : null;
+    if (targetSet && targetSet.size === 0) return;
+
     const items = this.getStorage<Item[]>('items', []);
     const now = new Date().toISOString();
 
     items.forEach(itm => {
+      if (targetSet && !targetSet.has(Number(itm.item_id))) return;
+
       const mode = (itm.mode || '').toLowerCase();
       const isScreening = Boolean(itm.is_screening || mode === 'screening');
       const isSubmission = Boolean(itm.is_submission || mode === 'submission');
@@ -2561,7 +2677,7 @@ class FestService {
     });
 
     this.setStorage('items', items);
-    this.broadcastGlobalSync('link_locks', { isLocked, section, all: true });
+    this.broadcastGlobalSync('link_locks', { isLocked, section, all: !targetSet, itemIds: targetItemIds });
 
     if (supabase) {
       try {
@@ -2569,6 +2685,7 @@ class FestService {
           action: 'set_link_all',
           isLinkLocked: isLocked,
           section,
+          ...(targetItemIds ? { itemIds: targetItemIds } : {}),
         });
       } catch (err) {
         console.warn('Supabase setAllPreFestLinkLocks error:', err);
@@ -2884,6 +3001,7 @@ class FestService {
     paymentReason?: string;
     itemId?: number;
     eventCode?: string;
+    appealId?: string;
     notes?: string;
     trackingToken?: string;
     receiptUrl?: string;
@@ -2981,8 +3099,10 @@ class FestService {
           await this.fetchCollegePayments();
           await this.fetchLateRegistrationsForCollege();
         }
+        this.entityLastFetched.delete('admin-appeals');
         await this.syncWithSupabase(undefined, true);
         this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('appeals', { afflNo: collegeAfflNo });
         this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
@@ -3018,8 +3138,10 @@ class FestService {
           await this.fetchCollegePayments();
           await this.fetchLateRegistrationsForCollege();
         }
+        this.entityLastFetched.delete('admin-appeals');
         await this.syncWithSupabase(undefined, true);
         this.broadcastGlobalSync('late_registrations', { afflNo: collegeAfflNo });
+        this.broadcastGlobalSync('appeals', { afflNo: collegeAfflNo });
         this.broadcastGlobalSync('colleges', { afflNo: collegeAfflNo });
         return true;
       }
@@ -4019,7 +4141,10 @@ class FestService {
     return this.getCodeLetters(itemId);
   }
 
-  public async fetchEventParticipantsData(itemId: number | string): Promise<{
+  public async fetchEventParticipantsData(
+    itemId: number | string,
+    options?: { force?: boolean }
+  ): Promise<{
     registrations: Registration[];
     codeLetters: CodeLetter[];
   }> {
@@ -4031,51 +4156,40 @@ class FestService {
       };
     }
 
-    try {
-      const client = supabase;
+    const inFlight = this.inFlightEventParticipantFetches.get(numItemId);
+    if (inFlight && !options?.force) {
+      return inFlight;
+    }
 
-      // 1. Fetch registrations for this event
-      const { data: regRows, error: regErr } = await client
-        .from('registrations')
-        .select('*')
-        .eq('item_id', numItemId);
-
-      if (regErr) {
-        console.warn('Error fetching event registrations:', regErr.message);
-      }
-
-      // 2. Fetch late registrations for this event
-      let lateRows: any[] = [];
+    const run = (async () => {
       try {
-        const { data: lateData, error: lateErr } = await client
-          .from('late_registrations')
-          .select('*')
-          .eq('item_id', numItemId);
-        if (!lateErr && lateData) {
-          lateRows = lateData;
+        const client = supabase;
+        const targetItem = this.getItem(numItemId);
+        const needsSubmissions = Boolean(targetItem && requiresPreFestSubmission(targetItem));
+
+        // 1-3.5 Fetch registrations, late_registrations, code_letters, and (only if needed) submission_entries in parallel
+        const [regRes, lateRes, codeRes, subRes] = await Promise.all([
+          client.from('registrations').select('*').eq('item_id', numItemId),
+          client.from('late_registrations').select('*').eq('item_id', numItemId).then((r: any) => r, () => ({ data: null, error: null })),
+          client.from('code_letters').select('*').eq('item_id', numItemId),
+          needsSubmissions
+            ? client.from('submission_entries').select('*').eq('item_id', numItemId).then((r: any) => r, () => ({ data: null, error: null }))
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+
+        const { data: regRows, error: regErr } = regRes;
+        if (regErr) {
+          console.warn('Error fetching event registrations:', regErr.message);
         }
-      } catch (e) {
-        // late_registrations table optional
-      }
 
-      // 3. Fetch code_letters for this event
-      const { data: codeRows, error: codeErr } = await client
-        .from('code_letters')
-        .select('*')
-        .eq('item_id', numItemId);
+        const lateRows: any[] = (!lateRes.error && lateRes.data) ? lateRes.data : [];
+        const { data: codeRows, error: codeErr } = codeRes;
+        if (codeErr) {
+          console.warn('Error fetching event code letters:', codeErr.message);
+        }
 
-      if (codeErr) {
-        console.warn('Error fetching event code letters:', codeErr.message);
-      }
-
-      // 3.5. Fetch submission_entries for this event (video / digital links)
-      try {
-        const { data: subRows, error: subErr } = await client
-          .from('submission_entries')
-          .select('*')
-          .eq('item_id', numItemId);
-        if (!subErr && subRows) {
-          const normalizedSubs: SubmissionEntry[] = subRows.map((s: Record<string, any>) => ({
+        if (needsSubmissions && !subRes.error && subRes.data) {
+          const normalizedSubs: SubmissionEntry[] = subRes.data.map((s: Record<string, any>) => ({
             id: s.id,
             college_affl_no: Number(s.college_affl_no),
             chest_no: s.chest_no,
@@ -4088,145 +4202,164 @@ class FestService {
           const otherSubs = existingSubs.filter(s => Number(s.item_id) !== numItemId);
           this.setStorage('submissions', [...otherSubs, ...normalizedSubs]);
         }
-      } catch (e) {
-        // submission_entries optional
-      }
 
-      // 4. Fetch chest_no mapping table (authenticated only)
-      let chestMapRows: any[] = [];
-      try {
-        const { data: sessionData } = await client.auth.getSession();
-        if (sessionData?.session) {
-          const { data: cData } = await client.from('chest_no').select('*');
-          if (cData) {
-            chestMapRows = this.normalizeChestRows(cData);
-            this.setStorage('chest_no', chestMapRows);
+        // 4. Reuse cached chest_no mapping if already hydrated; otherwise fetch once
+        let chestMapRows: any[] = this.getStorage<any[]>('chest_no', []);
+        if (chestMapRows.length === 0 || options?.force) {
+          try {
+            const { data: cData } = await client.from('chest_no').select('*');
+            if (cData) {
+              chestMapRows = this.normalizeChestRows(cData);
+              this.setStorage('chest_no', chestMapRows);
+            }
+          } catch {
+            // chest_no table optional
           }
         }
-      } catch (e) {
-        // chest_no table optional
-      }
 
-      // Collect all chest numbers from registrations
-      const combinedRegs = [...(regRows || []), ...lateRows];
-      const chestNos = Array.from(new Set(combinedRegs.map(r => r.chest_no).filter(Boolean)));
+        // Collect all chest numbers from registrations
+        const combinedRegs = [...(regRows || []), ...lateRows];
+        const chestNos = Array.from(new Set(combinedRegs.map(r => r.chest_no).filter(Boolean)));
 
-      // 5. Fetch students details for these chest numbers / cic_nos
-      let fetchedStudents: Student[] = [];
-      if (chestNos.length > 0) {
-        const chestSet = new Set(chestNos.map(c => String(c).trim().toUpperCase()));
-        const mappedCicNos = chestMapRows
-          .filter(c => chestSet.has(String(c.chest_no || '').trim().toUpperCase()) && c.cic_no != null)
-          .map(c => Number(c.cic_no))
-          .filter(n => Number.isFinite(n));
-
-        const extractedCics = chestNos
-          .map(cn => String(cn).trim().replace(/^(ST-|CH-)/i, ''))
-          .filter(str => /^\d+$/.test(str))
-          .map(str => Number(str))
-          .filter(n => Number.isFinite(n));
-
-        const cicLookupKeys = Array.from(new Set([...mappedCicNos, ...extractedCics]));
-        if (cicLookupKeys.length > 0) {
-          try {
-            const { data: stuByCic } = await client
-              .from('students')
-              .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
-              .in('cic_no', cicLookupKeys);
-            if (stuByCic && stuByCic.length > 0) {
-              fetchedStudents = [
-                ...fetchedStudents,
-                ...stuByCic.map((s: Record<string, any>) => this.sanitizeStudentRow(s)),
-              ];
-            }
-          } catch (e) { }
-        }
-
-        // Legacy UUID fallback when registrations store students.id
-        const uuidKeys = chestNos.filter(cn => isUuid(cn));
-        if (uuidKeys.length > 0) {
-          try {
-            const { data: stuById } = await client
-              .from('students')
-              .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
-              .in('id', uuidKeys);
-            if (stuById && stuById.length > 0) {
-              fetchedStudents = [
-                ...fetchedStudents,
-                ...stuById.map((s: Record<string, any>) => this.sanitizeStudentRow(s)),
-              ];
-            }
-          } catch (e) { }
-        }
-      }
-
-      // Update in-memory students storage (keyed once per unique student to avoid duplicates)
-      if (fetchedStudents.length > 0) {
+        // 5. Fetch ONLY missing students details for these chest numbers / cic_nos
         const existingStudents = this.getStorage<Student[]>('students', []);
-        const studentMap = new Map<string, Student>();
+        const cachedCics = new Set<number>();
+        const cachedIds = new Set<string>();
         existingStudents.forEach(s => {
-          const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
-          if (key) studentMap.set(String(key), s);
+          if (s.cic_no != null) cachedCics.add(Number(s.cic_no));
+          if (s.id) cachedIds.add(String(s.id));
         });
-        fetchedStudents.forEach(s => {
-          const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
-          if (key) studentMap.set(String(key), s);
-        });
-        this.setStorage('students', Array.from(studentMap.values()));
-      }
 
-      // Format code letters
-      const newCodeLetters: CodeLetter[] = (codeRows || []).map((cl: any) => ({
-        id: cl.id,
-        item_id: Number(cl.item_id),
-        college_affl_no: Number(cl.college_affl_no),
-        chest_no: cl.chest_no,
-        code_letter: cl.code_letter,
-        created_at: cl.created_at
-      }));
+        let fetchedStudents: Student[] = [];
+        if (chestNos.length > 0) {
+          const chestSet = new Set(chestNos.map(c => String(c).trim().toUpperCase()));
+          const mappedCicNos = chestMapRows
+            .filter(c => chestSet.has(String(c.chest_no || '').trim().toUpperCase()) && c.cic_no != null)
+            .map(c => Number(c.cic_no))
+            .filter(n => Number.isFinite(n));
 
-      // Update in-memory code_letters storage
-      const storedCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
-      const otherCodeLetters = storedCodeLetters.filter(cl => Number(cl.item_id) !== numItemId);
-      this.setStorage('code_letters', [...otherCodeLetters, ...newCodeLetters]);
+          const extractedCics = chestNos
+            .map(cn => String(cn).trim().replace(/^(ST-|CH-)/i, ''))
+            .filter(str => /^\d+$/.test(str))
+            .map(str => Number(str))
+            .filter(n => Number.isFinite(n));
 
-      // Map code letters to registrations
-      const codeLetterMap = new Map<string, string>();
-      newCodeLetters.forEach(cl => {
-        if (cl.chest_no && cl.code_letter) {
-          codeLetterMap.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+          const missingCics = Array.from(new Set([...mappedCicNos, ...extractedCics]))
+            .filter(cic => !cachedCics.has(cic));
+          const missingUuids = chestNos.filter(cn => isUuid(cn) && !cachedIds.has(String(cn)));
+
+          const studentQueries: Promise<any>[] = [];
+          if (missingCics.length > 0) {
+            studentQueries.push(
+              client
+                .from('students')
+                .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
+                .in('cic_no', missingCics)
+                .then((r: any) => r, () => ({ data: null }))
+            );
+          }
+          if (missingUuids.length > 0) {
+            studentQueries.push(
+              client
+                .from('students')
+                .select('id, name, cic_no, college_affl_no, class, phase, phone, photo_url, created_at')
+                .in('id', missingUuids)
+                .then((r: any) => r, () => ({ data: null }))
+            );
+          }
+
+          if (studentQueries.length > 0) {
+            const stuResults = await Promise.all(studentQueries);
+            for (const res of stuResults) {
+              if (res?.data && res.data.length > 0) {
+                fetchedStudents.push(
+                  ...res.data.map((s: Record<string, any>) => this.sanitizeStudentRow(s))
+                );
+              }
+            }
+          }
         }
-      });
 
-      const normalizedRegs: Registration[] = combinedRegs.map((r: any) => {
-        const cleanChest = (r.chest_no || '').trim().toUpperCase();
-        const activeLetter = codeLetterMap.get(cleanChest) || r.code_letter || null;
+        // Update in-memory students storage (keyed once per unique student to avoid duplicates)
+        if (fetchedStudents.length > 0) {
+          const studentMap = new Map<string, Student>();
+          existingStudents.forEach(s => {
+            const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
+            if (key) studentMap.set(String(key), s);
+          });
+          fetchedStudents.forEach(s => {
+            const key = s.id || (s.cic_no != null ? `cic:${s.cic_no}` : s.chest_no);
+            if (key) studentMap.set(String(key), s);
+          });
+          this.setStorage('students', Array.from(studentMap.values()));
+        }
+
+        // Format code letters
+        const newCodeLetters: CodeLetter[] = (codeRows || []).map((cl: any) => ({
+          id: cl.id,
+          item_id: Number(cl.item_id),
+          college_affl_no: Number(cl.college_affl_no),
+          chest_no: cl.chest_no,
+          code_letter: cl.code_letter,
+          round: Number(cl.round || 1),
+          created_at: cl.created_at
+        }));
+
+        // Update in-memory code_letters storage
+        const storedCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
+        const otherCodeLetters = storedCodeLetters.filter(cl => Number(cl.item_id) !== numItemId);
+        this.setStorage('code_letters', [...otherCodeLetters, ...newCodeLetters]);
+
+        // Map code letters to registrations (Round 1 & Round 2)
+        const codeLetterMapR1 = new Map<string, string>();
+        const codeLetterMapR2 = new Map<string, string>();
+        newCodeLetters.forEach(cl => {
+          if (cl.chest_no && cl.code_letter) {
+            if (Number(cl.round || 1) === 2) {
+              codeLetterMapR2.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+            } else {
+              codeLetterMapR1.set(cl.chest_no.trim().toUpperCase(), cl.code_letter.trim());
+            }
+          }
+        });
+
+        const normalizedRegs: Registration[] = combinedRegs.map((r: any) => {
+          const cleanChest = (r.chest_no || '').trim().toUpperCase();
+          const activeLetter = codeLetterMapR1.get(cleanChest) || r.code_letter || null;
+          const activeR2Letter = codeLetterMapR2.get(cleanChest) || r.round2_code_letter || null;
+          return {
+            ...r,
+            id: r.id || `reg-${numItemId}-${r.chest_no}`,
+            item_id: numItemId,
+            college_affl_no: Number(r.college_affl_no),
+            chest_no: r.chest_no,
+            code_letter: activeLetter,
+            round2_code_letter: activeR2Letter
+          };
+        });
+
+        // Update in-memory registrations storage
+        const existingRegs = this.getStorage<Registration[]>('registrations', []);
+        const otherItemRegs = existingRegs.filter(r => Number(r.item_id) !== numItemId);
+        this.setStorage('registrations', [...otherItemRegs, ...normalizedRegs]);
+
         return {
-          ...r,
-          id: r.id || `reg-${numItemId}-${r.chest_no}`,
-          item_id: numItemId,
-          college_affl_no: Number(r.college_affl_no),
-          chest_no: r.chest_no,
-          code_letter: activeLetter
+          registrations: normalizedRegs,
+          codeLetters: newCodeLetters
         };
-      });
+      } catch (err) {
+        console.error('Failed to fetch event participants data:', err);
+        return {
+          registrations: this.getRegistrations().filter(r => Number(r.item_id) === numItemId),
+          codeLetters: this.getCodeLetters(numItemId)
+        };
+      } finally {
+        this.inFlightEventParticipantFetches.delete(numItemId);
+      }
+    })();
 
-      // Update in-memory registrations storage
-      const existingRegs = this.getStorage<Registration[]>('registrations', []);
-      const otherItemRegs = existingRegs.filter(r => Number(r.item_id) !== numItemId);
-      this.setStorage('registrations', [...otherItemRegs, ...normalizedRegs]);
-
-      return {
-        registrations: normalizedRegs,
-        codeLetters: newCodeLetters
-      };
-    } catch (err) {
-      console.error('Failed to fetch event participants data:', err);
-      return {
-        registrations: this.getRegistrations().filter(r => Number(r.item_id) === numItemId),
-        codeLetters: this.getCodeLetters(numItemId)
-      };
-    }
+    this.inFlightEventParticipantFetches.set(numItemId, run);
+    return run;
   }
 
   private getLetterForIndex(idx: number): string {
@@ -4245,16 +4378,20 @@ class FestService {
   public async assignRandomCodeLetter(
     itemId: number,
     collegeAfflNo: number,
-    chestNo: string
+    chestNo: string,
+    round: 1 | 2 = 1
   ): Promise<{ success: boolean; codeLetter?: string; error?: string }> {
     const numItemId = Number(itemId);
     const numAffl = Number(collegeAfflNo);
     const cleanChestNo = chestNo.trim().toUpperCase();
 
-    // 0. Check if this participant already has a code letter assigned (One-time only rule)
+    // 0. Check if this participant already has a code letter assigned for this round (One-time only rule)
     const existingCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
     const alreadyAssigned = existingCodeLetters.find(
-      cl => Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
+      cl =>
+        Number(cl.item_id) === numItemId &&
+        Number(cl.round || 1) === round &&
+        (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
     );
     if (alreadyAssigned && alreadyAssigned.code_letter) {
       return { success: true, codeLetter: alreadyAssigned.code_letter };
@@ -4267,31 +4404,43 @@ class FestService {
       return { success: false, error: 'No participants registered for this event.' };
     }
 
-    const targetItem = this.getItems().find(i => Number(i.item_id) === numItemId);
-    const screeningActive = Boolean(targetItem && isScreeningEvent(targetItem));
-    const qualifiedRegs = screeningActive
-      ? itemRegs.filter(r => r.screening_status === 'qualified')
-      : itemRegs;
-    const poolRegs = qualifiedRegs.length > 0 ? qualifiedRegs : itemRegs;
+    const scopedRegs = round === 2
+      ? itemRegs.filter(r => Boolean(r.round2_qualified))
+      : itemRegs.filter(r => !r.round2_qualified);
+    const targetReg = scopedRegs.find(r => (r.chest_no || '').trim().toUpperCase() === cleanChestNo);
+    const attStatus = round === 2 ? targetReg?.round2_attendance_status : targetReg?.attendance_status;
 
-    // Determine the full alphabet pool starting from A up to active participants count
-    const poolSize = Math.max(poolRegs.length, 1);
+    if (round === 2 && !targetReg) {
+      return { success: false, error: 'Participant is not marked as qualified for Round 2.' };
+    }
+    if (targetReg && attStatus !== 'present') {
+      return {
+        success: false,
+        error: `Only Round ${round} Present students can be allotted a code letter. Mark attendance as Present first.`,
+      };
+    }
+
+    const presentRegs = scopedRegs.filter(r => (round === 2 ? r.round2_attendance_status : r.attendance_status) === 'present');
+
+    // Determine the alphabet pool strictly from Present participants count (zero wastage)
+    const poolSize = Math.max(presentRegs.length, 1);
     const alphabetPool: string[] = [];
     for (let i = 0; i < poolSize; i++) {
       alphabetPool.push(this.getLetterForIndex(i));
     }
 
-    // Find code letters currently assigned to other participants of this item
+    // Find code letters currently assigned to other participants of this item & round
     const usedLetters = new Set<string>();
-    itemRegs.forEach(r => {
+    scopedRegs.forEach(r => {
       const isOther = (r.chest_no || '').trim().toUpperCase() !== cleanChestNo;
-      if (isOther && r.code_letter) {
-        usedLetters.add(r.code_letter.trim().toUpperCase());
+      const rCode = round === 2 ? r.round2_code_letter : r.code_letter;
+      if (isOther && rCode) {
+        usedLetters.add(rCode.trim().toUpperCase());
       }
     });
     existingCodeLetters.forEach(cl => {
       const isOther = (cl.chest_no || '').trim().toUpperCase() !== cleanChestNo;
-      if (Number(cl.item_id) === numItemId && isOther && cl.code_letter) {
+      if (Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && isOther && cl.code_letter) {
         usedLetters.add(cl.code_letter.trim().toUpperCase());
       }
     });
@@ -4299,50 +4448,68 @@ class FestService {
     // Pick an available letter from the pool
     let available = alphabetPool.filter(l => !usedLetters.has(l));
     if (available.length === 0) {
-      // Fallback: next unused letter
       available = [this.getLetterForIndex(alphabetPool.length)];
     }
 
-    const randomLetter = available[Math.floor(Math.random() * available.length)];
-
-    // 1. Update in-memory registrations
-    regs.forEach(r => {
-      if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.code_letter = randomLetter;
+    const getCryptoRandomIndex = (max: number): number => {
+      if (max <= 1) return 0;
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        crypto.getRandomValues(arr);
+        return arr[0] % max;
       }
-    });
-    this.setStorage('registrations', regs);
-
-    // 2. Update in-memory code_letters
-    const remainingCodeLetters = existingCodeLetters.filter(
-      cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
-    );
-    const newEntry: CodeLetter = {
-      id: `cl-${Date.now()}-${cleanChestNo}`,
-      item_id: numItemId,
-      college_affl_no: numAffl,
-      chest_no: cleanChestNo,
-      code_letter: randomLetter
+      return Math.floor(Math.random() * max);
     };
-    remainingCodeLetters.push(newEntry);
-    this.setStorage('code_letters', remainingCodeLetters);
 
-    // 3. Persist to Supabase via server API if connected
+    let assignedLetter = available[getCryptoRandomIndex(available.length)];
+
+    // 1. Persist to Supabase via server API first (server draws with crypto.randomInt & enforces uniqueness)
     if (supabase) {
       try {
-        await this.postServerApi('/api/code-letters', {
+        const res: any = await this.postServerApi('/api/code-letters', {
           action: 'assign',
           itemId: numItemId,
           collegeAfflNo: numAffl,
           chestNo: cleanChestNo,
-          codeLetter: randomLetter,
+          codeLetter: 'AUTO',
+          round,
         });
+        if (res?.codeLetter) {
+          assignedLetter = String(res.codeLetter).trim().toUpperCase();
+        }
       } catch (err: any) {
-        console.warn('Supabase code_letters persistence notice:', err.message);
+        return { success: false, error: err?.message || 'Failed to persist code letter to database.' };
       }
     }
 
-    return { success: true, codeLetter: randomLetter };
+    // 2. Update in-memory registrations
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
+        if (round === 2) {
+          r.round2_code_letter = assignedLetter;
+        } else {
+          r.code_letter = assignedLetter;
+        }
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    // 3. Update in-memory code_letters
+    const remainingCodeLetters = existingCodeLetters.filter(
+      cl => !(Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
+    );
+    const newEntry: CodeLetter = {
+      id: `cl-${Date.now()}-${round}-${cleanChestNo}`,
+      item_id: numItemId,
+      college_affl_no: numAffl,
+      chest_no: cleanChestNo,
+      code_letter: assignedLetter,
+      round
+    };
+    remainingCodeLetters.push(newEntry);
+    this.setStorage('code_letters', remainingCodeLetters);
+
+    return { success: true, codeLetter: assignedLetter };
   }
 
   /**
@@ -4410,25 +4577,181 @@ class FestService {
     return { success: true, assignments };
   }
 
-  public async removeCodeLetter(
+  public async updateRegistrationAttendance(
     itemId: number,
-    chestNo: string
-  ): Promise<{ success: boolean }> {
+    chestNo: string,
+    attendanceStatus: AttendanceStatus,
+    round: 1 | 2 = 1
+  ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
     const numItemId = Number(itemId);
     const cleanChestNo = chestNo.trim().toUpperCase();
+    let markedAt: string | null = attendanceStatus === 'pending' ? null : new Date().toISOString();
+
+    if (supabase) {
+      try {
+        const res: any = await this.postServerApi('/api/registrations', {
+          action: 'update_attendance',
+          itemId: numItemId,
+          chestNo: cleanChestNo,
+          attendanceStatus,
+          round,
+        });
+        if (res?.attendance_marked_at !== undefined) {
+          markedAt = res.attendance_marked_at;
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update attendance.' };
+      }
+    }
 
     const regs = this.getStorage<Registration[]>('registrations', []);
     regs.forEach(r => {
       if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
-        r.code_letter = null as any;
+        if (round === 2) {
+          r.round2_attendance_status = attendanceStatus;
+          r.round2_attendance_marked_at = markedAt;
+        } else {
+          r.attendance_status = attendanceStatus;
+          r.attendance_marked_at = markedAt;
+        }
       }
     });
     this.setStorage('registrations', regs);
 
-    const codeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
-    this.setStorage('code_letters', codeLetters.filter(
-      cl => !(Number(cl.item_id) === numItemId && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
-    ));
+    return { success: true, attendance_marked_at: markedAt };
+  }
+
+  public async bulkUpdateRegistrationAttendance(
+    itemId: number,
+    chestNos: string[],
+    attendanceStatus: AttendanceStatus,
+    round: 1 | 2 = 1
+  ): Promise<{ success: boolean; attendance_marked_at?: string | null; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNos = Array.from(
+      new Set(chestNos.map(c => c.trim().toUpperCase()).filter(Boolean))
+    );
+    if (cleanChestNos.length === 0) {
+      return { success: true, attendance_marked_at: null };
+    }
+
+    let markedAt: string | null = attendanceStatus === 'pending' ? null : new Date().toISOString();
+
+    if (supabase) {
+      try {
+        const res: any = await this.postServerApi('/api/registrations', {
+          action: 'bulk_update_attendance',
+          itemId: numItemId,
+          chestNos: cleanChestNos,
+          attendanceStatus,
+          round,
+        });
+        if (res?.attendance_marked_at !== undefined) {
+          markedAt = res.attendance_marked_at;
+        }
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update attendance in bulk.' };
+      }
+    }
+
+    const chestSet = new Set(cleanChestNos);
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && chestSet.has((r.chest_no || '').trim().toUpperCase())) {
+        if (round === 2) {
+          r.round2_attendance_status = attendanceStatus;
+          r.round2_attendance_marked_at = markedAt;
+        } else {
+          r.attendance_status = attendanceStatus;
+          r.attendance_marked_at = markedAt;
+        }
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true, attendance_marked_at: markedAt };
+  }
+
+  public async updateRound2Qualified(
+    itemId: number,
+    chestNos: string[],
+    qualified: boolean
+  ): Promise<{ success: boolean; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNos = Array.from(
+      new Set(chestNos.map(c => c.trim().toUpperCase()).filter(Boolean))
+    );
+    if (cleanChestNos.length === 0) return { success: true };
+
+    if (supabase) {
+      try {
+        await this.postServerApi('/api/registrations', {
+          action: 'update_round2_qualified',
+          itemId: numItemId,
+          chestNos: cleanChestNos,
+          qualified,
+        });
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to update Round 2 qualification.' };
+      }
+    }
+
+    const chestSet = new Set(cleanChestNos);
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && chestSet.has((r.chest_no || '').trim().toUpperCase())) {
+        r.round2_qualified = qualified;
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true };
+  }
+
+  public async swapDebateGroups(
+    itemId: number,
+    toGroupB: string,
+    toGroupA: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanB = toGroupB.trim().toUpperCase();
+    const cleanA = toGroupA.trim().toUpperCase();
+    if (!cleanB || !cleanA || cleanB === cleanA) {
+      return { success: false, error: 'Select one participant from each group to swap.' };
+    }
+
+    if (supabase) {
+      try {
+        await this.postServerApi('/api/registrations', {
+          action: 'swap_debate_groups',
+          itemId: numItemId,
+          toGroupB: cleanB,
+          toGroupA: cleanA,
+        });
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'Failed to swap participants between groups.' };
+      }
+    }
+
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) !== numItemId) return;
+      const ch = (r.chest_no || '').trim().toUpperCase();
+      if (ch === cleanB) r.round2_qualified = true;
+      if (ch === cleanA) r.round2_qualified = false;
+    });
+    this.setStorage('registrations', regs);
+
+    return { success: true };
+  }
+
+  public async removeCodeLetter(
+    itemId: number,
+    chestNo: string,
+    round: 1 | 2 = 1
+  ): Promise<{ success: boolean; error?: string }> {
+    const numItemId = Number(itemId);
+    const cleanChestNo = chestNo.trim().toUpperCase();
 
     if (supabase) {
       try {
@@ -4436,11 +4759,29 @@ class FestService {
           action: 'remove',
           itemId: numItemId,
           chestNo: cleanChestNo,
+          round,
         });
       } catch (err: any) {
-        console.warn('Supabase removeCodeLetter notice:', err.message);
+        return { success: false, error: err?.message || 'Failed to reset code letter in database.' };
       }
     }
+
+    const regs = this.getStorage<Registration[]>('registrations', []);
+    regs.forEach(r => {
+      if (Number(r.item_id) === numItemId && (r.chest_no || '').trim().toUpperCase() === cleanChestNo) {
+        if (round === 2) {
+          r.round2_code_letter = null;
+        } else {
+          r.code_letter = null as any;
+        }
+      }
+    });
+    this.setStorage('registrations', regs);
+
+    const codeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
+    this.setStorage('code_letters', codeLetters.filter(
+      cl => !(Number(cl.item_id) === numItemId && Number(cl.round || 1) === round && (cl.chest_no || '').trim().toUpperCase() === cleanChestNo)
+    ));
 
     return { success: true };
   }
@@ -4839,30 +5180,76 @@ class FestService {
     const students = this.getStudents();
 
     const enriched = appeals.map(a => {
-      const itm = items.find(i => i.item_id === a.item_id);
-      const student = a.chest_no
-        ? findStudentByIdentifier(students, a.chest_no, a.college_affl_no || undefined) || null
-        : null;
+      const itm = items.find(i => Number(i.item_id) === Number(a.item_id)) || a.item;
+      const student = a.student
+        || (a.chest_no
+          ? findStudentByIdentifier(students, a.chest_no, a.college_affl_no || undefined) || null
+          : null);
 
       const col = (a.college_affl_no && colleges.find(c => c.affl_no === Number(a.college_affl_no)))
+        || a.college
         || (student && colleges.find(c => c.affl_no === student.college_affl_no))
         || colleges.find(c => c.team_manager_phone === a.mobile_number || c.staff_coordinator_phone === a.mobile_number)
         || (collegeAfflNoOrId ? colleges.find(c => c.affl_no === (this.getCollege(collegeAfflNoOrId)?.affl_no)) : null)
         || colleges[0];
 
+      const canonicalChest = student ? getCanonicalChestNo(student) : '—';
+      const resolvedChest = a.chest_no || (canonicalChest !== '—' ? canonicalChest : null);
+
       return {
         ...a,
         college_affl_no: a.college_affl_no ? Number(a.college_affl_no) : col?.affl_no,
-        reason: a.reason_for_appeal,
-        status: a.current_status,
+        chest_no: resolvedChest,
+        participant_name: a.participant_name || student?.full_name || student?.name || null,
+        reason: a.reason_for_appeal || a.reason,
+        status: a.current_status || a.status,
         item: itm,
-        college: col
+        college: col,
+        student
       };
     });
 
     if (!collegeAfflNoOrId) return enriched;
     const col = this.getCollege(collegeAfflNoOrId);
     return col ? enriched.filter(a => a.college?.affl_no === col.affl_no || a.college_affl_no === col.affl_no) : enriched;
+  }
+
+  /**
+   * Minimal-egress fetch for the Admin Appeals tab.
+   * Fetches only the `appeals` rows and the exact referenced events, colleges, and students
+   * from `/api/admin/appeals`, avoiding full-table syncs on the Supabase free tier.
+   */
+  public async fetchAdminAppeals(force = false): Promise<Appeal[]> {
+    return this.dedupeInFlight('admin-appeals', async () => {
+      if (supabase) {
+        try {
+          const res = await fetch('/api/admin/appeals', { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.festSettings) {
+              const current = this.getFestSettings();
+              const nextSettings = { ...current };
+              if (
+                json.festSettings.fest_name &&
+                (!current?.fest_name || current.fest_name === 'Arts Fest 2026')
+              ) {
+                nextSettings.fest_name = json.festSettings.fest_name;
+              }
+              if (typeof json.festSettings.appeal_locked === 'boolean') {
+                nextSettings.appeal_locked = json.festSettings.appeal_locked;
+              }
+              this.setStorage('festSettings', nextSettings);
+            }
+            if (Array.isArray(json.appeals)) {
+              this.setStorage('appeals', json.appeals);
+            }
+          }
+        } catch (err) {
+          console.warn('Notice: fetchAdminAppeals error:', err);
+        }
+      }
+      return this.getAppeals();
+    }, force, 30_000);
   }
 
   public async submitAppeal(
@@ -4895,13 +5282,14 @@ class FestService {
         appeal_description: obj.appeal_description || '',
         reason_for_appeal: obj.reason_for_appeal || obj.reason || 'Judgement disparity',
         reason: obj.reason_for_appeal || obj.reason || 'Judgement disparity',
-        payment_mode: obj.payment_mode || 'Cash',
-        paid_to: obj.paid_to || 'Fazil',
-        transaction_number: obj.transaction_number || 'UPI-REF-001',
+        transaction_number: obj.transaction_number || 'PENDING-PAYMENT',
         fee_receipt_url: obj.fee_receipt_url || null,
         team_manager_name: obj.team_manager_name || col?.team_manager_name || 'Team Manager',
         mobile_number: obj.mobile_number || col?.team_manager_phone || '9800000000',
         acknowledgment: obj.acknowledgment !== undefined ? obj.acknowledgment : true,
+        fee_amount: 500,
+        is_paid: false,
+        is_waived: false,
         current_status: 'Pending',
         status: 'Pending',
         admin_remarks: null,
@@ -4923,11 +5311,14 @@ class FestService {
         appeal_description: reason || '',
         reason_for_appeal: reason || 'Dispute',
         reason: reason || 'Dispute',
-        transaction_number: 'UPI-TXN-' + Date.now().toString().slice(-6),
+        transaction_number: 'PENDING-PAYMENT',
         fee_receipt_url: feeReceiptUrl || null,
         team_manager_name: col?.team_manager_name || 'Team Manager',
         mobile_number: col?.team_manager_phone || '9800000000',
         acknowledgment: true,
+        fee_amount: 500,
+        is_paid: false,
+        is_waived: false,
         current_status: 'Pending',
         status: 'Pending',
         admin_remarks: null,
@@ -4939,38 +5330,63 @@ class FestService {
 
     if (supabase) {
       try {
-        await this.postServerApi('/api/submissions', {
+        const res = await this.postServerApi('/api/submissions', {
           action: 'submit_appeal',
           payload: dbPayload,
-        });
+        }) as { success: boolean; appeal?: Partial<Appeal>; error?: string };
+        if (res?.appeal?.id) {
+          newAppeal.id = res.appeal.id;
+          newAppeal.created_at = res.appeal.created_at || newAppeal.created_at;
+          newAppeal.fee_amount = res.appeal.fee_amount ?? 500;
+          newAppeal.is_paid = Boolean(res.appeal.is_paid);
+          newAppeal.is_waived = Boolean(res.appeal.is_waived);
+        }
       } catch (err: any) {
         return { success: false, error: err.message || 'Network error submitting appeal' };
       }
     }
 
+    if (newAppeal.college_affl_no) {
+      this.updateCollege(Number(newAppeal.college_affl_no), { fine_status: true });
+    }
+
     appeals.push(newAppeal);
     this.setStorage('appeals', appeals);
+    this.entityLastFetched.delete('admin-appeals');
     this.broadcastGlobalSync('appeals', { appealId: newAppeal.id });
+    if (newAppeal.college_affl_no) {
+      this.broadcastGlobalSync('colleges', { afflNo: Number(newAppeal.college_affl_no) });
+    }
     return { success: true, appeal: newAppeal };
   }
 
-  public reviewAppeal(appealId: string, status: AppealStatus, remarks: string): void {
-    const appeals = this.getStorage<Appeal[]>('appeals', []);
-    const idx = appeals.findIndex(a => a.id === appealId);
-    if (idx >= 0) {
-      appeals[idx].current_status = status;
-      appeals[idx].status = status;
-      appeals[idx].admin_remarks = remarks;
-      this.setStorage('appeals', appeals);
-      this.broadcastGlobalSync('appeals', { appealId, status });
+  public async reviewAppeal(
+    appealId: string,
+    status: AppealStatus,
+    remarks: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
       if (supabase) {
-        this.postServerApi('/api/submissions', {
+        await this.postServerApi('/api/submissions', {
           action: 'review_appeal',
           appealId,
           status,
           remarks,
-        }).catch(err => console.warn('reviewAppeal error:', err));
+        });
       }
+      const appeals = this.getStorage<Appeal[]>('appeals', []);
+      const idx = appeals.findIndex(a => a.id === appealId);
+      if (idx >= 0) {
+        appeals[idx].current_status = status;
+        appeals[idx].status = status;
+        appeals[idx].admin_remarks = remarks;
+        this.setStorage('appeals', appeals);
+      }
+      this.entityLastFetched.delete('admin-appeals');
+      this.broadcastGlobalSync('appeals', { appealId, status });
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update appeal decision.' };
     }
   }
 
@@ -5718,7 +6134,33 @@ class FestService {
     }
 
     return this.getLeaderboard();
-    }, force);
+    }, force, 45_000);
+  }
+
+  public async fetchNotableStars(
+    collegeAfflNo: number,
+    force = false
+  ): Promise<Array<{ student: Partial<Student>; points: number; golds: number; silvers: number; bronzes: number }>> {
+    if (!Number.isInteger(collegeAfflNo) || collegeAfflNo <= 0 || !this.isClient) {
+      return [];
+    }
+    return this.dedupeInFlight(
+      `notable-stars:${collegeAfflNo}`,
+      async () => {
+        try {
+          const res = await fetch(
+            `/api/notable-stars?college_affl_no=${encodeURIComponent(String(collegeAfflNo))}`
+          );
+          if (!res.ok) return [];
+          const payload = await res.json();
+          return Array.isArray(payload?.stars) ? payload.stars : [];
+        } catch {
+          return [];
+        }
+      },
+      force,
+      45_000
+    );
   }
 
   public getLeaderboard(): LeaderboardEntry[] {
@@ -6643,6 +7085,7 @@ class FestService {
 
   public async createTopic(data: {
     item_id: number;
+    college_affl_no?: number | null;
     outing_time: string;
     closing_time?: string | null;
     hide?: boolean;
@@ -6672,6 +7115,7 @@ class FestService {
     id: number,
     data: {
       item_id?: number;
+      college_affl_no?: number | null;
       outing_time?: string;
       closing_time?: string | null;
       hide?: boolean;

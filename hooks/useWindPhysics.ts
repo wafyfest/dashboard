@@ -15,6 +15,10 @@ export interface WindVector {
   vx: number;
   /** Smoothed vertical air current velocity */
   vy: number;
+  /** Ambient default horizontal wind (bottom-left -> top-right breeze) */
+  baseVx: number;
+  /** Ambient default vertical wind */
+  baseVy: number;
   /** Mobile tilt X (-1..1) */
   tiltX: number;
   /** Mobile tilt Y (-1..1) */
@@ -36,15 +40,47 @@ export function useWindPhysics() {
     py: typeof window !== 'undefined' ? window.innerHeight * 0.5 : 400,
     vx: 0,
     vy: 0,
+    baseVx: 0.22,
+    baseVy: -0.14,
     tiltX: 0,
     tiltY: 0,
     active: false,
   });
 
   useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
     let lastX = window.innerWidth * 0.5;
     let lastY = window.innerHeight * 0.5;
     let rafId = 0;
+    let t = 0;
+
+    // Ambient gusting breeze + high air-resistance decay for pointer impulses
+    const stepWind = () => {
+      if (document.visibilityState !== 'visible') {
+        rafId = 0;
+        return;
+      }
+      t += 0.016;
+      const w = windRef.current;
+      // Calm, slow-shifting omni-directional ambient breeze
+      w.baseVx = Math.cos(t * 0.14) * 0.22 + Math.sin(t * 0.42) * 0.08;
+      w.baseVy = Math.sin(t * 0.11) * 0.18 + Math.cos(t * 0.36) * 0.07;
+      w.vx *= 0.92;
+      w.vy *= 0.92;
+      if (Math.abs(w.vx) < 0.01) w.vx = 0;
+      if (Math.abs(w.vy) < 0.01) w.vy = 0;
+      rafId = requestAnimationFrame(stepWind);
+    };
+
+    const startWind = () => {
+      if (!rafId && document.visibilityState === 'visible') {
+        rafId = requestAnimationFrame(stepWind);
+      }
+    };
 
     const handlePointerMove = (e: PointerEvent) => {
       const dx = e.clientX - lastX;
@@ -61,6 +97,7 @@ export function useWindPhysics() {
       w.vx = Math.max(-18, Math.min(18, w.vx * 0.65 + dx * 0.35));
       w.vy = Math.max(-18, Math.min(18, w.vy * 0.65 + dy * 0.35));
       w.active = true;
+      startWind();
     };
 
     const handlePointerLeave = () => {
@@ -74,26 +111,27 @@ export function useWindPhysics() {
       windRef.current.tiltY = Math.max(-1, Math.min(1, (e.beta - 35) / 30));
     };
 
-    // High air-resistance decay loop
-    const decay = () => {
-      const w = windRef.current;
-      w.vx *= 0.92;
-      w.vy *= 0.92;
-      if (Math.abs(w.vx) < 0.01) w.vx = 0;
-      if (Math.abs(w.vy) < 0.01) w.vy = 0;
-      rafId = requestAnimationFrame(decay);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (document.visibilityState === 'visible') {
+        startWind();
+      }
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     document.addEventListener('mouseleave', handlePointerLeave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('deviceorientation', handleOrientation, { passive: true });
-    rafId = requestAnimationFrame(decay);
+    startWind();
 
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('mouseleave', handlePointerLeave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('deviceorientation', handleOrientation);
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
     };
   }, []);
 

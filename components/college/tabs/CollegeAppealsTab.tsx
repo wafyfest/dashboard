@@ -1,13 +1,15 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { AppealStatusBadge, Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Appeal, Student, Item, College, Registration } from '@/lib/types/fest';
+import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
+import { Appeal, Student, Item, College, Registration, CollegePayment } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
-import { FileText, CheckCircle2, ShieldAlert, ChevronDown } from 'lucide-react';
+import { useFest } from '@/lib/context/FestContext';
+import { FileText, CheckCircle2, ChevronDown, CreditCard, Clock, Lock, Eye, AlertCircle } from 'lucide-react';
 
 interface CollegeAppealsTabProps {
   appeals: Appeal[];
@@ -27,7 +29,12 @@ export function CollegeAppealsTab({
   registrations = [],
   onRefresh
 }: CollegeAppealsTabProps) {
+  const { refreshKey, festSettings, triggerRefresh } = useFest();
   const [activeSubTab, setActiveSubTab] = useState<'form' | 'status'>('form');
+  const [payingAppeal, setPayingAppeal] = useState<Appeal | null>(null);
+  const [payments, setPayments] = useState<CollegePayment[]>(() =>
+    college?.affl_no ? festService.getCollegePayments(college.affl_no) : []
+  );
 
   // Form State
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
@@ -35,10 +42,34 @@ export function CollegeAppealsTab({
   const [chestNo, setChestNo] = useState<string>('');
   const [selectedItemId, setSelectedItemId] = useState<string>('');
   const [grounds, setGrounds] = useState<string>('');
-  const [paymentMode, setPaymentMode] = useState<'Cash' | 'GPay'>('Cash');
-  const [paidTo, setPaidTo] = useState<string>('Accounts Office');
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
+
+  const isFineBlocked = Boolean(festSettings?.fine_payment_blocked);
+  const isAppealLocked = Boolean(festSettings?.appeal_locked);
+
+  useEffect(() => {
+    const affl = college?.affl_no;
+    if (affl) {
+      festService.fetchCollegePayments(Number(affl)).then(res => {
+        if (res) setPayments(res);
+      });
+    }
+  }, [college?.affl_no, refreshKey]);
+
+  const findPendingPaymentForAppeal = (ap: Appeal): CollegePayment | null => {
+    const pending = payments.filter(p => p.status === 'pending' && (p.payment_reason || '').toLowerCase() !== 'replacement');
+    return (
+      pending.find(p => p.appeal_id === ap.id) ||
+      pending.find(
+        p =>
+          (p.payment_reason || '').toLowerCase() === 'appeal' &&
+          (!p.item_id || Number(p.item_id) === Number(ap.item_id))
+      ) ||
+      pending.find(p => ['all', 'general'].includes((p.payment_reason || '').toLowerCase())) ||
+      null
+    );
+  };
 
   // Auto-fill college name
   const collegeName = college?.name;
@@ -183,13 +214,15 @@ export function CollegeAppealsTab({
     setChestNo('');
     setSelectedItemId('');
     setGrounds('');
-    setPaymentMode('Cash');
-    setPaidTo('Accounts Office');
     setErrorMessage('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAppealLocked) {
+      setErrorMessage('Appeal applications are currently locked by the Fest Directorate. New appeals can only be submitted after unlocking.');
+      return;
+    }
     if (!selectedItemId) {
       setErrorMessage('Please select an event.');
       return;
@@ -210,8 +243,6 @@ export function CollegeAppealsTab({
       reason_for_appeal: grounds.trim(),
       reason: grounds.trim(),
       appeal_description: grounds.trim(),
-      payment_mode: paymentMode,
-      paid_to: paidTo,
       fee_receipt_url: null,
       current_status: 'Pending',
       status: 'Pending',
@@ -240,11 +271,12 @@ export function CollegeAppealsTab({
         <button
           type="button"
           onClick={() => setActiveSubTab('form')}
-          className={`flex-1 py-2.5 px-4 text-xs sm:text-sm font-heading rounded-xl transition-all duration-200 text-center cursor-pointer ${activeSubTab === 'form'
+          className={`flex-1 py-2.5 px-4 text-xs sm:text-sm font-heading rounded-xl transition-all duration-200 text-center flex items-center justify-center gap-1.5 cursor-pointer ${activeSubTab === 'form'
             ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-subtle)] font-bold'
             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium'
             }`}
         >
+          {isAppealLocked && <Lock className="w-3.5 h-3.5 text-rose-500" />}
           Appeal Form
         </button>
         <button
@@ -263,6 +295,18 @@ export function CollegeAppealsTab({
           )}
         </button>
       </div>
+
+      {isAppealLocked && (
+        <div className="p-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200 flex items-start gap-3 shadow-sm">
+          <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <h4 className="font-bold text-sm font-heading">Appeal Applications Are Locked</h4>
+            <p className="text-xs mt-0.5 opacity-90 font-sans leading-relaxed">
+              The Fest Directorate has locked new appeal applications for all colleges. You can still view your submitted appeals in Appeal Status; new applications will be possible only after unlocking.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* SUB-TAB 1: APPEAL FORM */}
       {activeSubTab === 'form' && (
@@ -285,7 +329,28 @@ export function CollegeAppealsTab({
           </CardHeader>
 
           <CardContent className="space-y-6">
-            {isSubmitted ? (
+            {isAppealLocked ? (
+              <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center border border-rose-500/25">
+                  <Lock className="w-6 h-6" />
+                </div>
+                <h3 className="text-base font-bold font-heading text-[var(--text-primary)]">
+                  Appeal Applications Locked
+                </h3>
+                <p className="text-xs font-sans text-[var(--text-secondary)] max-w-md">
+                  New appeal submissions are currently closed by the Fest Directorate. Applications will be possible only after unlocking.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveSubTab('status')}
+                  className="font-heading font-semibold text-xs mt-1"
+                >
+                  View Appeal Status ({appeals.length})
+                </Button>
+              </div>
+            ) : isSubmitted ? (
               <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
                 <div className="w-14 h-14 rounded-full bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 animate-bounce">
                   <CheckCircle2 className="w-8 h-8" />
@@ -417,54 +482,16 @@ export function CollegeAppealsTab({
                   />
                 </div>
 
-                {/* Fee Payment Mode & Paid To */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)]">
-                      Fee Payment Mode
-                    </label>
-                    <div className="flex items-center gap-6 pt-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs font-sans font-medium text-[var(--text-primary)]">
-                        <input
-                          type="radio"
-                          name="paymentMode"
-                          value="Cash"
-                          checked={paymentMode === 'Cash'}
-                          onChange={() => setPaymentMode('Cash')}
-                          className="w-4 h-4 text-[var(--f-saffron)] border-[var(--border-medium)] focus:ring-[var(--f-saffron)] accent-amber-500 cursor-pointer"
-                        />
-                        <span>Cash</span>
-                      </label>
-                      <label className="flex items-center gap-2 cursor-pointer text-xs font-sans font-medium text-[var(--text-primary)]">
-                        <input
-                          type="radio"
-                          name="paymentMode"
-                          value="GPay"
-                          checked={paymentMode === 'GPay'}
-                          onChange={() => setPaymentMode('GPay')}
-                          className="w-4 h-4 text-[var(--f-saffron)] border-[var(--border-medium)] focus:ring-[var(--f-saffron)] accent-amber-500 cursor-pointer"
-                        />
-                        <span>GPay</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)]">
-                      Paid To
-                    </label>
-                    <div className="relative">
-                      <select
-                        value={paidTo}
-                        onChange={e => setPaidTo(e.target.value)}
-                        className="w-full bg-[var(--bg-surface)] border border-[var(--border-medium)] rounded-xl px-3.5 py-2.5 text-xs font-sans font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 appearance-none transition-colors"
-                      >
-                        <option value="Accounts Office">Accounts Office</option>
-                        <option value="Convenor">Convenor</option>
-                        <option value="Treasurer">Treasurer</option>
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-[var(--text-muted)] absolute right-3 top-3 pointer-events-none" />
-                    </div>
+                {/* Appeal Fee Notice */}
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3">
+                  <CreditCard className="w-4 h-4 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shrink-0 mt-0.5" />
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-heading font-bold text-[var(--text-primary)]">
+                      Fixed Appeal Fee: ₹500 per Appeal
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                      Submitting this appeal automatically adds a ₹500 appeal fee to your institution&apos;s <strong>Payments</strong> tab. You can pay online via Razorpay and upload the receipt immediately after submission. The Executive Committee can approve or reject your appeal once payment is verified.
+                    </p>
                   </div>
                 </div>
 
@@ -506,11 +533,19 @@ export function CollegeAppealsTab({
             </div>
             <Button
               size="sm"
-              variant="saffron"
+              variant={isAppealLocked ? 'outline' : 'saffron'}
+              disabled={isAppealLocked}
               onClick={() => setActiveSubTab('form')}
-              className="font-heading font-bold self-start sm:self-auto shrink-0"
+              title={isAppealLocked ? 'Appeal applications are locked by the Fest Directorate' : undefined}
+              className="font-heading font-bold self-start sm:self-auto shrink-0 disabled:opacity-60"
             >
-              + New Appeal
+              {isAppealLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 mr-1.5" /> Appeals Locked
+                </>
+              ) : (
+                '+ New Appeal'
+              )}
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -520,7 +555,7 @@ export function CollegeAppealsTab({
                   <TableHead>Event</TableHead>
                   <TableHead className="whitespace-nowrap">Participant / Chest No</TableHead>
                   <TableHead>Grounds &amp; Description</TableHead>
-                  <TableHead className="whitespace-nowrap">Payment Details</TableHead>
+                  <TableHead className="whitespace-nowrap">Fee Status (₹500)</TableHead>
                   <TableHead className="whitespace-nowrap">Status</TableHead>
                   <TableHead>Admin Remarks</TableHead>
                 </TableRow>
@@ -533,7 +568,13 @@ export function CollegeAppealsTab({
                     </TableCell>
                   </TableRow>
                 ) : (
-                  appeals.map(a => (
+                  appeals.map(a => {
+                    const isPaid = Boolean(a.is_paid);
+                    const isWaived = Boolean(a.is_waived);
+                    const feeAmt = Number(a.fee_amount) > 0 ? Number(a.fee_amount) : 500;
+                    const pendingPay = !isPaid && !isWaived ? findPendingPaymentForAppeal(a) : null;
+
+                    return (
                     <TableRow key={a.id}>
                       <TableCell className="text-xs">
                         <div className="font-heading font-bold text-[var(--text-primary)]">
@@ -557,11 +598,60 @@ export function CollegeAppealsTab({
                         {a.reason || a.reason_for_appeal || a.appeal_description || 'N/A'}
                       </TableCell>
                       <TableCell className="text-xs">
-                        <span className="inline-flex items-center gap-1 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 rounded-lg text-[11px] text-[var(--text-secondary)] font-sans">
-                          {a.payment_mode || 'Cash'} {a.paid_to ? `• ${a.paid_to}` : ''}
-                        </span>
-                        {a.fee_receipt_url && (
-                          <div className="mt-1">
+                        <div className="flex flex-col items-start gap-1">
+                          {isPaid ? (
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-1 inline" /> Paid (₹{feeAmt})
+                            </Badge>
+                          ) : isWaived ? (
+                            <Badge variant="outline" className="text-[10px] font-mono">
+                              Waived
+                            </Badge>
+                          ) : pendingPay ? (
+                            <>
+                              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold">
+                                <Clock className="w-2.5 h-2.5 mr-1 inline animate-pulse" /> Verification Pending
+                              </Badge>
+                              {pendingPay.receipt_url && (
+                                <a
+                                  href={pendingPay.receipt_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-blue-600 dark:text-blue-400 text-[10px] hover:underline flex items-center gap-1 font-semibold"
+                                >
+                                  <Eye className="w-3 h-3" /> View Receipt
+                                </a>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold">
+                                <AlertCircle className="w-2.5 h-2.5 mr-1 inline" /> Unpaid (₹{feeAmt})
+                              </Badge>
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={isFineBlocked}
+                                onClick={() => setPayingAppeal(a)}
+                                className={`h-6 px-2 text-[10px] font-bold flex items-center gap-1 ${
+                                  isFineBlocked
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                                    : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                                }`}
+                              >
+                                {isFineBlocked ? (
+                                  <>
+                                    <Lock className="w-2.5 h-2.5" /> Suspended
+                                  </>
+                                ) : (
+                                  <>
+                                    <CreditCard className="w-2.5 h-2.5" /> Pay ₹{feeAmt}
+                                  </>
+                                )}
+                              </Button>
+                            </>
+                          )}
+                          {a.fee_receipt_url && !pendingPay?.receipt_url && (
                             <a
                               href={a.fee_receipt_url}
                               target="_blank"
@@ -570,8 +660,8 @@ export function CollegeAppealsTab({
                             >
                               <FileText className="w-3 h-3" /> Proof
                             </a>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <AppealStatusBadge status={a.status || a.current_status || 'Pending'} />
@@ -580,13 +670,49 @@ export function CollegeAppealsTab({
                         {a.admin_remarks || 'Pending review'}
                       </TableCell>
                     </TableRow>
-                  ))
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
           </CardContent>
         </Card>
       )}
+
+      {/* Online Payment Modal for Unpaid Appeal */}
+      {payingAppeal && college && (() => {
+        const itm = allItems.find(i => Number(i.item_id || i.id) === Number(payingAppeal.item_id));
+        const feeAmt = Number(payingAppeal.fee_amount) > 0 ? Number(payingAppeal.fee_amount) : 500;
+        return (
+          <CollegePaymentModal
+            isOpen={Boolean(payingAppeal)}
+            onClose={() => setPayingAppeal(null)}
+            college={{
+              id: college.id,
+              name: college.name,
+              affl_no: Number(college.affl_no),
+              address: college.address,
+            }}
+            amount={feeAmt}
+            reasonCode="APPEAL"
+            reasonLabel="Official Appeal Fee (₹500)"
+            appealId={payingAppeal.id}
+            itemId={itm ? Number(itm.item_id || itm.id) : (payingAppeal.item_id ? Number(payingAppeal.item_id) : undefined)}
+            itemCode={itm?.item_code || itm?.code}
+            itemName={itm?.name_eng || itm?.name}
+            onPaymentSuccess={() => {
+              if (college.affl_no) {
+                festService.fetchCollegePayments(Number(college.affl_no), true).then(res => {
+                  if (res) setPayments(res);
+                });
+              }
+              triggerRefresh?.();
+              if (onRefresh) onRefresh();
+              setPayingAppeal(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

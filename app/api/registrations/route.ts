@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
-import { EventDeadlineSetting, isSpecialGroupEvent } from '@/lib/types/fest';
+import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent, getEventKind } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -66,6 +66,303 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = body?.action as string;
 
+    if (action === 'update_attendance') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can mark attendance.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNo = String(body?.chestNo ?? '').trim().toUpperCase();
+      const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+      const round = Number(body?.round) === 2 ? 2 : 1;
+
+      if (!itemId || Number.isNaN(itemId) || !chestNo) {
+        return NextResponse.json({ error: 'Valid itemId and chestNo are required.' }, { status: 400 });
+      }
+      if (!['present', 'absent', 'pending'].includes(attendanceStatus)) {
+        return NextResponse.json({ error: 'Invalid attendanceStatus. Must be present, absent, or pending.' }, { status: 400 });
+      }
+
+      if (attendanceStatus === 'absent') {
+        const { data: existingCode } = await auth.db
+          .from('code_letters')
+          .select('code_letter')
+          .match({ item_id: itemId, chest_no: chestNo, round })
+          .maybeSingle();
+
+        if (existingCode?.code_letter) {
+          return NextResponse.json(
+            { error: `Reset Round ${round} code letter "${existingCode.code_letter}" before marking this participant absent.` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
+      const statusCol = round === 2 ? 'round2_attendance_status' : 'attendance_status';
+      const markedCol = round === 2 ? 'round2_attendance_marked_at' : 'attendance_marked_at';
+
+      const updateRowWithFallback = async (table: 'registrations' | 'late_registrations') => {
+        let { error } = await auth.db
+          .from(table)
+          .update({
+            [statusCol]: attendanceStatus,
+            [markedCol]: markedAt,
+          })
+          .match({ item_id: itemId, chest_no: chestNo });
+
+        if (error?.message?.includes(markedCol)) {
+          ({ error } = await auth.db
+            .from(table)
+            .update({ [statusCol]: attendanceStatus })
+            .match({ item_id: itemId, chest_no: chestNo }));
+        }
+        return error;
+      };
+
+      const [updErr, lateUpdErr] = await Promise.all([
+        updateRowWithFallback('registrations'),
+        updateRowWithFallback('late_registrations'),
+      ]);
+
+      if (updErr) {
+        if (updErr.message?.includes(statusCol)) {
+          return NextResponse.json(
+            { error: 'Attendance columns are missing on this database. Run the attendance migration in Supabase SQL Editor.' },
+            { status: 500 }
+          );
+        }
+        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      }
+      if (lateUpdErr && !lateUpdErr.message?.includes(statusCol)) {
+        return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, attendance_marked_at: markedAt });
+    }
+
+    if (action === 'bulk_update_attendance') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can mark attendance.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNos: string[] = Array.isArray(body?.chestNos)
+        ? body.chestNos.map((c: unknown) => String(c ?? '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const attendanceStatus = String(body?.attendanceStatus ?? '').trim().toLowerCase();
+      const round = Number(body?.round) === 2 ? 2 : 1;
+
+      if (!itemId || Number.isNaN(itemId) || chestNos.length === 0) {
+        return NextResponse.json({ error: 'Valid itemId and chestNos are required.' }, { status: 400 });
+      }
+      if (!['present', 'absent', 'pending'].includes(attendanceStatus)) {
+        return NextResponse.json({ error: 'Invalid attendanceStatus.' }, { status: 400 });
+      }
+
+      if (attendanceStatus === 'absent') {
+        const { data: existingCodes } = await auth.db
+          .from('code_letters')
+          .select('chest_no, code_letter')
+          .eq('item_id', itemId)
+          .eq('round', round)
+          .in('chest_no', chestNos);
+
+        if (existingCodes && existingCodes.length > 0) {
+          return NextResponse.json(
+            { error: `Reset Round ${round} code letters before marking participants absent (${existingCodes.map((c: any) => c.chest_no).join(', ')}).` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const markedAt = attendanceStatus === 'pending' ? null : new Date().toISOString();
+      const statusCol = round === 2 ? 'round2_attendance_status' : 'attendance_status';
+      const markedCol = round === 2 ? 'round2_attendance_marked_at' : 'attendance_marked_at';
+
+      const bulkUpdateWithFallback = async (table: 'registrations' | 'late_registrations') => {
+        let { error } = await auth.db
+          .from(table)
+          .update({
+            [statusCol]: attendanceStatus,
+            [markedCol]: markedAt,
+          })
+          .eq('item_id', itemId)
+          .in('chest_no', chestNos);
+
+        if (error?.message?.includes(markedCol)) {
+          ({ error } = await auth.db
+            .from(table)
+            .update({ [statusCol]: attendanceStatus })
+            .eq('item_id', itemId)
+            .in('chest_no', chestNos));
+        }
+        return error;
+      };
+
+      const [updErr, lateUpdErr] = await Promise.all([
+        bulkUpdateWithFallback('registrations'),
+        bulkUpdateWithFallback('late_registrations'),
+      ]);
+
+      if (updErr) {
+        if (updErr.message?.includes(statusCol)) {
+          return NextResponse.json(
+            { error: 'Attendance columns are missing on this database. Run the attendance migration in Supabase SQL Editor.' },
+            { status: 500 }
+          );
+        }
+        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      }
+      if (lateUpdErr && !lateUpdErr.message?.includes(statusCol)) {
+        return NextResponse.json({ error: lateUpdErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, attendance_marked_at: markedAt });
+    }
+
+    if (action === 'update_round2_qualified') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can update Round 2 qualification.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const chestNos: string[] = Array.isArray(body?.chestNos)
+        ? body.chestNos.map((c: unknown) => String(c ?? '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const qualified = Boolean(body?.qualified);
+
+      if (!itemId || Number.isNaN(itemId) || chestNos.length === 0) {
+        return NextResponse.json({ error: 'Valid itemId and chestNos are required.' }, { status: 400 });
+      }
+
+      if (!qualified) {
+        const { data: existingR2Codes } = await auth.db
+          .from('code_letters')
+          .select('chest_no, code_letter')
+          .eq('item_id', itemId)
+          .eq('round', 2)
+          .in('chest_no', chestNos);
+
+        if (existingR2Codes && existingR2Codes.length > 0) {
+          return NextResponse.json(
+            { error: `Reset Round 2 code letter before removing participant (${existingR2Codes.map((c: any) => c.chest_no).join(', ')}).` },
+            { status: 400 }
+          );
+        }
+      }
+
+      // Enforce strict Debate round quotas (Thamheediyya: 10 R1 / 8 R2; Aliya: 8 R1 / 6 R2)
+      const { data: evRow } = await auth.db
+        .from('events')
+        .select('name_eng, phase, item_code')
+        .eq('item_id', itemId)
+        .maybeSingle();
+
+      if (evRow && String(evRow.name_eng || '').toLowerCase().includes('debate')) {
+        const isAliya =
+          String(evRow.phase || '').toLowerCase().includes('aliya') ||
+          String(evRow.item_code || '').toUpperCase().startsWith('A');
+        const r1Limit = 8;
+        const r2Limit = isAliya ? 6 : 10;
+
+        const { data: allRegs, error: regsErr } = await auth.db
+          .from('registrations')
+          .select('chest_no, round2_qualified')
+          .eq('item_id', itemId);
+
+        if (regsErr) return NextResponse.json({ error: regsErr.message }, { status: 500 });
+
+        const targetSet = new Set(chestNos);
+        let nextR1 = 0;
+        let nextR2 = 0;
+        for (const r of allRegs || []) {
+          const ch = String(r.chest_no ?? '').trim().toUpperCase();
+          const willBeR2 = targetSet.has(ch) ? qualified : Boolean(r.round2_qualified);
+          if (willBeR2) nextR2++;
+          else nextR1++;
+        }
+
+        if (qualified && nextR2 > r2Limit) {
+          return NextResponse.json(
+            { error: `Round 2 quota exceeded: max ${r2Limit} participants allowed.` },
+            { status: 400 }
+          );
+        }
+        if (!qualified && nextR1 > r1Limit) {
+          return NextResponse.json(
+            { error: `Round 1 quota exceeded: max ${r1Limit} participants allowed.` },
+            { status: 400 }
+          );
+        }
+      }
+
+      const [{ error: regErr }, { error: lateErr }] = await Promise.all([
+        auth.db.from('registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
+        auth.db.from('late_registrations').update({ round2_qualified: qualified }).eq('item_id', itemId).in('chest_no', chestNos),
+      ]);
+
+      if (regErr) return NextResponse.json({ error: regErr.message }, { status: 500 });
+      if (lateErr && !lateErr.message?.includes('round2_qualified')) {
+        return NextResponse.json({ error: lateErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'swap_debate_groups') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'stage_controller') {
+        return NextResponse.json(
+          { error: 'Forbidden: only admin, convenor, or stage controller can swap groups.' },
+          { status: 403 }
+        );
+      }
+
+      const itemId = Number(body?.itemId);
+      const toGroupB = String(body?.toGroupB ?? '').trim().toUpperCase();
+      const toGroupA = String(body?.toGroupA ?? '').trim().toUpperCase();
+
+      if (!itemId || Number.isNaN(itemId) || !toGroupB || !toGroupA || toGroupB === toGroupA) {
+        return NextResponse.json({ error: 'Valid itemId, toGroupB, and toGroupA chest numbers are required.' }, { status: 400 });
+      }
+
+      const [{ data: c1 }, { data: c2 }] = await Promise.all([
+        auth.db.from('code_letters').select('code_letter').match({ item_id: itemId, chest_no: toGroupB, round: 1 }).maybeSingle(),
+        auth.db.from('code_letters').select('code_letter').match({ item_id: itemId, chest_no: toGroupA, round: 2 }).maybeSingle(),
+      ]);
+
+      if (c1?.code_letter) {
+        return NextResponse.json({ error: `Reset Group A code letter "${c1.code_letter}" for Chest ${toGroupB} before swapping.` }, { status: 400 });
+      }
+      if (c2?.code_letter) {
+        return NextResponse.json({ error: `Reset Group B code letter "${c2.code_letter}" for Chest ${toGroupA} before swapping.` }, { status: 400 });
+      }
+
+      const [{ error: e1 }, { error: e2 }] = await Promise.all([
+        auth.db.from('registrations').update({ round2_qualified: true }).match({ item_id: itemId, chest_no: toGroupB }),
+        auth.db.from('registrations').update({ round2_qualified: false }).match({ item_id: itemId, chest_no: toGroupA }),
+      ]);
+
+      if (e1) return NextResponse.json({ error: e1.message }, { status: 500 });
+      if (e2) return NextResponse.json({ error: e2.message }, { status: 500 });
+
+      await Promise.all([
+        auth.db.from('late_registrations').update({ round2_qualified: true }).match({ item_id: itemId, chest_no: toGroupB }),
+        auth.db.from('late_registrations').update({ round2_qualified: false }).match({ item_id: itemId, chest_no: toGroupA }),
+      ]);
+
+      return NextResponse.json({ success: true });
+    }
+
     if (action === 'update_screening') {
       if (auth.role !== 'admin' && auth.role !== 'convenor') {
         return NextResponse.json(
@@ -84,6 +381,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Submission-gated rule: qualification requires an uploaded submission/video link
+      // (except for online screening events that do not require link submission)
       if (status === 'qualified') {
         const { data: targetRegs, error: fetchErr } = await auth.db
           .from('registrations')
@@ -95,7 +393,21 @@ export async function POST(req: NextRequest) {
         }
 
         if (targetRegs && targetRegs.length > 0) {
+          const itemIds = Array.from(new Set(targetRegs.map(r => Number(r.item_id)).filter(n => !Number.isNaN(n))));
+          const { data: evRows } = await auth.db
+            .from('events')
+            .select('id, item_id, item_code, name_eng, phase, category')
+            .in('item_id', itemIds);
+
+          const evByItemId = new Map<number, any>();
+          (evRows || []).forEach(ev => evByItemId.set(Number(ev.item_id), ev));
+
           for (const reg of targetRegs) {
+            const evRow = evByItemId.get(Number(reg.item_id));
+            if (isNoLinkScreeningEvent(evRow)) {
+              continue;
+            }
+
             const { data: subEntry } = await auth.db
               .from('submission_entries')
               .select('id, file_url')
@@ -107,26 +419,18 @@ export async function POST(req: NextRequest) {
 
             let hasValidSub = Boolean(subEntry?.file_url && subEntry.file_url.trim());
 
-            if (!hasValidSub) {
-              const { data: evRow } = await auth.db
-                .from('events')
-                .select('id')
-                .eq('item_id', reg.item_id)
+            if (!hasValidSub && evRow?.id) {
+              const { data: pfSub } = await auth.db
+                .from('prefest_submissions')
+                .select('id, youtube_url')
+                .eq('event_id', evRow.id)
+                .eq('college_affl_no', reg.college_affl_no)
+                .not('youtube_url', 'is', null)
+                .limit(1)
                 .maybeSingle();
 
-              if (evRow?.id) {
-                const { data: pfSub } = await auth.db
-                  .from('prefest_submissions')
-                  .select('id, youtube_url')
-                  .eq('event_id', evRow.id)
-                  .eq('college_affl_no', reg.college_affl_no)
-                  .not('youtube_url', 'is', null)
-                  .limit(1)
-                  .maybeSingle();
-
-                if (pfSub?.youtube_url && pfSub.youtube_url.trim()) {
-                  hasValidSub = true;
-                }
+              if (pfSub?.youtube_url && pfSub.youtube_url.trim()) {
+                hasValidSub = true;
               }
             }
 
@@ -255,10 +559,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `College ${collegeAfflNo} not found.` }, { status: 404 });
       }
 
-      const isScreening = Boolean(eventRes.data.is_screening || eventRes.data.mode === 'screening');
-      const isSubmission = Boolean(eventRes.data.is_submission || eventRes.data.mode === 'submission');
-      const isOnstage = eventRes.data.mode === 'onstage';
-      const eventKind = isScreening ? 'screening' : isSubmission ? 'submission' : isOnstage ? 'onstage' : (eventRes.data.mode === 'offstage' ? 'offstage' : 'general');
+      const eventKind = getEventKind(eventRes.data);
 
       const dlList: EventDeadlineSetting[] = deadlineRes.data || [];
       const kindSetting = dlList.find(s => s.event_kind === eventKind) || dlList.find(s => s.event_kind === 'general');

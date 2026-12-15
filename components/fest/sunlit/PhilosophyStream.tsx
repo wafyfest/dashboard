@@ -1,42 +1,136 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { PHILOSOPHY_PILLARS } from './festData';
-import { AppuppanTaadiSeedSVG } from './SunlitArtwork';
+import { AppuppanTaadi3D } from './AppuppanTaadi3D';
 
 gsap.registerPlugin(ScrollTrigger);
 
+const MARQUEE_ITEMS = [
+  { label: '14th Edition • WSF & CIC', accent: '#E62E2D' },
+  { label: '25+ Wafy & Wafiyya Campuses', accent: '#569E26' },
+  { label: '59 Curated Events', accent: '#D97706' },
+  { label: '4 Sunlit Stages', accent: '#3F7D18' },
+  { label: 'Dec 15–19, 2026 • Wafa Campus, Pang South', accent: '#E62E2D' },
+  { label: 'ഇസ്ലാം: ലളിതം സുന്ദരം', accent: '#6E4110', ml: true },
+];
+
+const MILESTONE_PROGRESS = [0.16, 0.5, 0.84];
+
 export function PhilosophyStream() {
   const sectionRef = useRef<HTMLElement>(null);
-  const vinePathRef = useRef<SVGPathElement>(null);
+  const trailPathRef = useRef<SVGPathElement>(null);
+  const wispPathRef = useRef<SVGPathElement>(null);
+  const seedFollowerRef = useRef<HTMLDivElement>(null);
+  const moteRefs = useRef<(HTMLDivElement | null)[]>([]);
   const podRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [mount3D, setMount3D] = useState(false);
+
+  // Defer WebGL 3D contexts until PhilosophyStream nears the viewport
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || mount3D) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setMount3D(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '320px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [mount3D]);
 
   useEffect(() => {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
     const ctx = gsap.context(() => {
-      const path = vinePathRef.current;
+      const path = trailPathRef.current;
+      const wispPath = wispPathRef.current;
+      const seedEl = seedFollowerRef.current;
+
       if (path) {
         const length = path.getTotalLength();
-        gsap.set(path, {
-          strokeDasharray: length,
-          strokeDashoffset: length,
+
+        // Position milestone fluff motes along the S-curve
+        MILESTONE_PROGRESS.forEach((mp, idx) => {
+          const moteEl = moteRefs.current[idx];
+          if (!moteEl) return;
+          const pt = path.getPointAtLength(mp * length);
+          moteEl.style.left = `${(pt.x / 600) * 100}%`;
+          moteEl.style.top = `${(pt.y / 880) * 100}%`;
         });
 
-        gsap.to(path, {
-          strokeDashoffset: 0,
-          ease: 'none',
-          scrollTrigger: {
+        if (prefersReducedMotion) {
+          gsap.set(path, { strokeDasharray: length, strokeDashoffset: 0 });
+          if (wispPath) gsap.set(wispPath, { opacity: 0.55 });
+          moteRefs.current.forEach((m) => m && gsap.set(m, { opacity: 1, scale: 1 }));
+          if (seedEl) {
+            const endPt = path.getPointAtLength(length);
+            seedEl.style.left = `${(endPt.x / 600) * 100}%`;
+            seedEl.style.top = `${(endPt.y / 880) * 100}%`;
+          }
+        } else {
+          gsap.set(path, { strokeDasharray: length, strokeDashoffset: length });
+          if (wispPath) gsap.set(wispPath, { strokeDasharray: '4 10', opacity: 0.45 });
+          moteRefs.current.forEach((m) => m && gsap.set(m, { opacity: 0, scale: 0.3 }));
+
+          const scrollCfg = {
             trigger: sectionRef.current,
             start: 'top 75%',
             end: 'bottom 70%',
             scrub: 1.2,
-          },
-        });
+          };
+
+          gsap.to(path, {
+            strokeDashoffset: 0,
+            ease: 'none',
+            scrollTrigger: { ...scrollCfg },
+          });
+
+          if (seedEl) {
+            const tracker = { progress: 0 };
+            const updateSeedPos = (p: number) => {
+              const dist = Math.max(0, Math.min(length, p * length));
+              const pt = path.getPointAtLength(dist);
+              const nextPt = path.getPointAtLength(Math.min(length, dist + 4));
+              const tangentTilt = Math.max(-20, Math.min(20, (nextPt.x - pt.x) * 3.2));
+              const gentleSway = Math.sin(p * Math.PI * 4) * 5;
+              seedEl.style.left = `${(pt.x / 600) * 100}%`;
+              seedEl.style.top = `${(pt.y / 880) * 100}%`;
+              seedEl.style.transform = `translate(-50%, -58%) rotate(${(tangentTilt + gentleSway).toFixed(1)}deg)`;
+
+              // Reveal trailing fluff motes as the seed drifts past each milestone
+              MILESTONE_PROGRESS.forEach((mp, idx) => {
+                const moteEl = moteRefs.current[idx];
+                if (!moteEl) return;
+                const passed = Math.max(0, Math.min(1, (p - (mp - 0.06)) / 0.1));
+                moteEl.style.opacity = passed.toFixed(2);
+                moteEl.style.transform = `translate(-50%, -50%) scale(${(0.35 + passed * 0.65).toFixed(2)})`;
+              });
+            };
+            updateSeedPos(0);
+
+            gsap.to(tracker, {
+              progress: 1,
+              ease: 'none',
+              scrollTrigger: { ...scrollCfg },
+              onUpdate: () => updateSeedPos(tracker.progress),
+            });
+          }
+        }
       }
 
       podRefs.current.forEach((pod, index) => {
         if (!pod) return;
+        if (prefersReducedMotion) {
+          gsap.set(pod, { opacity: 1, y: 0, scale: 1 });
+          return;
+        }
         gsap.fromTo(
           pod,
           {
@@ -69,90 +163,164 @@ export function PhilosophyStream() {
     <section
       id="philosophy"
       ref={sectionRef}
-      className="relative py-24 sm:py-32 px-4 sm:px-6 overflow-hidden"
+      className="relative pt-6 sm:pt-8 -mt-10 sm:-mt-14 pb-24 sm:pb-32 overflow-x-clip"
     >
-      <div className="max-w-5xl mx-auto relative">
-        {/* Section Header */}
-        <div className="text-center max-w-2xl mx-auto mb-16 sm:mb-24 relative z-20">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-[#FFF8E7]/70 backdrop-blur-sm border border-[#569E26]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#3F7D18] mb-3">
-            The Philosophy Stream
-          </span>
-          <h2 className="font-display font-bold text-3xl sm:text-5xl text-[#2D1B06] leading-tight">
-            Lalitham Sundaram
-          </h2>
-          <p className="font-malayalam text-base sm:text-lg font-medium text-[#5C3811] mt-1">
-            ലാളിത്യം • സൗഹാർദ്ദം • സൗന്ദര്യം
-          </p>
-          <p className="mt-3 font-body text-sm sm:text-base text-[#4A2C0A]/90">
-            Follow the living green vine across the sunlit sky—three seed pods unfurl the gentle essence of Islam’s artistic worldview.
-          </p>
-        </div>
-
-        {/* Winding Green Vine SVG Path (Desktop & Tablet) */}
+      {/* Full-Width Left-Tilted Auto-Scrolling Marquee Band */}
+      <div className="relative z-20 mb-12 sm:mb-20 -rotate-1 sm:-rotate-2 w-[108vw] -ml-[4vw] bg-[#FFF8E7]/80 backdrop-blur-md border-y border-[#FFFDF5]/85 shadow-[0_14px_36px_rgba(146,64,14,0.10)] py-3 sm:py-4 md:py-5 overflow-hidden">
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-36 bottom-8 w-full max-w-3xl z-10 hidden md:block"
+          className="flex w-max items-center animate-ticker"
+          style={{ animationDuration: '56s' }}
         >
-          <svg
-            viewBox="0 0 600 880"
-            fill="none"
-            preserveAspectRatio="none"
-            className="w-full h-full"
-          >
-            <path
-              ref={vinePathRef}
-              d="M300 0 C430 110, 440 210, 290 310 C140 410, 150 530, 310 630 C450 720, 410 810, 295 880"
-              stroke="#569E26"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
-          </svg>
+          {[0, 1].map((dup) => (
+            <div key={dup} className="flex items-center gap-4 sm:gap-6 pr-4 sm:pr-6 shrink-0" aria-hidden={dup === 1}>
+              {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
+                <React.Fragment key={`${dup}-${idx}`}>
+                  <span
+                    className={`inline-flex items-center gap-2 text-[11px] sm:text-xs md:text-sm font-bold tracking-wide whitespace-nowrap ${item.ml ? 'font-malayalam' : 'font-body uppercase'
+                      }`}
+                    style={{ color: item.accent }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
+                    {item.label}
+                  </span>
+                  <span className="text-[#9A5B13]/40 text-xs">✦</span>
+                </React.Fragment>
+              ))}
+            </div>
+          ))}
         </div>
+      </div>
 
-        {/* Three Floating Seed Pods */}
-        <div className="relative z-20 space-y-12 md:space-y-20">
-          {PHILOSOPHY_PILLARS.map((pillar, idx) => {
-            const isRight = idx % 2 === 1;
-            return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 relative">
+        {/* Section Header + Wind Stream */}
+        <div className="relative">
+          <div className="text-center max-w-2xl mx-auto mb-16 sm:mb-24 relative z-20">
+            <span className="inline-block px-3.5 py-1 rounded-full bg-[#FFF8E7]/70 backdrop-blur-sm border border-[#569E26]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#3F7D18] mb-3">
+              The Philosophy Stream
+            </span>
+            <h2 className="font-display font-bold text-3xl sm:text-5xl text-[#2D1B06] leading-tight">
+              Lalitham Sundaram
+            </h2>
+            <p className="font-malayalam text-base sm:text-lg font-medium text-[#5C3811] mt-1">
+              ലാളിത്യം • സൗഹാർദ്ദം • സൗന്ദര്യം
+            </p>
+            <p className="mt-3 font-body text-sm sm:text-base text-[#4A2C0A]/90">
+              Follow the drifting Appuppan Taadi across the sunlit sky—three seed pods unfurl the gentle essence of Islam’s artistic worldview.
+            </p>
+          </div>
+
+          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop & Tablet) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-36 bottom-8 w-full max-w-3xl z-10 hidden md:block"
+          >
+            <svg
+              viewBox="0 0 600 880"
+              fill="none"
+              preserveAspectRatio="none"
+              className="w-full h-full"
+            >
+              {/* Subtle dashed breeze guide */}
+              <path
+                ref={wispPathRef}
+                d="M300 0 C430 110, 440 210, 290 310 C140 410, 150 530, 310 630 C450 720, 410 810, 295 880"
+                stroke="#FFF8E7"
+                strokeOpacity="0.4"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              {/* Delicate luminous wind-stream ribbon */}
+              <path
+                ref={trailPathRef}
+                d="M300 0 C430 110, 440 210, 290 310 C140 410, 150 530, 310 630 C450 720, 410 810, 295 880"
+                stroke="#FFFDF5"
+                strokeOpacity="0.88"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              />
+            </svg>
+
+            {/* Milestone pollen / fluff sparkles left behind as the seed drifts */}
+            {MILESTONE_PROGRESS.map((_, idx) => (
               <div
-                key={pillar.id}
+                key={idx}
                 ref={(el) => {
-                  podRefs.current[idx] = el;
+                  moteRefs.current[idx] = el;
                 }}
-                className={`flex ${isRight ? 'md:justify-end' : 'md:justify-start'} justify-center`}
-              >
-                <div className="group relative w-full max-w-md rounded-[2.2rem] bg-[#FFF8E7]/72 backdrop-blur-md border border-[#FFFDF5]/80 p-6 sm:p-8 shadow-[0_18px_45px_rgba(146,64,14,0.12)] hover:shadow-[0_24px_55px_rgba(146,64,14,0.18)] transition-all duration-500 hover:-translate-y-1.5">
-                  {/* Floating Seed Crest */}
-                  <div className="flex items-start justify-between gap-4 mb-4">
-                    <div>
-                      <span
-                        className="inline-block text-[11px] font-body font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#FFFDF5]/80 mb-2"
-                        style={{ color: pillar.accent }}
-                      >
-                        0{idx + 1} • Seed Pod
-                      </span>
-                      <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#2D1B06]">
-                        {pillar.titleEn}
-                      </h3>
-                      <p className="font-malayalam text-base font-semibold text-[#6E4110]">
-                        {pillar.titleMl}
-                      </p>
-                    </div>
-                    <div className="shrink-0 w-12 h-14 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 flex items-center justify-center group-hover:scale-110 transition-transform duration-500">
-                      <AppuppanTaadiSeedSVG className="w-9 h-11" glow idSuffix={`pod-${pillar.id}`} />
-                    </div>
-                  </div>
+                className="absolute w-3.5 h-3.5 rounded-full bg-[#FFFDF5] shadow-[0_0_16px_4px_rgba(255,248,231,0.85)] ring-4 ring-[#FFF8E7]/35"
+                style={{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.3)' }}
+              />
+            ))}
 
-                  <p className="font-body text-xs font-bold uppercase tracking-wider text-[#9A5B13] mb-2">
-                    {pillar.subtitle}
-                  </p>
-                  <p className="font-body text-sm text-[#4A2C0A] leading-relaxed">
-                    {pillar.description}
-                  </p>
+            {/* Leading 3D Appuppan Taadi seed gliding along the scroll path */}
+            <div
+              ref={seedFollowerRef}
+              className="absolute will-change-transform"
+              style={{ left: '50%', top: '0%', transform: 'translate(-50%, -58%)' }}
+            >
+              {mount3D && (
+                <AppuppanTaadi3D
+                  hairCount={1400}
+                  cameraDistance={26}
+                  autoRotateSpeed={0.008}
+                  className="w-44 h-48"
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Three Floating Seed Pods */}
+          <div className="relative z-20 space-y-12 md:space-y-20">
+            {PHILOSOPHY_PILLARS.map((pillar, idx) => {
+              const isRight = idx % 2 === 1;
+              return (
+                <div
+                  key={pillar.id}
+                  ref={(el) => {
+                    podRefs.current[idx] = el;
+                  }}
+                  className={`flex ${isRight ? 'md:justify-end' : 'md:justify-start'} justify-center`}
+                >
+                  <div className="group relative w-full max-w-md rounded-[2.2rem] bg-[#FFF8E7]/72 backdrop-blur-md border border-[#FFFDF5]/80 p-6 sm:p-8 shadow-[0_18px_45px_rgba(146,64,14,0.12)] hover:shadow-[0_24px_55px_rgba(146,64,14,0.18)] transition-all duration-500 hover:-translate-y-1.5">
+                    {/* Floating Seed Crest */}
+                    <div className="flex items-start justify-between gap-4 mb-4">
+                      <div>
+                        <span
+                          className="inline-block text-[11px] font-body font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#FFFDF5]/80 mb-2"
+                          style={{ color: pillar.accent }}
+                        >
+                          0{idx + 1} • Seed Pod
+                        </span>
+                        <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#2D1B06]">
+                          {pillar.titleEn}
+                        </h3>
+                        <p className="font-malayalam text-base font-semibold text-[#6E4110]">
+                          {pillar.titleMl}
+                        </p>
+                      </div>
+                      <div className="shrink-0 w-12 h-14 sm:w-14 sm:h-16 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 overflow-hidden flex items-center justify-center group-hover:scale-110 transition-transform duration-500">
+                        {mount3D && (
+                          <AppuppanTaadi3D
+                            hairCount={400}
+                            cameraDistance={28}
+                            autoRotateSpeed={0.006}
+                            className="w-full h-full"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="font-body text-xs font-bold uppercase tracking-wider text-[#9A5B13] mb-2">
+                      {pillar.subtitle}
+                    </p>
+                    <p className="font-body text-sm text-[#4A2C0A] leading-relaxed">
+                      {pillar.description}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>

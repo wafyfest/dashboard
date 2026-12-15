@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Student, College, Registration, FestSettings, HallTicketMode, Schedule } from '../types/fest';
+import { Student, College, Registration, FestSettings, HallTicketMode, Schedule, isScreeningEvent } from '../types/fest';
 
 interface GenerateAdmitCardOptions {
   student: Student;
@@ -551,9 +551,12 @@ export async function generateAdmitCardPdf({
   doc.text('Signature of Principal', photoX + photoW / 2, 144.5, { align: 'center' });
 
   // 6. Registered Events Table
+  const screeningFilteredRegs = registrations.filter(
+    r => !isScreeningEvent(r.item) || r.screening_status === 'qualified'
+  );
   const modeRegs = activeMode === 'both'
-    ? registrations
-    : registrations.filter(r => {
+    ? screeningFilteredRegs
+    : screeningFilteredRegs.filter(r => {
         const m = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
         const isOnstage = m === 'onstage' || m === 'on_stage' || m === 'on stage';
         return activeMode === 'onstage' ? isOnstage : !isOnstage;
@@ -616,9 +619,15 @@ export async function generateAdmitCardPdf({
     doc.setTextColor(107, 114, 128);
     doc.text('No registered events for this category.', centerX, ry + 6.2, { align: 'center' });
   } else {
-    const scheduleByItemId = new Map<number, Schedule>(
-      (schedules || []).map(s => [Number(s.item_id), s])
-    );
+    const scheduleByItemId = new Map<number, Schedule>();
+    for (const s of schedules || []) {
+      const id = Number(s.item_id);
+      if (!id) continue;
+      const existing = scheduleByItemId.get(id);
+      if (!existing || (!(existing.starting || existing.scheduled_start) && (s.starting || s.scheduled_start))) {
+        scheduleByItemId.set(id, s);
+      }
+    }
 
     displayEvents.forEach((reg, i) => {
       const yTop = rowsStartY + i * rowHeight;
@@ -630,7 +639,8 @@ export async function generateAdmitCardPdf({
 
       let timeStr = '';
       const regAny = reg as any;
-      const sched = regAny.schedule || scheduleByItemId.get(Number(reg.item_id));
+      const itemIdNum = Number(reg.item_id || reg.item?.item_id);
+      const sched = regAny.schedule || scheduleByItemId.get(itemIdNum);
       const rawStart = sched?.starting || sched?.scheduled_start;
       if (rawStart) {
         try {

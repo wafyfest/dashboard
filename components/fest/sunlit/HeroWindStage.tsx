@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { Calendar, MapPin, ArrowDown, Sparkles, Camera } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
-import { AppuppanTaadiField } from './AppuppanTaadiField';
 
 interface HeroWindStageProps {
   ready: boolean;
@@ -40,22 +39,20 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
     return () => clearInterval(id);
   }, []);
 
-  const reveal = ready ? { opacity: 1, y: 0, filter: 'blur(0px)' } : { opacity: 0, y: 18, filter: 'blur(6px)' };
+  const reveal = ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 };
+  const initialHidden = ready ? false : { opacity: 0, y: 16 };
 
   return (
     <section
       id="hero"
-      className="relative min-h-[100svh] flex flex-col items-center justify-center pt-28 pb-20 px-4 sm:px-6 overflow-hidden"
+      className="relative min-h-[100svh] flex flex-col items-center justify-center pt-28 pb-10 px-4 sm:px-6 overflow-hidden"
     >
-      {/* Interactive Cursor-Wind Appuppan Taadi Seeds */}
-      <AppuppanTaadiField />
-
       <div className="relative z-20 max-w-4xl mx-auto text-center flex flex-col items-center">
         {/* Official Appuppan Taadi Festival Emblem */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.9, y: 16 }}
+          initial={ready ? false : { opacity: 0, scale: 0.9, y: 16 }}
           animate={ready ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0, scale: 0.9, y: 16 }}
-          transition={{ duration: 1.0, ease: EASE_GENTLE }}
+          transition={{ duration: 0.7, ease: EASE_GENTLE }}
           className="relative mb-6"
         >
           <motion.div
@@ -77,9 +74,9 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
 
         {/* Malayalam / English Theme Pill */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={initialHidden}
           animate={reveal}
-          transition={{ duration: 0.9, delay: 0.12, ease: EASE_GENTLE }}
+          transition={{ duration: 0.65, delay: 0.06, ease: EASE_GENTLE }}
           className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#F59E0B]/30 shadow-sm mb-5"
         >
           <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
@@ -94,18 +91,18 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
 
         {/* Main Hero Title */}
         <motion.h1
-          initial={{ opacity: 0, y: 18 }}
+          initial={initialHidden}
           animate={reveal}
-          transition={{ duration: 1.0, delay: 0.22, ease: EASE_GENTLE }}
+          transition={{ duration: 0.7, delay: 0.12, ease: EASE_GENTLE }}
           className="font-display font-bold text-4xl sm:text-6xl md:text-7xl tracking-tight text-[#2D1B06] leading-[1.03] drop-shadow-[0_2px_18px_rgba(255,248,231,0.55)]"
         >
           {festSettings.fest_name || 'WAFY STATE ARTS FEST 2026'}
         </motion.h1>
 
         <motion.p
-          initial={{ opacity: 0, y: 14 }}
+          initial={initialHidden}
           animate={reveal}
-          transition={{ duration: 0.9, delay: 0.34, ease: EASE_GENTLE }}
+          transition={{ duration: 0.65, delay: 0.18, ease: EASE_GENTLE }}
           className="mt-4 max-w-2xl font-body text-sm sm:text-base text-[#4A2C0A] leading-relaxed"
         >
           Drifting like <em className="font-display text-lg font-semibold text-[#2D1B06]">Appuppan Taadi</em> across Kerala’s 25+ Wafy &amp; Wafiyya campuses—celebrating gentle grace, sacred artistry, and effortless harmony.
@@ -113,9 +110,9 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
 
         {/* Dates, Venue & Live Countdown Capsule */}
         <motion.div
-          initial={{ opacity: 0, y: 16 }}
+          initial={initialHidden}
           animate={reveal}
-          transition={{ duration: 0.9, delay: 0.46, ease: EASE_GENTLE }}
+          transition={{ duration: 0.65, delay: 0.24, ease: EASE_GENTLE }}
           className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3"
         >
           <div className="inline-flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-full bg-[#FFF8E7]/75 backdrop-blur-md border border-[#F59E0B]/30 text-xs font-body font-semibold text-[#3D2409] shadow-sm">

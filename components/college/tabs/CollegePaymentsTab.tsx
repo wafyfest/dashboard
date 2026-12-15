@@ -79,6 +79,7 @@ export function CollegePaymentsTab({
     itemId?: number;
     itemCode?: string;
     itemName?: string;
+    appealId?: string;
   } | null>(null);
 
   // Prefetch payments on mount or when college changes
@@ -101,6 +102,10 @@ export function CollegePaymentsTab({
         paidAutoFine: 0,
         waivedAutoFine: 0,
         pendingAutoFine: 0,
+        totalAppealFine: 0,
+        paidAppealFine: 0,
+        waivedAppealFine: 0,
+        pendingAppealFine: 0,
         manualFine: 0,
         manualFineReason: '',
         netFine: 0,
@@ -125,6 +130,20 @@ export function CollegePaymentsTab({
     return lateRegistrations.filter(r => Boolean(r.is_waived || r.is_paid));
   }, [lateRegistrations]);
 
+  // Reactive Appeals for this College
+  const collegeAppeals = useMemo(() => {
+    if (!numAffl || isNaN(numAffl)) return [];
+    return festService.getAppeals(numAffl);
+  }, [numAffl, refreshKey, timeTick]);
+
+  const pendingAppealEntries = useMemo(() => {
+    return collegeAppeals.filter(a => !a.is_waived && !a.is_paid);
+  }, [collegeAppeals]);
+
+  const settledAppealEntries = useMemo(() => {
+    return collegeAppeals.filter(a => Boolean(a.is_waived || a.is_paid));
+  }, [collegeAppeals]);
+
   // Reactive Payments Ledger (prioritizes fresh server fetch)
   const payments = useMemo(() => {
     if (!numAffl || isNaN(numAffl)) return [];
@@ -132,14 +151,18 @@ export function CollegePaymentsTab({
     return festService.getCollegePayments(numAffl);
   }, [numAffl, refreshKey, paymentsList]);
 
-  // Pending payments awaiting verification
+  // Pending payments awaiting verification (excluding replacement fees for fine offset)
   const pendingPayments = useMemo(() => {
     return payments.filter(p => p.status === 'pending');
   }, [payments]);
 
-  const totalPendingAmount = useMemo(() => {
-    return pendingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  const pendingFinePayments = useMemo(() => {
+    return pendingPayments.filter(p => (p.payment_reason || '').toLowerCase() !== 'replacement');
   }, [pendingPayments]);
+
+  const totalPendingAmount = useMemo(() => {
+    return pendingFinePayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  }, [pendingFinePayments]);
 
   // Pending payment for manual fine
   const pendingManualPayment = useMemo(() => {
@@ -150,26 +173,33 @@ export function CollegePaymentsTab({
     );
   }, [pendingPayments]);
 
-  // Lookup map for pending payments matching item_id or allocated_to_item_id
+  // Lookup map for pending payments matching item_id or allocated_to_item_id (non-appeal)
   const itemPendingPaymentMap = useMemo(() => {
     const map = new Map<number, CollegePayment>();
-    for (const p of pendingPayments) {
+    for (const p of pendingFinePayments) {
+      if ((p.payment_reason || '').toLowerCase() === 'appeal') continue;
       const targetId = Number(p.allocated_to_item_id || p.item_id);
       if (targetId && !map.has(targetId)) {
         map.set(targetId, p);
       }
     }
     return map;
-  }, [pendingPayments]);
+  }, [pendingFinePayments]);
 
-  // Pending payments not tied to a specific item (bulk / general / late fines)
+  // Lookup for pending appeal payments
+  const appealPendingPaymentList = useMemo(() => {
+    return pendingFinePayments.filter(p => (p.payment_reason || '').toLowerCase() === 'appeal');
+  }, [pendingFinePayments]);
+
+  // Pending payments not tied to a specific item/appeal (bulk / general / late fines)
   const generalPendingPayments = useMemo(() => {
-    return pendingPayments.filter(p =>
+    return pendingFinePayments.filter(p =>
       !p.allocated_to_item_id &&
       !p.item_id &&
+      !p.appeal_id &&
       ['late_fine', 'super_fine', 'late', 'super', 'all', 'general'].includes(p.payment_reason?.toLowerCase() || '')
     );
-  }, [pendingPayments]);
+  }, [pendingFinePayments]);
 
   const totalGeneralPendingFineAmount = useMemo(() => {
     return generalPendingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
@@ -185,7 +215,7 @@ export function CollegePaymentsTab({
       if (explicitPayment) {
         return { reg, fineAmt, pendingPayment: explicitPayment, isCovered: true };
       }
-      if (pool > 0 && generalPendingPayments.length > 0) {
+      if (pool >= fineAmt && generalPendingPayments.length > 0) {
         pool -= fineAmt;
         return { reg, fineAmt, pendingPayment: generalPendingPayments[0], isCovered: true };
       }
@@ -197,18 +227,56 @@ export function CollegePaymentsTab({
     return lateEntriesWithPaymentStatus.filter(e => !e.isCovered);
   }, [lateEntriesWithPaymentStatus]);
 
+  // Computed status for each pending appeal
+  const appealsWithPaymentStatus = useMemo(() => {
+    const usedPaymentIds = new Set<string>();
+    const bulkPayments = pendingFinePayments.filter(p =>
+      !p.appeal_id && ['all', 'general'].includes((p.payment_reason || '').toLowerCase())
+    );
+    let generalPool = Math.max(0, totalGeneralPendingFineAmount - pendingLateEntries.reduce((s, r) => s + (Number(r.fine_amount) || 0), 0));
+
+    return pendingAppealEntries.map(ap => {
+      const feeAmt = Number(ap.fee_amount) > 0 ? Number(ap.fee_amount) : 500;
+      const byAppealId = appealPendingPaymentList.find(p => p.appeal_id === ap.id);
+      if (byAppealId) {
+        usedPaymentIds.add(byAppealId.id);
+        return { appeal: ap, feeAmt, pendingPayment: byAppealId, isCovered: true };
+      }
+      const byItem = appealPendingPaymentList.find(
+        p => !usedPaymentIds.has(p.id) && !p.appeal_id && (Number(p.item_id) === Number(ap.item_id) || !p.item_id)
+      );
+      if (byItem) {
+        usedPaymentIds.add(byItem.id);
+        return { appeal: ap, feeAmt, pendingPayment: byItem, isCovered: true };
+      }
+      if (generalPool >= feeAmt && bulkPayments.length > 0) {
+        generalPool -= feeAmt;
+        return { appeal: ap, feeAmt, pendingPayment: bulkPayments[0], isCovered: true };
+      }
+      return { appeal: ap, feeAmt, pendingPayment: null, isCovered: false };
+    });
+  }, [pendingAppealEntries, appealPendingPaymentList, pendingFinePayments, totalGeneralPendingFineAmount, pendingLateEntries]);
+
+  const unsubmittedAppealEntries = useMemo(() => {
+    return appealsWithPaymentStatus.filter(e => !e.isCovered);
+  }, [appealsWithPaymentStatus]);
+
   // Net remaining unpaid fine amount that has NOT been submitted for verification yet
   const unsubmittedFineAmount = useMemo(() => {
     const totalGrossLateFines = pendingLateEntries.reduce((sum, e) =>
       sum + (Number(e.fine_amount) || (e.fine_tier === 'super_fine' ? 1000 : 500)),
       0
     );
+    const totalGrossAppealFees = pendingAppealEntries.reduce((sum, a) =>
+      sum + (Number(a.fee_amount) > 0 ? Number(a.fee_amount) : 500),
+      0
+    );
     const unsubmittedManual = pendingManualPayment ? 0 : Number(fineSummary.manualFine || 0);
-    const grossTotal = totalGrossLateFines + unsubmittedManual;
+    const grossTotal = totalGrossLateFines + totalGrossAppealFees + unsubmittedManual;
 
-    // Remaining strictly excludes any already submitted pending payments
+    // Remaining strictly excludes any already submitted pending fine/appeal payments
     return Math.max(0, grossTotal - totalPendingAmount);
-  }, [pendingLateEntries, pendingManualPayment, fineSummary.manualFine, totalPendingAmount]);
+  }, [pendingLateEntries, pendingAppealEntries, pendingManualPayment, fineSummary.manualFine, totalPendingAmount]);
 
   // Quick lookup maps
   const itemMap = useMemo(() => {
@@ -361,7 +429,7 @@ export function CollegePaymentsTab({
   return (
     <div className="space-y-4">
       {/* 1. TOP HEADER & SUMMARY METRICS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         {/* Net Outstanding Card */}
         <Card className={`border ${fineSummary.netFine > 0 ? 'border-amber-500/50 bg-amber-500/[0.04]' : 'border-emerald-500/30 bg-emerald-500/[0.03]'}`}>
           <CardContent className="p-4 space-y-1.5">
@@ -442,6 +510,25 @@ export function CollegePaymentsTab({
           </CardContent>
         </Card>
 
+        {/* Appeal Fees Card */}
+        <Card>
+          <CardContent className="p-4 space-y-1.5">
+            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider font-heading">
+              Appeal Fees (₹500)
+            </span>
+            <div className="text-2xl font-black font-mono text-[var(--text-primary)] tracking-tight">
+              ₹{fineSummary.pendingAppealFine.toLocaleString('en-IN')}
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {pendingAppealEntries.length} appeal{pendingAppealEntries.length !== 1 ? 's' : ''} unpaid
+              {unsubmittedAppealEntries.length > 0 && ` · ${unsubmittedAppealEntries.length} due`}
+              {appealsWithPaymentStatus.some(e => e.isCovered) && ` · ${appealsWithPaymentStatus.filter(e => e.isCovered).length} under verification`}
+              {fineSummary.paidAppealFine > 0 && ` · ₹${fineSummary.paidAppealFine.toLocaleString('en-IN')} paid`}
+              {fineSummary.waivedAppealFine > 0 && ` · ₹${fineSummary.waivedAppealFine.toLocaleString('en-IN')} waived`}
+            </p>
+          </CardContent>
+        </Card>
+
         {/* Manual Fine Card */}
         <Card>
           <CardContent className="p-4 space-y-1.5">
@@ -486,9 +573,9 @@ export function CollegePaymentsTab({
         >
           <AlertTriangle className="w-3.5 h-3.5" />
           Pending Fines
-          {pendingLateEntries.length > 0 && (
+          {(pendingLateEntries.length + pendingAppealEntries.length) > 0 && (
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
-              {pendingLateEntries.length}
+              {pendingLateEntries.length + pendingAppealEntries.length}
             </span>
           )}
         </button>
@@ -576,7 +663,7 @@ export function CollegePaymentsTab({
           )}
 
           {/* Central Admin Suspension Banner */}
-          {isFinePaymentBlocked && (fineSummary.manualFine > 0 || pendingLateEntries.length > 0) && (
+          {isFinePaymentBlocked && (fineSummary.manualFine > 0 || pendingLateEntries.length > 0 || pendingAppealEntries.length > 0) && (
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Lock className="w-4 h-4" />
@@ -592,7 +679,7 @@ export function CollegePaymentsTab({
             </div>
           )}
 
-          {pendingLateEntries.length === 0 && fineSummary.manualFine === 0 ? (
+          {pendingLateEntries.length === 0 && pendingAppealEntries.length === 0 && fineSummary.manualFine === 0 ? (
             <Card>
               <CardContent className="p-8 text-center space-y-3">
                 <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
@@ -677,6 +764,164 @@ export function CollegePaymentsTab({
                     </Button>
                   )}
                 </div>
+              )}
+
+              {/* Pending Appeal Fees Table */}
+              {pendingAppealEntries.length > 0 && (
+                <Card>
+                  <CardHeader className="p-4 pb-2">
+                    <CardTitle className="text-sm font-heading flex items-center justify-between gap-3 flex-wrap">
+                      <span>Appeal Registration Fees Pending Clearance ({pendingAppealEntries.length})</span>
+                      {unsubmittedAppealEntries.length > 0 && unsubmittedFineAmount > 0 && (
+                        <Button
+                          size="xs"
+                          disabled={isFinePaymentBlocked}
+                          className={`font-bold shadow-xs ${
+                            isFinePaymentBlocked
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 cursor-not-allowed'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                          }`}
+                          onClick={() => setPaymentModalData({
+                            isOpen: true,
+                            amount: unsubmittedAppealEntries.reduce((s, e) => s + e.feeAmt, 0),
+                            reasonCode: 'APPEAL',
+                            reasonLabel: `All Pending Appeal Fees (${unsubmittedAppealEntries.length} × ₹500)`,
+                          })}
+                        >
+                          {isFinePaymentBlocked ? (
+                            <>
+                              <Lock className="w-3.5 h-3.5 mr-1" /> Payments Suspended
+                            </>
+                          ) : (
+                            <>
+                              <CreditCard className="w-3.5 h-3.5 mr-1" /> Pay All Appeals (₹{unsubmittedAppealEntries.reduce((s, e) => s + e.feeAmt, 0).toLocaleString('en-IN')})
+                            </>
+                          )}
+                        </Button>
+                      )}
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Each registered appeal carries a fixed ₹500 fee. The Executive Committee can approve or reject an appeal once its payment is verified.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <Table containerClassName="overflow-x-auto border-t border-[var(--border-subtle)]">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="w-12 text-center">#</TableHead>
+                          <TableHead>Event Details</TableHead>
+                          <TableHead>Participant / Grounds</TableHead>
+                          <TableHead className="text-right">Appeal Fee</TableHead>
+                          <TableHead className="text-center">Action</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {appealsWithPaymentStatus.map(({ appeal, feeAmt, pendingPayment, isCovered }, idx) => {
+                          const itm = itemMap.get(Number(appeal.item_id));
+                          const itemCode = itm?.item_code || itm?.code || `ITM-${appeal.item_id}`;
+                          const itemName = itm?.name_eng || itm?.name || `Event #${appeal.item_id}`;
+
+                          return (
+                            <TableRow key={appeal.id || idx}>
+                              <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-bold text-xs px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)]">
+                                    {itemCode}
+                                  </span>
+                                  <span className="text-xs font-bold text-[var(--text-primary)]">
+                                    {itemName}
+                                  </span>
+                                </div>
+                                {appeal.created_at && (
+                                  <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
+                                    Filed: {formatIstDisplay(appeal.created_at)}
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-0.5 max-w-xs">
+                                  {appeal.chest_no && (
+                                    <span className="font-mono text-[11px] font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] block">
+                                      Chest/CIC: {appeal.chest_no}
+                                    </span>
+                                  )}
+                                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2">
+                                    {appeal.reason || appeal.reason_for_appeal}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <span className="font-mono font-bold text-sm text-rose-500">
+                                  ₹{feeAmt.toLocaleString('en-IN')}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-center">
+                                {isCovered && pendingPayment ? (
+                                  <div className="flex flex-col items-center gap-1">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                      <Clock className="w-3.5 h-3.5 text-amber-500 animate-pulse" />
+                                      <span>Verification Pending</span>
+                                    </span>
+                                    {pendingPayment.razorpay_payment_id && (
+                                      <span className="text-[10px] text-[var(--text-muted)] font-mono max-w-[120px] truncate">
+                                        {pendingPayment.razorpay_payment_id}
+                                      </span>
+                                    )}
+                                    {pendingPayment.receipt_url && (
+                                      <a
+                                        href={pendingPayment.receipt_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition-colors"
+                                      >
+                                        <Eye className="w-3 h-3" /> View Receipt
+                                      </a>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={isFinePaymentBlocked}
+                                    onClick={() => setPaymentModalData({
+                                      isOpen: true,
+                                      amount: feeAmt,
+                                      reasonCode: 'APPEAL',
+                                      reasonLabel: 'Official Appeal Fee (₹500)',
+                                      itemId: appeal.item_id != null && Number(appeal.item_id) > 0 ? Number(appeal.item_id) : undefined,
+                                      itemCode,
+                                      itemName,
+                                      appealId: appeal.id,
+                                    })}
+                                    className={`h-7 px-2.5 text-xs font-bold ${
+                                      isFinePaymentBlocked
+                                        ? 'border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed opacity-60'
+                                        : 'border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/10 cursor-pointer'
+                                    }`}
+                                  >
+                                    {isFinePaymentBlocked ? (
+                                      <>
+                                        <Lock className="w-3 h-3 mr-1" /> Suspended
+                                      </>
+                                    ) : (
+                                      <>
+                                        <CreditCard className="w-3 h-3 mr-1" /> Pay ₹{feeAmt}
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
               )}
 
               {/* Pending Late Event Entries Table */}
@@ -866,17 +1111,57 @@ export function CollegePaymentsTab({
             </>
           )}
 
-          {/* Settled / Paid / Waived Fines Section */}
-          {settledLateEntries.length > 0 && (
+          {/* Settled / Paid / Waived Fines & Appeal Fees History */}
+          {(settledLateEntries.length > 0 || settledAppealEntries.length > 0) && (
             <Card>
               <CardHeader className="p-4 pb-2">
                 <CardTitle className="text-xs font-heading uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                  Cleared & Settled Fines History ({settledLateEntries.length})
+                  Cleared &amp; Settled Fines History ({settledLateEntries.length + settledAppealEntries.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
-                <div className="divide-y divide-[var(--border-subtle)] max-h-48 overflow-y-auto">
+                <div className="divide-y divide-[var(--border-subtle)] max-h-56 overflow-y-auto">
+                  {settledAppealEntries.map((ap, idx) => {
+                    const itm = itemMap.get(Number(ap.item_id));
+                    const itemCode = itm?.item_code || itm?.code || `ITM-${ap.item_id}`;
+                    const itemName = itm?.name_eng || itm?.name || `Event #${ap.item_id}`;
+                    const isPaid = Boolean(ap.is_paid);
+                    return (
+                      <div key={`ap-${ap.id || idx}`} className="p-2.5 px-4 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                            APPEAL
+                          </span>
+                          <span className="font-mono font-bold text-[11px] text-[var(--text-primary)]">
+                            {itemCode}
+                          </span>
+                          <span className="text-[var(--text-secondary)] truncate max-w-xs">
+                            {itemName}
+                          </span>
+                          {ap.chest_no && (
+                            <span className="text-[10px] text-[var(--text-muted)] font-mono">
+                              ({ap.chest_no})
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="line-through text-[var(--text-muted)] font-mono text-[11px]">
+                            ₹{ap.fee_amount || 500}
+                          </span>
+                          {isPaid ? (
+                            <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold font-mono">
+                              <CheckCircle2 className="w-2.5 h-2.5 mr-0.5 inline text-emerald-500" /> Paid
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] font-mono text-[var(--text-muted)]">
+                              Waived
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                   {settledLateEntries.map((reg, idx) => {
                     const itm = itemMap.get(Number(reg.item_id));
                     const itemCode = itm?.item_code || itm?.code || `ITM-${reg.item_id}`;
@@ -1273,6 +1558,7 @@ export function CollegePaymentsTab({
           itemId={paymentModalData.itemId}
           itemCode={paymentModalData.itemCode}
           itemName={paymentModalData.itemName}
+          appealId={paymentModalData.appealId}
           onPaymentSuccess={() => {
             festService.fetchLateRegistrationsForCollege(numAffl);
             festService.fetchCollegePayments(numAffl).then(res => {

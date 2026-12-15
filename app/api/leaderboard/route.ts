@@ -53,6 +53,7 @@ export async function GET(request: Request) {
           short_name: row.college_short_name || '',
           code: row.college_short_name || '',
           type: row.college_type || 'wafy',
+          place: row.place || row.college_place || undefined,
           st_foundation: 0,
           st_thamheediya: 0,
           st_aliya: 0,
@@ -75,7 +76,7 @@ export async function GET(request: Request) {
         },
         {
           headers: {
-            'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+            'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
           },
         }
       );
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
     const [collegesRes, resultsRes, eventsRes] = await Promise.all([
       supabase
         .from('colleges')
-        .select('id, affl_no, name, short_name, type')
+        .select('id, affl_no, name, short_name, type, place')
         .order('affl_no', { ascending: true }),
       supabase
         .from('results')
@@ -206,7 +207,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
+          'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
         },
       }
     );

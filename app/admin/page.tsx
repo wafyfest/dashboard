@@ -21,9 +21,11 @@ import {
   FileText,
   SlidersHorizontal,
   Receipt,
-  CalendarClock
+  CalendarClock,
+  CheckCircle2
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
+import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { AdminView, AdminTab } from '@/components/roles/AdminView';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 
@@ -41,6 +43,7 @@ const VALID_ADMIN_TABS = new Set<string>([
   'prefest_registrations',
   'special_events',
   'event_registrations',
+  'final_participants',
   'colleges',
   'college_registrations',
   'volunteers',
@@ -69,6 +72,7 @@ const navItems: NavItem[] = [
   // Delegations & Rosters
   { id: 'college_registrations', label: 'College Delegations', icon: Users, group: 'Registrations' },
   { id: 'event_registrations', label: 'Participant Rosters', icon: Layers, group: 'Registrations' },
+  { id: 'final_participants', label: 'Final Participants', icon: CheckCircle2, group: 'Registrations' },
   { id: 'prefest_registrations', label: 'Pre-Fest Registrations', icon: Sparkles, group: 'Registrations' },
   { id: 'volunteers', label: 'Volunteer Force', icon: HeartHandshake, group: 'Registrations' },
   { id: 'blocked_students', label: 'Student Blocklist', icon: UserX, group: 'Registrations' },
@@ -146,18 +150,7 @@ export default function AdminPage() {
         activeItemId={activeTab}
         onSelectNavItem={() => {}}
       >
-        <div className="max-w-7xl mx-auto space-y-4">
-          <div className="h-32 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[...Array(4)].map((_, i) => (
-              <div
-                key={i}
-                className="h-24 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse"
-              />
-            ))}
-          </div>
-          <div className="h-64 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-card),var(--glass-highlight)] animate-pulse" />
-        </div>
+        <DashboardSkeleton bannerHeight="h-32" statCards={4} />
       </DashboardLayout>
     );
   }

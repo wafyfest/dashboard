@@ -67,3 +67,4 @@ credentials/
 
 exports
 backups
+.live/
