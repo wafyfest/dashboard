@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { Menu, X, GraduationCap, LogIn, Sparkles, Camera } from 'lucide-react';
+import { Menu, X, GraduationCap, LogIn, Sparkles, Camera, Zap } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 const NAV_LINKS = [
@@ -23,7 +23,7 @@ function scrollToSection(href: string) {
   window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
 }
 
-export function FloatingPillNav() {
+export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => void }) {
   const { isAuthenticated, currentRole } = useFest();
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
@@ -119,6 +119,17 @@ export function FloatingPillNav() {
               <LogIn className="w-3.5 h-3.5 text-[#D97706]" />
               <span>{isAuthenticated ? 'Portal' : 'Official'}</span>
             </Link>
+
+            {onOpenFestMood && (
+              <button
+                type="button"
+                onClick={onOpenFestMood}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] bg-neutral-900 hover:bg-neutral-800 shadow-[0_6px_18px_rgba(0,0,0,0.22)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                <span>Fest Mood</span>
+              </button>
+            )}
 
             <a
               href="#competitions"

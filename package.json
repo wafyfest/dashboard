@@ -10,7 +10,8 @@
     "test:schema": "node --env-file=.env.local scripts/verify-schema-integrity.mjs",
     "db:backup": "node --env-file=.env.local scripts/backup-database.mjs",
     "db:snapshot": "node --env-file=.env.local scripts/backup-database.mjs",
-    "db:restore": "node --env-file=.env.local scripts/restore-database.mjs"
+    "db:restore": "node --env-file=.env.local scripts/restore-database.mjs",
+    "festmood:sync-students": "node --env-file=.env.local scripts/sync-students-cache.mjs"
   },
   "keywords": [],
   "author": "",
