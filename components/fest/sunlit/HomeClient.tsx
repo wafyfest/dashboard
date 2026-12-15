@@ -5,6 +5,7 @@ import type { LeaderboardEntry } from '@/lib/types/fest';
 import { SunlitAtmosphereOverlay, OrganicStalksFrame } from '@/components/fest/sunlit/SunlitArtwork';
 import { SunlitWatercolorBackdrop } from '@/components/fest/sunlit/SunlitWatercolorBackdrop';
 import { AppuppanTaadiField } from '@/components/fest/sunlit/AppuppanTaadiField';
+import { ScrollSeedIndicator } from '@/components/fest/sunlit/ScrollSeedIndicator';
 import { FloatingPillNav } from '@/components/fest/sunlit/FloatingPillNav';
 import { HeroWindStage } from '@/components/fest/sunlit/HeroWindStage';
 import { PhilosophyStream } from '@/components/fest/sunlit/PhilosophyStream';
@@ -36,6 +37,9 @@ export function HomeClient({ initialStandings = [] }: HomeClientProps) {
 
       {/* Lightweight Ambient Floating Appuppan Taadi Seeds */}
       <AppuppanTaadiField />
+
+      {/* Scroll-Driven Appuppan Taadi Seed Indicator */}
+      <ScrollSeedIndicator />
 
       {/* Top Minimal Glassmorphic Warm-Cream Pill Navigation */}
       <FloatingPillNav />
