@@ -46,10 +46,10 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: '14th Wafy Arts Fest | Official Fest Management Portal',
+    default: '14th Wafy State Arts Fest | WSF Cultural Conclave',
     template: '%s | 14th Wafy Arts Fest',
   },
-  description: 'Official enterprise management portal for the 14th Wafy Arts Fest, organized by Wafy Students Federation (WSF) under Coordination of Islamic Colleges (CIC). Featuring live stage calls, blind judging, hall tickets, and real-time tabulation.',
+  description: 'Celebrating art, literature, and talent across 25+ Wafy colleges. Follow the 14th Wafy State Arts Fest by WSF under CIC — live stage schedules, college standings, and official results.',
   keywords: [
     'Wafy Arts Fest',
     'WSF',
@@ -76,14 +76,14 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: siteUrl,
-    siteName: '14th Wafy Arts Fest',
-    title: '14th Wafy Arts Fest | Official Fest Management Portal',
-    description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC with live stage calls, blind judging, and instant hall tickets.',
+    siteName: '14th Wafy State Arts Fest',
+    title: '14th Wafy State Arts Fest | WSF Cultural Conclave',
+    description: 'Celebrating art, literature, and talent across 25+ Wafy colleges. Follow the 14th Wafy State Arts Fest live — stage schedules, college trophy race, and official results.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: '14th Wafy Arts Fest | Official Fest Management Portal',
-    description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC.',
+    title: '14th Wafy State Arts Fest | WSF Cultural Conclave',
+    description: 'Celebrating art, literature, and talent across 25+ Wafy colleges. Follow live stage schedules, college standings, and results.',
   },
   ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
     ? {
