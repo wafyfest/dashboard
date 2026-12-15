@@ -719,6 +719,26 @@ export async function POST(req: NextRequest) {
           );
         }
 
+        if (isAdminOverride) {
+          // Admin edits should not generate late-registration fines
+          await auth.db
+            .from('late_registrations')
+            .delete()
+            .match({ item_id: itemId, college_affl_no: collegeAfflNo });
+
+          const { data: remainingLate } = await auth.db
+            .from('late_registrations')
+            .select('id')
+            .eq('college_affl_no', collegeAfflNo)
+            .eq('is_waived', false)
+            .limit(1);
+
+          await auth.db
+            .from('colleges')
+            .update({ fine_status: Boolean(remainingLate && remainingLate.length > 0) })
+            .eq('affl_no', collegeAfflNo);
+        }
+
         // Keep prefest_registrations in sync for Screening and Submission events
         if (
           eventRes.data.is_screening ||

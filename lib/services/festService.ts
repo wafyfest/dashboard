@@ -3396,7 +3396,7 @@ class FestService {
 
     if (supabase) {
       try {
-        const res = await this.postServerApi<{ success: boolean; rows?: any[]; error?: string }>(
+        const res = await this.postServerApi<{ success: boolean; rows?: any[]; adminOverride?: boolean; error?: string }>(
           '/api/registrations',
           {
             action: 'register',
@@ -3450,7 +3450,7 @@ class FestService {
         const deadlineSetting = this.getEventDeadlineSetting(kind);
         const regTimestampIso = dbRows?.[0]?.created_at || new Date().toISOString();
         const tierInfo = evaluateEventDeadlineSetting(deadlineSetting, regTimestampIso);
-        const isLate = tierInfo.tier !== 'open' && tierInfo.tier !== 'upcoming';
+        const isLate = !bypassDeadline && !res.adminOverride && tierInfo.tier !== 'open' && tierInfo.tier !== 'upcoming';
 
         if (isLate) {
           const colList = this.getStorage<College[]>('colleges', []);
