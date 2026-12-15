@@ -168,10 +168,10 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
 
         {/* Gentle Scroll Cue */}
         <motion.a
-          href="#philosophy"
+          href="#about"
           onClick={(e) => {
             e.preventDefault();
-            document.querySelector('#philosophy')?.scrollIntoView({ behavior: 'smooth' });
+            document.querySelector('#about')?.scrollIntoView({ behavior: 'smooth' });
           }}
           initial={{ opacity: 0 }}
           animate={ready ? { opacity: 1 } : { opacity: 0 }}

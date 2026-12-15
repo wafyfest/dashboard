@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { PHILOSOPHY_PILLARS } from './festData';
-import { AppuppanTaadi3D } from './AppuppanTaadi3D';
+import { AppuppanTaadiSeedSVG } from './SunlitArtwork';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -26,24 +26,6 @@ export function PhilosophyStream() {
   const seedFollowerRef = useRef<HTMLDivElement>(null);
   const moteRefs = useRef<(HTMLDivElement | null)[]>([]);
   const podRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [mount3D, setMount3D] = useState(false);
-
-  // Defer WebGL 3D contexts until PhilosophyStream nears the viewport
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el || mount3D) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setMount3D(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '320px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [mount3D]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -156,12 +138,16 @@ export function PhilosophyStream() {
       });
     }, sectionRef);
 
-    return () => ctx.revert();
+    const refreshId = setTimeout(() => ScrollTrigger.refresh(), 120);
+    return () => {
+      clearTimeout(refreshId);
+      ctx.revert();
+    };
   }, []);
 
   return (
     <section
-      id="philosophy"
+      id="about"
       ref={sectionRef}
       className="relative pt-6 sm:pt-8 -mt-10 sm:-mt-14 pb-24 sm:pb-32 overflow-x-clip"
     >
@@ -196,7 +182,7 @@ export function PhilosophyStream() {
         <div className="relative">
           <div className="text-center max-w-2xl mx-auto mb-16 sm:mb-24 relative z-20">
             <span className="inline-block px-3.5 py-1 rounded-full bg-[#FFF8E7]/70 backdrop-blur-sm border border-[#569E26]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#3F7D18] mb-3">
-              The Philosophy Stream
+              About The Fest
             </span>
             <h2 className="font-display font-bold text-3xl sm:text-5xl text-[#2D1B06] leading-tight">
               Lalitham Sundaram
@@ -209,10 +195,10 @@ export function PhilosophyStream() {
             </p>
           </div>
 
-          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop & Tablet) */}
+          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Mobile & Desktop) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-36 bottom-8 w-full max-w-3xl z-10 hidden md:block"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-32 bottom-8 w-full max-w-3xl z-10"
           >
             <svg
               viewBox="0 0 600 880"
@@ -252,20 +238,17 @@ export function PhilosophyStream() {
               />
             ))}
 
-            {/* Leading 3D Appuppan Taadi seed gliding along the scroll path */}
+            {/* Leading Lightweight SVG Appuppan Taadi seed gliding along the scroll path */}
             <div
               ref={seedFollowerRef}
               className="absolute will-change-transform"
               style={{ left: '50%', top: '0%', transform: 'translate(-50%, -58%)' }}
             >
-              {mount3D && (
-                <AppuppanTaadi3D
-                  hairCount={1400}
-                  cameraDistance={26}
-                  autoRotateSpeed={0.008}
-                  className="w-44 h-48"
-                />
-              )}
+              <AppuppanTaadiSeedSVG
+                className="w-16 h-20 drop-shadow-[0_0_16px_rgba(255,253,240,0.95)]"
+                glow
+                idSuffix="stream-follower"
+              />
             </div>
           </div>
 
@@ -299,14 +282,11 @@ export function PhilosophyStream() {
                         </p>
                       </div>
                       <div className="shrink-0 w-12 h-14 sm:w-14 sm:h-16 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 overflow-hidden flex items-center justify-center group-hover:scale-110 transition-transform duration-500">
-                        {mount3D && (
-                          <AppuppanTaadi3D
-                            hairCount={400}
-                            cameraDistance={28}
-                            autoRotateSpeed={0.006}
-                            className="w-full h-full"
-                          />
-                        )}
+                        <AppuppanTaadiSeedSVG
+                          className="w-9 h-11"
+                          glow
+                          idSuffix={`pod-${pillar.id}`}
+                        />
                       </div>
                     </div>
 
