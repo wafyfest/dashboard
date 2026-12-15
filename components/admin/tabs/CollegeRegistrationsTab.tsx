@@ -407,7 +407,8 @@ export function CollegeRegistrationsTab({
       validRegTime.getTime() > effectiveRegDeadline.getTime()
     );
 
-    const isLate = Boolean(tableRow) || isAfterRegDeadline;
+    // Only treat registrations with an authoritative late_registrations record as fined
+    const isLate = Boolean(tableRow);
 
     if (!isLate) return null;
 
