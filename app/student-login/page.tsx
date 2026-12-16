@@ -5,7 +5,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
-  GraduationCap,
   KeyRound,
   UserCheck,
   ArrowRight,
@@ -15,12 +14,10 @@ import {
   Moon,
   Info,
   ShieldCheck,
-  Sparkles,
   Eye,
   EyeOff
 } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
-import { TilePattern } from '@/components/fest/FestPattern';
 
 export default function StudentLoginPage() {
   const router = useRouter();
@@ -129,7 +126,7 @@ export default function StudentLoginPage() {
       <header className="absolute top-4 left-4 right-4 sm:top-6 sm:left-6 sm:right-6 z-20 flex items-center justify-between">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
+          className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-[14px] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
         >
           <span
             className="transition-transform duration-150 group-hover:-translate-x-0.5"
@@ -137,37 +134,23 @@ export default function StudentLoginPage() {
           >
             ←
           </span>
-          <span>Back to Fest Home</span>
+          <span>Home</span>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-2.5">
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
-          >
-            <span>College/Official Login</span>
-            <span
-              className="transition-transform duration-150 group-hover:translate-x-0.5"
-              aria-hidden="true"
-            >
-              →
-            </span>
-          </Link>
-          <button
-            onClick={toggleTheme}
-            className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 transition-all duration-150 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
-            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          >
-            <div className="w-4 h-4 flex items-center justify-center transition-transform duration-500 group-hover:rotate-45">
-              {theme === "dark" ? (
-                <Sun className="w-4 h-4 text-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
-              ) : (
-                <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
-              )}
-            </div>
-          </button>
-        </div>
+        <button
+          onClick={toggleTheme}
+          className="p-2 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 transition-all duration-150 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          <div className="w-4 h-4 flex items-center justify-center transition-transform duration-500 group-hover:rotate-45">
+            {theme === "dark" ? (
+              <Sun className="w-4 h-4 text-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
+            ) : (
+              <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
+            )}
+          </div>
+        </button>
       </header>
 
       {/* ── Brand Header with Official Fest Crest & Motto ── */}
@@ -194,19 +177,13 @@ export default function StudentLoginPage() {
       </div>
 
       {/* ── Main Moorish Arch Glass Card ── */}
-      <main className="w-full max-w-md bg-[var(--bg-surface)] backdrop-blur-xl rounded-t-[2.5rem] rounded-b-2xl border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-elevated),var(--glass-highlight)] p-6 sm:p-8 space-y-5 relative z-10 transition-all duration-300">
+      <main className="w-full max-w-[448px] bg-[var(--bg-surface)] backdrop-blur-xl rounded-t-[40px] rounded-b-[18px] border border-[var(--border-subtle)] border-t-2 border-t-[var(--f-saffron)]/70 [box-shadow:var(--shadow-elevated),var(--glass-highlight)] p-6 sm:p-8 space-y-5 relative z-10 transition-all duration-300">
         <div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--f-saffron)] shadow-[0_0_6px_var(--f-saffron)]" />
-            <span className="text-[11px] font-heading font-bold uppercase tracking-wider text-[var(--f-saffron-text)]">
-              Participant Authentication
-            </span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-[var(--text-primary)] mt-1 tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-[var(--text-primary)] tracking-tight">
             Student Login
           </h2>
           <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans leading-relaxed">
-            Access your personalized Hall Ticket, Venue Timings &amp; Results
+            Student Portal — View your Schedule &amp; Results.
           </p>
         </div>
 
@@ -225,26 +202,22 @@ export default function StudentLoginPage() {
               htmlFor="student-cic-input"
               className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1.5"
             >
-              Student CIC Number
+              CIC Number
             </label>
             <div className="relative">
-              <UserCheck className="w-4 h-4 absolute left-3.5 top-3 text-[var(--text-muted)] pointer-events-none" />
+              <UserCheck className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
               <input
                 id="student-cic-input"
                 type="text"
                 value={cicNo}
                 onChange={(e) => setCicNo(e.target.value)}
-                placeholder="e.g. 22801 or 18050"
+                placeholder="e.g. 99999"
                 autoComplete="username"
-                className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-medium)] hover:border-[var(--border-strong)] text-[var(--text-primary)] rounded-xl focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 font-mono tracking-wide placeholder:text-[var(--text-muted)] [box-shadow:var(--glass-highlight)] transition-all duration-150"
+                className="w-full h-[38px] sm:h-[42px] pl-10 pr-3.5 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-medium)] hover:border-[var(--border-strong)] text-[var(--text-primary)] rounded-[12px] focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 font-mono tracking-wide placeholder:text-[var(--text-muted)] [box-shadow:var(--glass-highlight)] transition-all duration-150"
                 required
                 disabled={loading}
               />
             </div>
-            <p className="text-[11px] text-[var(--text-muted)] mt-1.5 leading-normal">
-              Your unique Coordination of Islamic Colleges (CIC) student
-              enrollment number.
-            </p>
           </div>
 
           <div>
@@ -253,7 +226,7 @@ export default function StudentLoginPage() {
                 htmlFor="student-password-input"
                 className="block text-xs font-heading font-semibold text-[var(--text-secondary)]"
               >
-                Student Password
+                Password
               </label>
               <button
                 type="button"
@@ -275,15 +248,15 @@ export default function StudentLoginPage() {
               </button>
             </div>
             <div className="relative">
-              <KeyRound className="w-4 h-4 absolute left-3.5 top-3 text-[var(--text-muted)] pointer-events-none" />
+              <KeyRound className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
               <input
                 id="student-password-input"
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your student portal password"
+                placeholder="Enter your password"
                 autoComplete="current-password"
-                className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-medium)] hover:border-[var(--border-strong)] text-[var(--text-primary)] rounded-xl focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 font-mono placeholder:text-[var(--text-muted)] [box-shadow:var(--glass-highlight)] transition-all duration-150"
+                className="w-full h-[38px] sm:h-[42px] pl-10 pr-10 text-xs sm:text-sm bg-[var(--bg-surface)] border border-[var(--border-medium)] hover:border-[var(--border-strong)] text-[var(--text-primary)] rounded-[12px] focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 font-mono placeholder:text-[var(--text-muted)] [box-shadow:var(--glass-highlight)] transition-all duration-150"
                 required
                 disabled={loading}
               />
@@ -291,23 +264,19 @@ export default function StudentLoginPage() {
           </div>
 
           {/* First-time login callout */}
-          <div className="rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 text-xs text-[var(--text-secondary)] flex items-start gap-2.5 backdrop-blur-sm [box-shadow:var(--glass-highlight)]">
+          <div className="rounded-[14px] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 text-xs text-[var(--text-secondary)] flex items-start gap-2.5 backdrop-blur-sm [box-shadow:var(--glass-highlight)]">
             <Info className="w-4 h-4 text-[var(--f-saffron-text)] shrink-0 mt-0.5" />
             <span className="leading-relaxed">
-              <strong className="text-[var(--text-primary)]">
-                Need login assistance?
-              </strong>{" "}
-              Use your unique CIC student enrollment number and password
-              provided by your institution.
+              Use your CIC NO and password provided.
             </span>
           </div>
 
-          {/* Primary Action Button (Variation C - Logo Themed - Impeccable Craft) */}
+          {/* Primary Action Button */}
           <button
             type="submit"
             id="student-submit-btn"
             disabled={loading}
-            className="w-full relative overflow-hidden bg-gradient-to-b from-[#131b34] to-[#090e1c] hover:from-[#172242] hover:to-[#0d1326] border border-[#4536D3]/50 hover:border-[#5547D4] text-white py-3 px-4 rounded-xl text-xs sm:text-sm font-heading font-semibold tracking-[-0.01em] flex items-center justify-center gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(69,54,211,0.22),0_1px_2px_rgba(0,0,0,0.4)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_6px_24px_rgba(69,54,211,0.35),0_0_12px_rgba(255,87,85,0.2)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] active:shadow-[inset_0_1px_0_rgba(0,0,0,0.3),0_2px_8px_rgba(69,54,211,0.2)] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5547D4] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none group"
+            className="w-full h-[42px] sm:h-[46px] relative overflow-hidden bg-gradient-to-b from-[#131b34] to-[#090e1c] hover:from-[#172242] hover:to-[#0d1326] border border-[#4536D3]/50 hover:border-[#5547D4] text-white px-4 rounded-[14px] text-xs sm:text-sm font-heading font-semibold tracking-[-0.01em] flex items-center justify-center gap-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_16px_rgba(69,54,211,0.22),0_1px_2px_rgba(0,0,0,0.4)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_6px_24px_rgba(69,54,211,0.35),0_0_12px_rgba(255,87,85,0.2)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.985] active:shadow-[inset_0_1px_0_rgba(0,0,0,0.3),0_2px_8px_rgba(69,54,211,0.2)] transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5547D4] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none group"
           >
             {loading ? (
               <>
@@ -326,8 +295,16 @@ export default function StudentLoginPage() {
               </>
             ) : (
               <>
-                <ShieldCheck className="w-4 h-4 text-[#FF784A] transition-all duration-200 group-hover:scale-110 drop-shadow-[0_0_6px_rgba(255,120,74,0.4)]" />
-                <span className="font-heading font-semibold tracking-[-0.01em] text-white/95">Authenticate &amp; View Dashboard</span>
+                <Image
+                  src="/images/fest-emblem.png"
+                  alt=""
+                  width={25}
+                  height={27}
+                  className="sm:hidden w-[25px] h-[27px] object-contain"
+                />
+                <ShieldCheck className="hidden sm:block w-4 h-4 text-[#FF784A] transition-all duration-200 group-hover:scale-110 drop-shadow-[0_0_6px_rgba(255,120,74,0.4)]" />
+                <span className="sm:hidden font-heading font-semibold tracking-[-0.01em] text-white/95">Login</span>
+                <span className="hidden sm:inline font-heading font-semibold tracking-[-0.01em] text-white/95">Authenticate &amp; View Dashboard</span>
                 <ArrowRight className="w-4 h-4 text-white/70 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-white" />
               </>
             )}
@@ -337,22 +314,22 @@ export default function StudentLoginPage() {
         {/* Credentials Recovery Info */}
         <div className="border-t border-[var(--border-subtle)] pt-4 text-center">
           <p className="text-xs text-[var(--text-muted)]">
-            Need login assistance or credentials recovery?
+            Need login assistance?
           </p>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)] font-medium">
-            Contact your college team manager or staff coordinator.
+            Contact your college team manager.
           </p>
         </div>
       </main>
 
       {/* ── Fest Brand Signature Footer ── */}
       <footer className="mt-6 text-center text-xs text-[var(--text-muted)] relative z-10 flex flex-col items-center gap-1">
-        <div className="flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--f-saffron)] shadow-[0_0_6px_var(--f-saffron)]" />
+        <div className="flex flex-col sm:flex-row items-center gap-0.5 sm:gap-2">
+          <span className="hidden sm:inline-block h-1.5 w-1.5 rounded-full bg-[var(--f-saffron)] shadow-[0_0_6px_var(--f-saffron)]" />
           <span suppressHydrationWarning className="font-heading font-semibold text-[var(--text-secondary)]">
             {festSettings.fest_name}
           </span>
-          <span className="text-[var(--text-muted)]">•</span>
+          <span className="hidden sm:inline text-[var(--text-muted)]">•</span>
           <span>Wafy Students Federation (WSF)</span>
         </div>
         <p className="text-[10px] text-[var(--text-muted)]">

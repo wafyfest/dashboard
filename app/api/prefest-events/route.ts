@@ -498,7 +498,8 @@ export async function POST(req: NextRequest) {
         }
 
         // If event link is locked globally and this college does not have an explicit unlock override (is_link_open = true)
-        if (eventRow && eventRow.is_link_locked && entryLock?.is_link_open !== true) {
+        const isExplicitlyUnlocked = entryLock?.is_link_open === true;
+        if (eventRow && eventRow.is_link_locked && !isExplicitlyUnlocked) {
           return NextResponse.json({
             error: `Link submission is locked: Event ${eventRow.item_code || ''} link submission is locked by administration.`
           }, { status: 403 });
@@ -517,12 +518,12 @@ export async function POST(req: NextRequest) {
         if (dlSetting) {
           const linkEval = evaluateLinkSubmissionDeadline(dlSetting);
           currentLinkEval = linkEval;
-          if (!linkEval.canSubmitLink) {
+          if (!linkEval.canSubmitLink && !isExplicitlyUnlocked) {
             return NextResponse.json({
               error: `Link submission is closed: ${linkEval.timeRemainingText}. (Status: ${linkEval.label})`
             }, { status: 403 });
           }
-        } else {
+        } else if (!isExplicitlyUnlocked) {
           // Fallback to legacy prefest_registration_settings
           const { data: settings } = await auth.db
             .from('prefest_registration_settings')

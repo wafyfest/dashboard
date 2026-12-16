@@ -935,21 +935,21 @@ export function PreFestEventsCollegeTab({
                             <Button
                               size="xs"
                               variant="outline"
-                              disabled={isLinkLocked || !linkScheduleStatus.canSubmitLink}
-                              className={`h-8 px-2.5 rounded-lg text-xs font-heading font-semibold hover:border-rose-500 hover:text-rose-600 dark:hover:text-rose-400 ${isLinkLocked || !linkScheduleStatus.canSubmitLink ? 'opacity-50 cursor-not-allowed' : ''
+                              disabled={isLinkLocked}
+                              className={`h-8 px-2.5 rounded-lg text-xs font-heading font-semibold hover:border-rose-500 hover:text-rose-600 dark:hover:text-rose-400 ${isLinkLocked ? 'opacity-50 cursor-not-allowed' : ''
                                 }`}
                               title={
                                 isLinkLocked
-                                  ? `Link Submission is Locked (${linkLockReason})`
-                                  : linkScheduleStatus.tier === 'upcoming'
+                                  ? linkLockCheck.lockType === 'upcoming'
                                     ? `Link submission opens on ${formatIstDisplay(linkScheduleStatus.deadlineIso)}`
-                                    : !linkScheduleStatus.canSubmitLink
+                                    : linkLockCheck.lockType === 'deadline_expired'
                                       ? 'Link submission deadline has passed (Locked)'
-                                      : slotSub?.url
-                                        ? `Edit Submitted YouTube Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
-                                        : `Submit YouTube Video Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
+                                      : `Link Submission is Locked (${linkLockReason})`
+                                  : slotSub?.url
+                                    ? `Edit Submitted YouTube Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
+                                    : `Submit YouTube Video Link${slotParticipant ? ` for ${slotParticipant.full_name || slotParticipant.name}` : ''}`
                               }
-                              onClick={() => !isLinkLocked && linkScheduleStatus.canSubmitLink && handleOpenSubmissionModal(item, actualRosterParticipants, slotParticipant)}
+                              onClick={() => !isLinkLocked && handleOpenSubmissionModal(item, actualRosterParticipants, slotParticipant)}
                             >
                               {isLinkLocked ? (
                                 <Lock className="w-3.5 h-3.5 mr-1 text-[var(--text-muted)]" />
@@ -957,14 +957,14 @@ export function PreFestEventsCollegeTab({
                                 <YouTubeIcon className="w-3.5 h-3.5 mr-1 text-rose-500" />
                               )}
                               {isLinkLocked
-                                ? 'Locked'
+                                ? linkLockCheck.lockType === 'upcoming'
+                                  ? `Opens ${formatIstDisplay(linkScheduleStatus.deadlineIso, { showDateOnly: true, includeTzLabel: false })}`
+                                  : linkLockCheck.lockType === 'deadline_expired'
+                                    ? 'Closed'
+                                    : 'Locked'
                                 : slotSub?.url
                                   ? 'Edit Link'
-                                  : linkScheduleStatus.tier === 'upcoming'
-                                    ? `Opens ${formatIstDisplay(linkScheduleStatus.deadlineIso, { showDateOnly: true, includeTzLabel: false })}`
-                                    : !linkScheduleStatus.canSubmitLink
-                                      ? 'Closed'
-                                      : 'Submit Link'}
+                                  : 'Submit Link'}
                             </Button>
                             )}
 
@@ -1105,7 +1105,7 @@ export function PreFestEventsCollegeTab({
               <input
                 type="url"
                 required
-                disabled={Boolean(submissionModalTarget.isLocked) || !linkScheduleStatus.canSubmitLink}
+                disabled={Boolean(submissionModalTarget.isLocked)}
                 placeholder={modalAllowsExternalLink ? 'https://...' : YOUTUBE_UI.PLACEHOLDER}
                 value={youtubeInputUrl}
                 onChange={e => setYoutubeInputUrl(e.target.value)}
@@ -1175,7 +1175,7 @@ export function PreFestEventsCollegeTab({
             )}
 
             {/* Expired / Upcoming Link Submission Notice */}
-            {!linkScheduleStatus.canSubmitLink && (
+            {Boolean(submissionModalTarget.isLocked) && !linkScheduleStatus.canSubmitLink && (
               <div className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${linkScheduleStatus.tier === 'upcoming'
                 ? 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300'
                 : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
@@ -1213,7 +1213,7 @@ export function PreFestEventsCollegeTab({
                 type="submit"
                 variant="saffron"
                 size="sm"
-                disabled={isSubmittingLink || Boolean(submissionModalTarget.isLocked) || !isModalUrlValid || !linkScheduleStatus.canSubmitLink}
+                disabled={isSubmittingLink || Boolean(submissionModalTarget.isLocked) || !isModalUrlValid}
                 className="font-heading font-bold"
               >
                 {isSubmittingLink ? 'Saving...' : submissionModalTarget.isLocked ? 'Event Locked' : modalAllowsExternalLink ? 'Submit Link' : YOUTUBE_UI.BUTTON_SUBMIT}

@@ -720,7 +720,19 @@ export async function POST(req: NextRequest) {
         }
 
         if (isAdminOverride) {
-          // Admin edits should not generate late-registration fines
+          // Admin edits should not generate late-registration fines (and must not be re-flagged by sync_all_late_registrations)
+          const noFineIso = (activeSetting as any)?.no_fine_deadline;
+          if (noFineIso) {
+            const noFineMs = new Date(noFineIso).getTime();
+            if (!Number.isNaN(noFineMs) && Date.now() > noFineMs) {
+              const safeCreatedAt = new Date(noFineMs - 1000).toISOString();
+              await auth.db
+                .from('registrations')
+                .update({ created_at: safeCreatedAt })
+                .match({ item_id: itemId, college_affl_no: collegeAfflNo });
+            }
+          }
+
           await auth.db
             .from('late_registrations')
             .delete()

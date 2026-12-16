@@ -895,13 +895,14 @@ export async function POST(req: NextRequest) {
         }
 
         // If event link is locked globally and this college doesn't have an explicit unlock override (is_link_open = true)
-        if (itmRow && itmRow.is_link_locked && entryLock?.is_link_open !== true) {
+        const isExplicitlyUnlocked = entryLock?.is_link_open === true;
+        if (itmRow && itmRow.is_link_locked && !isExplicitlyUnlocked) {
           return NextResponse.json({
             error: `Link submission is locked: Event ${itmRow.item_code || itemId} link submission is locked by administration.`
           }, { status: 403 });
         }
 
-        if (itmRow) {
+        if (itmRow && !isExplicitlyUnlocked) {
           const isScreening = Boolean(itmRow.is_screening || (itmRow.mode || '').toLowerCase() === 'screening');
           const isSubmission = Boolean(itmRow.is_submission || (itmRow.mode || '').toLowerCase() === 'submission');
           if (isScreening || isSubmission) {

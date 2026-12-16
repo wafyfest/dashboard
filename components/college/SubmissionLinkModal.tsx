@@ -56,7 +56,7 @@ export function SubmissionLinkModal({ target, onClose, onSaved }: SubmissionLink
     }
   }, [target]);
 
-  const canSubmit = !isSaving && !isLinkLocked && (linkEval ? Boolean(linkEval.canSubmitLink) : true);
+  const canSubmit = !isSaving && !isLinkLocked;
 
   return (
     <Modal
@@ -73,7 +73,7 @@ export function SubmissionLinkModal({ target, onClose, onSaved }: SubmissionLink
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (isLinkLocked || (linkEval && !linkEval.canSubmitLink)) return;
+            if (isLinkLocked) return;
             setIsSaving(true);
             setError(null);
             const res = await festService.submitEntryLink({
@@ -109,7 +109,7 @@ export function SubmissionLinkModal({ target, onClose, onSaved }: SubmissionLink
           )}
 
           {/* Timeline Status Messages */}
-          {linkEval && !linkEval.canSubmitLink && linkEval.tier === 'upcoming' && (
+          {isLinkLocked && linkEval && !linkEval.canSubmitLink && linkEval.tier === 'upcoming' && (
             <div className="p-3 rounded-xl border border-blue-500/30 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-2">
               <Clock className="w-4 h-4 text-blue-500 shrink-0" />
               <span>
@@ -118,7 +118,7 @@ export function SubmissionLinkModal({ target, onClose, onSaved }: SubmissionLink
             </div>
           )}
 
-          {linkEval && !linkEval.canSubmitLink && linkEval.tier === 'closed' && (
+          {isLinkLocked && linkEval && !linkEval.canSubmitLink && linkEval.tier === 'closed' && (
             <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
               <span>
@@ -144,7 +144,7 @@ export function SubmissionLinkModal({ target, onClose, onSaved }: SubmissionLink
               type="url"
               placeholder="https://drive.google.com/..."
               value={urlInput}
-              disabled={isLinkLocked || (linkEval !== null && !linkEval.canSubmitLink)}
+              disabled={isLinkLocked}
               onChange={(e) => setUrlInput(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 font-mono disabled:opacity-50 disabled:cursor-not-allowed"
               required

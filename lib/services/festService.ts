@@ -297,9 +297,8 @@ class FestService {
     return this.authenticatedScopes.has(scopeKey) || this.authenticatedScopes.has('global');
   }
 
-  // Lightweight public metadata sync for unauthenticated landing page (never touches protected tables/APIs)
+  // Lightweight public metadata sync for unauthenticated landing page (edge-cached via /api/public-metadata)
   public async syncPublicMetadata(force = false): Promise<boolean> {
-    if (!supabase) return false;
     const now = Date.now();
     if (!force && now - this.lastPublicSyncTime < this.PUBLIC_SYNC_TTL) {
       return true;
@@ -308,9 +307,32 @@ class FestService {
       return this.publicSyncInFlight;
     }
 
-    const client = supabase;
     this.publicSyncInFlight = (async () => {
       try {
+        if (this.isClient) {
+          try {
+            const res = await fetch('/api/public-metadata');
+            if (res.ok) {
+              const data = await res.json();
+              if (data?.festSettings) {
+                this.setStorage('festSettings', data.festSettings);
+              }
+              if (Array.isArray(data?.colleges) && data.colleges.length > 0) {
+                this.setStorage('colleges', data.colleges);
+              }
+              if (Array.isArray(data?.items) && data.items.length > 0) {
+                this.setStorage('items', data.items);
+              }
+              this.lastPublicSyncTime = Date.now();
+              return true;
+            }
+          } catch {
+            // Fall through to direct Supabase fallback if API route is unreachable
+          }
+        }
+
+        if (!supabase) return false;
+        const client = supabase;
         const [festRes, colRes, evtRes] = await Promise.allSettled([
           client.from('fest_settings').select('*').limit(1).maybeSingle(),
           client.from('colleges').select('id, affl_no, name, short_name, type, place').order('affl_no', { ascending: true }),
@@ -757,7 +779,7 @@ class FestService {
           if (collegeAfflNo) {
             const { data: cLocks, error: cLockErr } = await client
               .from('entry_locks')
-              .select('item_id, college_affl_no, is_open')
+              .select('item_id, college_affl_no, is_open, is_link_open, updated_at')
               .eq('college_affl_no', collegeAfflNo);
             if (cLockErr) {
               console.warn('Supabase sync notice (entry_locks):', cLockErr.message);
@@ -769,7 +791,8 @@ class FestService {
                 ...l,
                 item_id: Number(l.item_id),
                 college_affl_no: Number(l.college_affl_no || l.affl_no || 0),
-                is_open: Boolean(l.is_open)
+                is_open: Boolean(l.is_open),
+                is_link_open: l.is_link_open === null || l.is_link_open === undefined ? null : Boolean(l.is_link_open),
               }));
               this.setStorage('entryLocks', [...otherLocks, ...normalized]);
             }
@@ -783,7 +806,7 @@ class FestService {
             while (hasMoreLocks) {
               const { data, error } = await client
                 .from('entry_locks')
-                .select('item_id, college_affl_no, is_open')
+                .select('item_id, college_affl_no, is_open, is_link_open, updated_at')
                 .order('item_id', { ascending: true })
                 .range(lockPage * lockPageSize, (lockPage + 1) * lockPageSize - 1);
 
@@ -806,7 +829,8 @@ class FestService {
                 ...l,
                 item_id: Number(l.item_id),
                 college_affl_no: Number(l.college_affl_no || l.affl_no || (l.college_id ? String(l.college_id).replace('col-', '') : 0)),
-                is_open: Boolean(l.is_open)
+                is_open: Boolean(l.is_open),
+                is_link_open: l.is_link_open === null || l.is_link_open === undefined ? null : Boolean(l.is_link_open),
               }));
               this.setStorage('entryLocks', normalizedLocks);
             }
@@ -1163,10 +1187,16 @@ class FestService {
     }
   }
 
-  // --- Supabase Realtime Subscription (Topics Only) ---
-  // Global 24-table Realtime was removed to minimize egress & logs; only live topic releases use Realtime.
-  public subscribeToTopicsChanges(onTopicsUpdated: () => void): () => void {
+  // --- Supabase Realtime Subscription (Topics Only, Staff/Coordinator Only) ---
+  // Global 24-table Realtime was removed to minimize egress & logs; only authenticated coordinators use Realtime
+  // so public/student traffic never exhausts Supabase Free Tier's 200 concurrent Realtime connections.
+  public subscribeToTopicsChanges(onTopicsUpdated: () => void, allowedRoles: string[] = ['admin', 'convenor', 'college', 'stage_controller']): () => void {
     if (!supabase) return () => { };
+
+    const activeRole = this.isClient ? window.localStorage.getItem('arts_fest_active_role') : null;
+    if (!activeRole || !allowedRoles.includes(activeRole)) {
+      return () => { };
+    }
 
     const client = supabase;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;

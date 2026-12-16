@@ -23,8 +23,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
   });
 
   useEffect(() => {
-    // Target fest opening: 14 days from initial render or configured date in future
-    const target = new Date('2026-12-15T09:00:00+05:30').getTime();
+    const target = new Date('2026-12-21T09:00:00+05:30').getTime();
     const update = () => {
       const now = Date.now();
       const diff = Math.max(0, target - now);

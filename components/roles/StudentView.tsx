@@ -31,7 +31,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
-import { Student, College, LeaderboardEntry, formatStudentCategory } from '@/lib/types/fest';
+import { Student, College, LeaderboardEntry, Registration, formatStudentCategory } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
 import { StudentBottomNav } from '@/components/student/StudentBottomNav';
 import {
@@ -282,10 +282,23 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     return undefined;
   }, [colleges, userAfflNo, targetStu, loggedInStudent]);
 
-  const studentRegistrations = useMemo(
-    () => (targetStu ? registrations.filter(r => registrationContainsStudent(r, targetStu, students)) : []),
-    [registrations, targetStu, students]
-  );
+  const studentRegistrations = useMemo(() => {
+    if (!targetStu) return [];
+    const matched = registrations.filter(r => registrationContainsStudent(r, targetStu, students));
+    // Deduplicate by item_id: group/submission events attach all team members to every row's participants[]
+    const targetCic = String(targetStu.cic_no ?? targetStu.admission_no ?? '').trim();
+    const byItem = new Map<string, Registration>();
+    for (const reg of matched) {
+      const key = String(reg.item_id ?? reg.id);
+      const existing = byItem.get(key);
+      if (!existing) {
+        byItem.set(key, reg);
+      } else if (targetCic && String(reg.cic_no ?? '').trim() === targetCic) {
+        byItem.set(key, reg);
+      }
+    }
+    return Array.from(byItem.values());
+  }, [registrations, targetStu, students]);
 
   const studentSchedules = useMemo(() => {
     const itemIds = new Set(studentRegistrations.map(r => r.item_id));
