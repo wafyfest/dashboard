@@ -410,9 +410,15 @@ export function SunlitWatercolorBackdrop() {
       }
     };
 
+    const lowPower =
+      window.innerWidth < 768 ||
+      (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4) ||
+      (typeof (navigator as { deviceMemory?: number }).deviceMemory === 'number' &&
+        ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
+
     let lastFrameDraw = 0;
     const draw = (now: number) => {
-      if (!reduce && document.visibilityState === 'visible') {
+      if (!reduce && !lowPower && document.visibilityState === 'visible') {
         rafId = requestAnimationFrame(draw);
       }
       // Throttle foreground watercolor seed drift to ~30fps to save fill-rate
@@ -478,7 +484,7 @@ export function SunlitWatercolorBackdrop() {
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') {
         cancelAnimationFrame(rafId);
-      } else if (!reduce) {
+      } else if (!reduce && !lowPower) {
         last = 0;
         rafId = requestAnimationFrame(draw);
       }

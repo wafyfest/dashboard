@@ -340,40 +340,35 @@ export function OrganicStalksFrame() {
         </svg>
       </div>
 
-      {/* ─── Top-Right Graceful Botanical Tree Canopy ────────────── */}
-      <div className="hidden sm:block absolute -top-6 -right-6 w-[210px] md:w-[270px] animate-gentle-sway-reverse">
+      {/* ─── Top-Right Botanical Stalk Accent ────────────────────── */}
+      <div className="hidden sm:block absolute -top-8 -right-8 w-[160px] md:w-[210px] animate-gentle-sway-reverse">
         <svg
-          viewBox="0 0 280 260"
+          viewBox="0 0 220 220"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-auto drop-shadow-[0_10px_24px_rgba(45,70,20,0.16)]"
+          className="w-full h-auto drop-shadow-[0_8px_20px_rgba(180,40,20,0.14)]"
         >
-          {/* Woody tree trunk & sweeping branches */}
           <path
-            d="M275 -10 C252 35, 225 65, 165 88 M245 32 C210 38, 178 30, 145 14 M228 60 C215 95, 225 128, 250 158"
-            stroke="#5C3811"
-            strokeWidth="8"
+            d="M195 -10 C175 45, 178 98, 218 145"
+            stroke="#E62E2D"
+            strokeWidth="24"
             strokeLinecap="round"
           />
           <path
-            d="M192 78 C158 92, 130 112, 108 134"
-            stroke="#6E4110"
-            strokeWidth="4.5"
+            d="M225 10 C208 55, 212 95, 232 130"
+            stroke="#FF7024"
+            strokeWidth="18"
             strokeLinecap="round"
           />
-          {/* Layered sunlit foliage clusters */}
-          <ellipse cx="220" cy="42" rx="64" ry="40" fill="#3F7D18" opacity="0.92" />
-          <ellipse cx="165" cy="26" rx="48" ry="28" fill="#569E26" opacity="0.92" />
-          <ellipse cx="168" cy="76" rx="54" ry="32" fill="#5FA829" opacity="0.9" />
-          <ellipse cx="116" cy="118" rx="38" ry="22" fill="#74B72E" opacity="0.88" />
-          <ellipse cx="242" cy="116" rx="44" ry="30" fill="#4E8F22" opacity="0.9" />
-          {/* Sunlit highlight leaves */}
-          <ellipse cx="152" cy="56" rx="26" ry="14" fill="#9CCC65" opacity="0.55" />
-          <ellipse cx="206" cy="24" rx="30" ry="14" fill="#AED581" opacity="0.5" />
-          {/* Tiny blossoms nestled in foliage */}
-          <RedBlossom cx={142} cy={88} scale={0.85} />
-          <RedBlossom cx={205} cy={72} scale={0.9} />
-          <RedBlossom cx={112} cy={126} scale={0.78} />
+          <g stroke="#569E26" strokeWidth="3" strokeLinecap="round" fill="none">
+            <path d="M210 15 C180 42, 176 82, 206 116" />
+            <path d="M180 58 C165 56, 158 68, 168 76 C174 80, 182 72, 178 66" />
+          </g>
+          <g fill="#5FA829" stroke="#3F7D18" strokeWidth="0.8">
+            <path d="M174 44 C158 40, 154 28, 168 28 C176 34, 176 42, 174 44 Z" />
+            <path d="M178 86 C162 86, 160 74, 172 72 C180 76, 182 84, 178 86 Z" />
+          </g>
+          <RedBlossom cx={170} cy={62} scale={0.95} />
         </svg>
       </div>
     </div>

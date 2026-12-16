@@ -69,11 +69,38 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
   const [latestResults, setLatestResults] = useState<LatestResultRow[]>([]);
   const [matchedEvents, setMatchedEvents] = useState<EventSearchResult[]>([]);
   const [matchedParticipants, setMatchedParticipants] = useState<ParticipantSearchResult[]>([]);
+  const [boardInView, setBoardInView] = useState(false);
+  const sectionRef = React.useRef<HTMLElement>(null);
+  const defaultSearchCacheRef = React.useRef<{
+    hasAnyPublished: boolean;
+    latestResults: LatestResultRow[];
+    events: EventSearchResult[];
+    participants: ParticipantSearchResult[];
+  } | null>(null);
 
-  // Fetch live top-3 standings
+  // Defer board API calls until #scoreboard nears the viewport
   useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || boardInView) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setBoardInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [boardInView]);
+
+  // Fetch live top-3 standings only when visible & board has entered view
+  useEffect(() => {
+    if (!boardInView) return;
     let active = true;
     const loadStandings = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const res = await festService.fetchServerLeaderboard(true);
         if (active && Array.isArray(res)) {
@@ -87,17 +114,30 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
     };
 
     if (!hasInitialStandings) loadStandings();
-    const interval = setInterval(loadStandings, 60_000);
+    const interval = setInterval(loadStandings, 120_000);
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [hasInitialStandings]);
+  }, [boardInView, hasInitialStandings]);
 
-  // Debounced dynamic search against /api/public-search
+  // Debounced dynamic search against /api/public-search with cache & abort support
   useEffect(() => {
-    let cancelled = false;
     const trimmed = query.trim();
+    if (!boardInView && !trimmed) return;
+
+    // Reuse cached default payload when clearing search input
+    if (!trimmed && defaultSearchCacheRef.current) {
+      const cached = defaultSearchCacheRef.current;
+      setHasAnyPublished(cached.hasAnyPublished);
+      setLatestResults(cached.latestResults);
+      setMatchedEvents(cached.events);
+      setMatchedParticipants(cached.participants);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
 
     const timer = setTimeout(async () => {
       setSearching(true);
@@ -105,32 +145,42 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
         const url = trimmed
           ? `/api/public-search?q=${encodeURIComponent(trimmed)}`
           : '/api/public-search';
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled) {
-          setHasAnyPublished(Boolean(data.hasAnyPublished));
-          setLatestResults(data.latestResults || []);
-          setMatchedEvents(data.events || []);
-          setMatchedParticipants(data.participants || []);
+          const payload = {
+            hasAnyPublished: Boolean(data.hasAnyPublished),
+            latestResults: data.latestResults || [],
+            events: data.events || [],
+            participants: data.participants || [],
+          };
+          if (!trimmed) {
+            defaultSearchCacheRef.current = payload;
+          }
+          setHasAnyPublished(payload.hasAnyPublished);
+          setLatestResults(payload.latestResults);
+          setMatchedEvents(payload.events);
+          setMatchedParticipants(payload.participants);
         }
-      } catch {
-        // Ignore transient errors
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
       } finally {
         if (!cancelled) setSearching(false);
       }
-    }, trimmed ? 320 : 0);
+    }, trimmed ? 350 : 0);
 
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [boardInView, query]);
 
   const maxPoints = Math.max(100, topStandings[0]?.points || 100);
 
   return (
-    <section id="scoreboard" className="relative pt-24 pb-20 overflow-hidden">
+    <section ref={sectionRef} id="scoreboard" className="relative pt-24 pb-20 overflow-hidden">
       {/* Rolling Soft Cream-Sand Dune Horizon */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
         <svg

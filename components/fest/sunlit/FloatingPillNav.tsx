@@ -4,12 +4,14 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { Menu, X, GraduationCap, LogIn, Camera, Zap } from 'lucide-react';
+import { Menu, X, GraduationCap, LogIn, Sparkles, Camera, Zap } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 const NAV_LINKS = [
-  { href: '#about', label: 'About' },
+  { href: '#philosophy', label: 'Philosophy' },
+  { href: '#competitions', label: 'Competitions' },
   { href: '#scoreboard', label: 'Live Scoreboard' },
+  { href: '#campus-map', label: 'Campus Map' },
   { href: '/gallery', label: 'Photo Gallery' },
 ];
 
@@ -99,7 +101,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
             })}
           </div>
 
-          {/* Right Actions: Portals + Fest Mood CTA */}
+          {/* Right Actions: Portals + Glowing Crimson CTA */}
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/student-login"
@@ -117,16 +119,31 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               <span>{isAuthenticated ? 'Portal' : 'Official'}</span>
             </Link>
 
-            <Link
-              href="/fest-mood"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] shadow-[0_6px_20px_rgba(230,46,45,0.35)] hover:shadow-[0_8px_26px_rgba(230,46,45,0.48)] transition-all duration-300 hover:-translate-y-0.5"
+            {onOpenFestMood && (
+              <button
+                type="button"
+                onClick={onOpenFestMood}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] bg-neutral-900 hover:bg-neutral-800 shadow-[0_6px_18px_rgba(0,0,0,0.22)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                <span>Fest Mood</span>
+              </button>
+            )}
+
+            <a
+              href="#competitions"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('#competitions');
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-body font-bold text-[#FFFDF5] shadow-[0_6px_20px_rgba(230,46,45,0.35)] hover:shadow-[0_8px_26px_rgba(230,46,45,0.48)] transition-all duration-300 hover:-translate-y-0.5"
               style={{
                 background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 100%)',
               }}
             >
-              <Zap className="w-3.5 h-3.5 text-amber-200 fill-amber-200" />
-              <span>Fest Mood</span>
-            </Link>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Explore Fest</span>
+            </a>
 
             <button
               type="button"

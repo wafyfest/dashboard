@@ -40,8 +40,27 @@ export function WishWindFooter() {
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [inView, setInView] = useState(false);
+  const footerRef = React.useRef<HTMLElement>(null);
 
   useEffect(() => {
+    const el = footerRef.current;
+    if (!el || inView) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '500px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  useEffect(() => {
+    if (!inView) return;
     let cancelled = false;
     async function loadWishes() {
       try {
@@ -64,7 +83,7 @@ export function WishWindFooter() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [inView]);
 
   const handleReleaseWish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +122,7 @@ export function WishWindFooter() {
   const activeWish = wishes.find((w) => w.id === activeWishId) ?? wishes[0] ?? null;
 
   return (
-    <footer className="relative bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-10 overflow-hidden">
+    <footer ref={footerRef} className="relative bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-10 overflow-hidden">
       <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
         <div className="relative rounded-[2.2rem] bg-gradient-to-b from-[#FFB800]/35 via-[#FFF8E7]/70 to-[#FFF8E7]/90 backdrop-blur-md border border-[#FFFDF5]/85 p-5 sm:p-9 shadow-[0_20px_60px_rgba(146,64,14,0.12)] overflow-hidden">
           {/* Tall Responsive Floating Wish Seeds Sky (Visible & Clickable on Mobile & Desktop) */}

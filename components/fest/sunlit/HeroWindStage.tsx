@@ -118,12 +118,12 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           <div className="inline-flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-full bg-[#FFF8E7]/75 backdrop-blur-md border border-[#F59E0B]/30 text-xs font-body font-semibold text-[#3D2409] shadow-sm">
             <span className="inline-flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-[#E62E2D]" />
-              Dec 15–19, 2026
+              Dec 21-22 2026
             </span>
             <span className="text-[#9A5B13]/40">•</span>
             <span className="inline-flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#569E26]" />
-              Wafa Campus, Pang South, Malappuram
+              Markaz Campus, Athavanad, Malappuram
             </span>
           </div>
 
@@ -168,10 +168,10 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
 
         {/* Gentle Scroll Cue */}
         <motion.a
-          href="#about"
+          href="#philosophy"
           onClick={(e) => {
             e.preventDefault();
-            document.querySelector('#about')?.scrollIntoView({ behavior: 'smooth' });
+            document.querySelector('#philosophy')?.scrollIntoView({ behavior: 'smooth' });
           }}
           initial={{ opacity: 0 }}
           animate={ready ? { opacity: 1 } : { opacity: 0 }}

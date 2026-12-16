@@ -142,6 +142,10 @@ export function FestProvider({ children }: { children: ReactNode }) {
   // 1. Live Heartbeat (every 10s): automatically updates countdowns, deadline tiers (Normal -> Fine -> Super Fine -> Locked) without page reload
   useEffect(() => {
     const timer = setInterval(() => {
+      // Skip unnecessary full-tree re-renders in background tabs or on the public homepage
+      if (document.visibilityState !== 'visible' || window.location.pathname === '/') {
+        return;
+      }
       setTimeTick(Date.now());
     }, 10000);
     return () => clearInterval(timer);
