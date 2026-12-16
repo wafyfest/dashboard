@@ -43,6 +43,8 @@ import {
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import {
   isValidYouTubeUrl,
+  isValidPreFestSubmissionUrl,
+  allowsExternalSubmissionLink,
   getYouTubeEmbedUrl,
   YOUTUBE_UI
 } from '@/lib/utils/youtube';
@@ -343,8 +345,13 @@ export function PreFestEventsCollegeTab({
     }
 
     const trimmedUrl = youtubeInputUrl.trim();
-    if (!isValidYouTubeUrl(trimmedUrl)) {
-      setSubmitError('Please enter a valid YouTube video URL (e.g. https://www.youtube.com/watch?v=... or https://youtu.be/...)');
+    const allowsExternalLink = allowsExternalSubmissionLink(submissionModalTarget.item);
+    if (!isValidPreFestSubmissionUrl(trimmedUrl, submissionModalTarget.item)) {
+      setSubmitError(
+        allowsExternalLink
+          ? 'Please enter a valid submission link starting with http:// or https://'
+          : 'Please enter a valid YouTube video URL (e.g. https://www.youtube.com/watch?v=... or https://youtu.be/...)'
+      );
       return;
     }
 
@@ -851,23 +858,36 @@ export function PreFestEventsCollegeTab({
                       {isRegistered ? (
                         slotSub?.url ? (
                           <div className="inline-flex flex-col items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setWatchModalVideo({
-                                  url: slotSub.url,
-                                  itemName: slotParticipant
-                                    ? `${item.name_eng || item.name || 'Event Video'} (${slotParticipant.full_name || slotParticipant.name || (slotChest ? `#${slotChest}` : '')})`
-                                    : (item.name_eng || item.name || 'Event Video'),
-                                  itemCode: item.item_code || item.code || ''
-                                });
-                              }}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition-all cursor-pointer shadow-2xs"
-                              title="Watch Submitted Video"
-                            >
-                              <YouTubeIcon className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                              <span>Watch Video</span>
-                            </button>
+                            {isValidYouTubeUrl(slotSub.url) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWatchModalVideo({
+                                    url: slotSub.url,
+                                    itemName: slotParticipant
+                                      ? `${item.name_eng || item.name || 'Event Video'} (${slotParticipant.full_name || slotParticipant.name || (slotChest ? `#${slotChest}` : '')})`
+                                      : (item.name_eng || item.name || 'Event Video'),
+                                    itemCode: item.item_code || item.code || ''
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 transition-all cursor-pointer shadow-2xs"
+                                title="Watch Submitted Video"
+                              >
+                                <YouTubeIcon className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                                <span>Watch Video</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={slotSub.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 transition-all shadow-2xs"
+                                title="Open Submitted Link"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                                <span>Open Link</span>
+                              </a>
+                            )}
                             <span
                               className={`px-1.5 py-0.2 rounded text-[9.5px] font-semibold border ${slotSub.status === 'late'
                                 ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
@@ -1016,12 +1036,25 @@ export function PreFestEventsCollegeTab({
         </Table>
       </CardContent>
 
-      {/* YouTube Submission Modal with live URL validation & embed preview */}
+      {/* YouTube / Link Submission Modal with live URL validation & embed preview */}
+      {(() => {
+        const modalAllowsExternalLink = submissionModalTarget
+          ? allowsExternalSubmissionLink(submissionModalTarget.item)
+          : false;
+        const isModalUrlValid = submissionModalTarget
+          ? isValidPreFestSubmissionUrl(youtubeInputUrl, submissionModalTarget.item)
+          : false;
+
+        return (
       <Modal
         isOpen={Boolean(submissionModalTarget)}
         onClose={() => setSubmissionModalTarget(null)}
-        title={`Submit YouTube Link: ${submissionModalTarget?.item.item_code || ''} - ${submissionModalTarget?.item.name_eng || submissionModalTarget?.item.name || ''}`}
-        description="Provide a public or unlisted YouTube video link for this pre-fest submission."
+        title={`${modalAllowsExternalLink ? 'Submit Link' : 'Submit YouTube Link'}: ${submissionModalTarget?.item.item_code || ''} - ${submissionModalTarget?.item.name_eng || submissionModalTarget?.item.name || ''}`}
+        description={
+          modalAllowsExternalLink
+            ? 'Provide a public submission link (Google Drive, website, or YouTube) for this pre-fest event.'
+            : 'Provide a public or unlisted YouTube video link for this pre-fest submission.'
+        }
         maxWidth="lg"
       >
         {submissionModalTarget && (
@@ -1029,14 +1062,25 @@ export function PreFestEventsCollegeTab({
             {/* Guidelines banner */}
             <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 space-y-1">
               <div className="font-heading font-bold flex items-center gap-1.5">
-                <YouTubeIcon className="w-3.5 h-3.5 text-rose-500" />
-                <span>YouTube Submission Guidelines</span>
+                {modalAllowsExternalLink ? (
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                ) : (
+                  <YouTubeIcon className="w-3.5 h-3.5 text-rose-500" />
+                )}
+                <span>{modalAllowsExternalLink ? 'Submission Link Guidelines' : 'YouTube Submission Guidelines'}</span>
               </div>
-              <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
-                <li>Ensure the video privacy is set to <strong>Public</strong> or <strong>Unlisted</strong> (not Private).</li>
-                <li>Link formats supported: <code>youtube.com/watch?v=...</code>, <code>youtu.be/...</code>, or <code>youtube.com/shorts/...</code></li>
-                <li>The preview below must load your video before clicking Submit.</li>
-              </ul>
+              {modalAllowsExternalLink ? (
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                  <li>Enter a valid <code>https://</code> or <code>http://</code> link to your Brand Building submission.</li>
+                  <li>Ensure access is set to <strong>Anyone with the link can view</strong> before clicking Submit.</li>
+                </ul>
+              ) : (
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                  <li>Ensure the video privacy is set to <strong>Public</strong> or <strong>Unlisted</strong> (not Private).</li>
+                  <li>Link formats supported: <code>youtube.com/watch?v=...</code>, <code>youtu.be/...</code>, or <code>youtube.com/shorts/...</code></li>
+                  <li>The preview below must load your video before clicking Submit.</li>
+                </ul>
+              )}
             </div>
 
             {/* Enrolled participant / roster */}
@@ -1053,31 +1097,35 @@ export function PreFestEventsCollegeTab({
               </span>
             </div>
 
-            {/* YouTube URL input */}
+            {/* Submission URL input */}
             <div className="space-y-1.5">
               <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)]">
-                {YOUTUBE_UI.FIELD_LABEL} <span className="text-rose-500">*</span>
+                {modalAllowsExternalLink ? 'Submission Link' : YOUTUBE_UI.FIELD_LABEL} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="url"
                 required
                 disabled={Boolean(submissionModalTarget.isLocked) || !linkScheduleStatus.canSubmitLink}
-                placeholder={YOUTUBE_UI.PLACEHOLDER}
+                placeholder={modalAllowsExternalLink ? 'https://...' : YOUTUBE_UI.PLACEHOLDER}
                 value={youtubeInputUrl}
                 onChange={e => setYoutubeInputUrl(e.target.value)}
                 className="w-full px-3 py-2 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] font-mono placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 disabled:opacity-50 disabled:cursor-not-allowed"
               />
             </div>
 
-            {/* Live YouTube embed preview */}
+            {/* Live link / YouTube embed preview */}
             {youtubeInputUrl.trim() && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-heading font-semibold text-[var(--text-secondary)]">Video Preview:</span>
-                  {isValidYouTubeUrl(youtubeInputUrl) ? (
+                  <span className="font-heading font-semibold text-[var(--text-secondary)]">
+                    {modalAllowsExternalLink && !isValidYouTubeUrl(youtubeInputUrl) ? 'Link Check:' : 'Video Preview:'}
+                  </span>
+                  {isModalUrlValid ? (
                     <Badge variant="success" size="sm" className="text-[10px]">Valid Link</Badge>
                   ) : (
-                    <Badge variant="destructive" size="sm" className="text-[10px]">Invalid YouTube URL</Badge>
+                    <Badge variant="destructive" size="sm" className="text-[10px]">
+                      {modalAllowsExternalLink ? 'Invalid URL' : 'Invalid YouTube URL'}
+                    </Badge>
                   )}
                 </div>
 
@@ -1091,9 +1139,26 @@ export function PreFestEventsCollegeTab({
                       className="w-full h-full border-0"
                     />
                   </div>
+                ) : modalAllowsExternalLink && isModalUrlValid ? (
+                  <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-emerald-800 dark:text-emerald-200 font-medium">
+                      External submission link is valid and ready to submit.
+                    </span>
+                    <a
+                      href={youtubeInputUrl.trim()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Test Link</span>
+                    </a>
+                  </div>
                 ) : (
                   <div className="p-4 rounded-xl border border-dashed border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
-                    Enter a valid YouTube URL to see the live video preview.
+                    {modalAllowsExternalLink
+                      ? 'Enter a valid http:// or https:// URL to submit.'
+                      : 'Enter a valid YouTube URL to see the live video preview.'}
                   </div>
                 )}
               </div>
@@ -1148,15 +1213,17 @@ export function PreFestEventsCollegeTab({
                 type="submit"
                 variant="saffron"
                 size="sm"
-                disabled={isSubmittingLink || Boolean(submissionModalTarget.isLocked) || !isValidYouTubeUrl(youtubeInputUrl) || !linkScheduleStatus.canSubmitLink}
+                disabled={isSubmittingLink || Boolean(submissionModalTarget.isLocked) || !isModalUrlValid || !linkScheduleStatus.canSubmitLink}
                 className="font-heading font-bold"
               >
-                {isSubmittingLink ? 'Saving...' : submissionModalTarget.isLocked ? 'Event Locked' : YOUTUBE_UI.BUTTON_SUBMIT}
+                {isSubmittingLink ? 'Saving...' : submissionModalTarget.isLocked ? 'Event Locked' : modalAllowsExternalLink ? 'Submit Link' : YOUTUBE_UI.BUTTON_SUBMIT}
               </Button>
             </div>
           </form>
         )}
       </Modal>
+        );
+      })()}
 
       {/* Watch Video Modal */}
       <Modal

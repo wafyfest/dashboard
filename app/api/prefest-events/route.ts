@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { createClient } from '@supabase/supabase-js';
-import { isValidYouTubeUrl } from '@/lib/utils/youtube';
+import { allowsExternalSubmissionLink, isValidPreFestSubmissionUrl } from '@/lib/utils/youtube';
 import { evaluateEventDeadlineSetting, evaluateLinkSubmissionDeadline } from '@/lib/utils/istDate';
 
 export const runtime = 'nodejs';
@@ -433,14 +433,7 @@ export async function POST(req: NextRequest) {
 
       const cleanUrl = String(youtube_url || '').trim();
       if (!cleanUrl) {
-        return NextResponse.json({ error: 'YouTube video link is required.' }, { status: 400 });
-      }
-
-      // Validate URL format
-      if (!isValidYouTubeUrl(cleanUrl)) {
-        return NextResponse.json({
-          error: 'Please enter a valid YouTube video link (e.g. https://www.youtube.com/watch?v=... or https://youtu.be/...)'
-        }, { status: 400 });
+        return NextResponse.json({ error: 'Submission link is required.' }, { status: 400 });
       }
 
       // Verify registration exists
@@ -459,21 +452,32 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: You cannot submit for another college.' }, { status: 403 });
       }
 
+      // Resolve event row so item-level exceptions (e.g. Brand Building, item_id 85) can bypass YouTube-only validation
+      let eventQuery = auth.db.from('events').select('id, item_id, item_code, is_link_locked');
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reg.event_id)) {
+        eventQuery = eventQuery.eq('id', reg.event_id);
+      } else if (!isNaN(Number(reg.event_id))) {
+        eventQuery = eventQuery.eq('item_id', Number(reg.event_id));
+      } else {
+        eventQuery = eventQuery.eq('id', reg.event_id);
+      }
+      const { data: eventRow } = await eventQuery.maybeSingle();
+
+      // Validate URL format (skip YouTube-only restriction for exempted item_ids such as 85)
+      const eventIdentifier = eventRow ?? (!isNaN(Number(reg.event_id)) ? Number(reg.event_id) : null);
+      if (!isValidPreFestSubmissionUrl(cleanUrl, eventIdentifier)) {
+        return NextResponse.json({
+          error: allowsExternalSubmissionLink(eventIdentifier)
+            ? 'Please enter a valid http:// or https:// submission link.'
+            : 'Please enter a valid YouTube video link (e.g. https://www.youtube.com/watch?v=... or https://youtu.be/...)'
+        }, { status: 400 });
+      }
+
       // Check YouTube submission deadlines and event lock status if not admin
       let currentLinkEval: any = null;
       let activeDlSetting: any = null;
       if (auth.role !== 'admin') {
         // 0. Verify Dedicated Link Lock Status (Completely decoupled from event registration locks)
-        let eventQuery = auth.db.from('events').select('id, item_id, item_code, is_link_locked');
-        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reg.event_id)) {
-          eventQuery = eventQuery.eq('id', reg.event_id);
-        } else if (!isNaN(Number(reg.event_id))) {
-          eventQuery = eventQuery.eq('item_id', Number(reg.event_id));
-        } else {
-          eventQuery = eventQuery.eq('id', reg.event_id);
-        }
-        const { data: eventRow } = await eventQuery.maybeSingle();
-
         // Check matrix entry lock override for link submission
         let entryLock: { is_link_open: boolean | null } | null = null;
         if (eventRow?.item_id) {
