@@ -127,6 +127,11 @@ export function WishWindFooter() {
         <div className="relative rounded-[2.2rem] bg-gradient-to-b from-[#FFB800]/35 via-[#FFF8E7]/70 to-[#FFF8E7]/90 backdrop-blur-md border border-[#FFFDF5]/85 p-5 sm:p-9 shadow-[0_20px_60px_rgba(146,64,14,0.12)] overflow-hidden">
           {/* Tall Responsive Floating Wish Seeds Sky (Visible & Clickable on Mobile & Desktop) */}
           <div className="relative h-80 sm:h-96 w-full rounded-3xl bg-gradient-to-t from-[#FFB800]/25 via-[#FFE082]/30 to-[#FFF8E7]/55 border border-[#F59E0B]/25 overflow-hidden mb-7">
+            {/* Soft top fade-out veil so seeds dissolve gently near the top edge */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#FCECC0] via-[#FCECC0]/60 to-transparent z-30"
+            />
             {loadingWishes ? (
               <div className="h-full flex items-center justify-center text-xs font-body text-[#78440E] gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -150,17 +155,18 @@ export function WishWindFooter() {
                     key={wish.id}
                     type="button"
                     onClick={() => setActiveWishId(wish.id)}
-                    initial={{ y: 260, opacity: 0 }}
+                    initial={{ y: 40, opacity: 0 }}
                     animate={{
-                      y: [260, -40],
+                      y: [40, -340],
                       x: [0, 12, -10, 8, 0],
-                      opacity: [0, 1, 1, 0.9, 0],
+                      opacity: [0, 1, 1, 0],
                     }}
                     transition={{
                       duration: wish.duration,
                       delay: wish.delay,
                       repeat: Infinity,
                       ease: 'linear',
+                      times: [0, 0.12, 0.68, 1],
                     }}
                     style={{ left: `${wish.xPercent}%` }}
                     aria-label={`Read dua from ${wish.author}`}

@@ -11,8 +11,8 @@ gsap.registerPlugin(ScrollTrigger);
 
 const MARQUEE_ITEMS = [
   { label: '14th Edition • WSF & CIC', accent: '#E62E2D' },
-  { label: '23 Participating Wafy Colleges • 689 Participants', accent: '#569E26' },
-  { label: '93 Curated Events • 1,593 Entries', accent: '#D97706' },
+  { label: '23 Wafy & 26 Wafiyya Colleges • 1,585 Participants', accent: '#569E26' },
+  { label: '190 Curated Events • 3,278 Entries', accent: '#D97706' },
   { label: 'Expo: Live Art & Vibe in Values', accent: '#3F7D18' },
   { label: 'On-Stage: Dec 21–23, 2026 • Markaz Campus, Valanchery', accent: '#E62E2D' },
   { label: 'Convocation & Award Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },

@@ -44,7 +44,7 @@ export function FestExpoSection() {
                   Expo
                 </h3>
                 <p className="mt-1.5 font-body text-xs text-[#5C3811] leading-relaxed">
-                  Curated campus pavilions, literary displays, and creative showcases open throughout the fest.
+                  Exclusive showcase for Foundation students—curated campus pavilions, literary displays, and creative exhibits open throughout the fest.
                 </p>
               </div>
             </div>
@@ -54,10 +54,10 @@ export function FestExpoSection() {
               <div>
                 <span className="inline-flex items-center gap-2 text-xs font-body font-bold uppercase tracking-wider text-[#3F7D18] mb-2">
                   <Palette className="w-4 h-4" />
-                  02 • Live Art
+                  02 • Students &amp; Alumni
                 </span>
                 <h3 className="font-display font-bold text-2xl text-[#2D1B06]">
-                  Students &amp; Alumni
+                  Live Art
                 </h3>
                 <p className="mt-1.5 font-body text-xs text-[#5C3811] leading-relaxed">
                   Live canvas, calligraphy, and visual storytelling creations across generations.
@@ -70,10 +70,10 @@ export function FestExpoSection() {
               <div>
                 <span className="inline-flex items-center gap-2 text-xs font-body font-bold uppercase tracking-wider text-[#E62E2D] mb-2">
                   <HeartHandshake className="w-4 h-4" />
-                  03 • Campaign Setting
+                  03 • Vibe in Values
                 </span>
                 <h3 className="font-display font-bold text-2xl text-[#2D1B06]">
-                  Vibe in Values
+                  Campaign Setting
                 </h3>
                 <p className="mt-1.5 font-body text-xs text-[#5C3811] leading-relaxed">
                   Interactive thematic installations celebrating ethics, harmony, and purpose.

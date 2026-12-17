@@ -8,11 +8,11 @@ export const revalidate = 60;
 
 const CLOUD_TEMPLATES = [
   {
-    id: 'aliya',
-    title: 'Aliya',
-    malayalam: 'ആലിയ',
-    phases: ['aliya'],
-    description: 'Senior collegiate competitions in classical Arabic, oratory, research, and fine arts.',
+    id: 'foundation',
+    title: 'Foundation',
+    malayalam: 'ഫൗണ്ടേഷൻ',
+    phases: ['foundation'],
+    description: 'Emerging talent across Qira’at, poetry, storytelling, and foundational arts.',
     blobShape: 'rounded-[48%_52%_58%_42%/44%_56%_44%_56%]',
   },
   {
@@ -24,11 +24,11 @@ const CLOUD_TEMPLATES = [
     blobShape: 'rounded-[54%_46%_44%_56%/52%_42%_58%_48%]',
   },
   {
-    id: 'foundation',
-    title: 'Foundation',
-    malayalam: 'ഫൗണ്ടേഷൻ',
-    phases: ['foundation'],
-    description: 'Emerging talent across Qira’at, poetry, storytelling, and foundational arts.',
+    id: 'aliya',
+    title: 'Aliya',
+    malayalam: 'ആലിയ',
+    phases: ['aliya'],
+    description: 'Senior collegiate competitions in classical Arabic, oratory, research, and fine arts.',
     blobShape: 'rounded-[44%_56%_50%_50%/56%_46%_54%_44%]',
   },
   {
