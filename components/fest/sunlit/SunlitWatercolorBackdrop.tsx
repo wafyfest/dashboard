@@ -505,7 +505,7 @@ export function SunlitWatercolorBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none opacity-60 mix-blend-normal"
+      className="fixed inset-0 z-0 pointer-events-none opacity-85 mix-blend-normal"
     >
       <canvas ref={bgRef} className="absolute inset-0 w-full h-full block" />
       <canvas ref={fgRef} className="absolute inset-0 w-full h-full block" />
