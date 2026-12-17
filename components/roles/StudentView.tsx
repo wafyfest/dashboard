@@ -103,67 +103,67 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     if (portalThemePreset === 'sunlit') {
       return theme === 'dark'
         ? ({
-            '--sp-canvas': '#09090B',
-            '--sp-surface': '#141418',
-            '--sp-subtle': '#1F1F26',
-            '--sp-ink': '#FAFAFA',
-            '--sp-emerald': '#D97706',
-            '--sp-emerald-hover': '#B45309',
-            '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
-            '--sp-emerald-text': '#FBBF24',
-            '--sp-border': 'rgba(255, 255, 255, 0.1)',
-          } as React.CSSProperties)
+          '--sp-canvas': '#09090B',
+          '--sp-surface': '#141418',
+          '--sp-subtle': '#1F1F26',
+          '--sp-ink': '#FAFAFA',
+          '--sp-emerald': '#D97706',
+          '--sp-emerald-hover': '#B45309',
+          '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
+          '--sp-emerald-text': '#FBBF24',
+          '--sp-border': 'rgba(255, 255, 255, 0.1)',
+        } as React.CSSProperties)
         : ({
-            '--sp-canvas': '#FFF8E7',
-            '--sp-surface': '#FFFDF5',
-            '--sp-subtle': '#FEF3C7',
-            '--sp-ink': '#2D1B06',
-            '--sp-emerald': '#D97706',
-            '--sp-emerald-hover': '#B45309',
-            '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
-            '--sp-emerald-text': '#92400E',
-            '--sp-border': 'rgba(245, 158, 11, 0.28)',
-          } as React.CSSProperties);
+          '--sp-canvas': '#FFF8E7',
+          '--sp-surface': '#FFFDF5',
+          '--sp-subtle': '#FEF3C7',
+          '--sp-ink': '#2D1B06',
+          '--sp-emerald': '#D97706',
+          '--sp-emerald-hover': '#B45309',
+          '--sp-emerald-soft': 'rgba(245, 158, 11, 0.14)',
+          '--sp-emerald-text': '#92400E',
+          '--sp-border': 'rgba(245, 158, 11, 0.28)',
+        } as React.CSSProperties);
     }
     if (portalThemePreset === 'emerald') {
       return theme === 'dark'
         ? ({
-            '--sp-canvas': '#09090B',
-            '--sp-surface': '#121816',
-            '--sp-subtle': '#1A2420',
-            '--sp-ink': '#ECFDF5',
-            '--sp-emerald': '#10B981',
-            '--sp-emerald-hover': '#059669',
-            '--sp-emerald-soft': 'rgba(16, 185, 129, 0.14)',
-            '--sp-emerald-text': '#6EE7B7',
-            '--sp-border': 'rgba(255, 255, 255, 0.1)',
-          } as React.CSSProperties)
+          '--sp-canvas': '#09090B',
+          '--sp-surface': '#121816',
+          '--sp-subtle': '#1A2420',
+          '--sp-ink': '#ECFDF5',
+          '--sp-emerald': '#10B981',
+          '--sp-emerald-hover': '#059669',
+          '--sp-emerald-soft': 'rgba(16, 185, 129, 0.14)',
+          '--sp-emerald-text': '#6EE7B7',
+          '--sp-border': 'rgba(255, 255, 255, 0.1)',
+        } as React.CSSProperties)
         : undefined;
     }
     if (portalThemePreset === 'blue') {
       return theme === 'dark'
         ? ({
-            '--sp-canvas': '#09090B',
-            '--sp-surface': '#111622',
-            '--sp-subtle': '#192133',
-            '--sp-ink': '#F8FAFC',
-            '--sp-emerald': '#3B82F6',
-            '--sp-emerald-hover': '#2563EB',
-            '--sp-emerald-soft': 'rgba(59, 130, 246, 0.16)',
-            '--sp-emerald-text': '#93C5FD',
-            '--sp-border': 'rgba(255, 255, 255, 0.1)',
-          } as React.CSSProperties)
+          '--sp-canvas': '#09090B',
+          '--sp-surface': '#111622',
+          '--sp-subtle': '#192133',
+          '--sp-ink': '#F8FAFC',
+          '--sp-emerald': '#3B82F6',
+          '--sp-emerald-hover': '#2563EB',
+          '--sp-emerald-soft': 'rgba(59, 130, 246, 0.16)',
+          '--sp-emerald-text': '#93C5FD',
+          '--sp-border': 'rgba(255, 255, 255, 0.1)',
+        } as React.CSSProperties)
         : ({
-            '--sp-canvas': '#F5F8FC',
-            '--sp-surface': '#FFFFFF',
-            '--sp-subtle': '#E8EFFA',
-            '--sp-ink': '#0F172A',
-            '--sp-emerald': '#1D4ED8',
-            '--sp-emerald-hover': '#1E40AF',
-            '--sp-emerald-soft': 'rgba(29, 78, 216, 0.1)',
-            '--sp-emerald-text': '#1E3A8A',
-            '--sp-border': 'rgba(29, 78, 216, 0.16)',
-          } as React.CSSProperties);
+          '--sp-canvas': '#F5F8FC',
+          '--sp-surface': '#FFFFFF',
+          '--sp-subtle': '#E8EFFA',
+          '--sp-ink': '#0F172A',
+          '--sp-emerald': '#1D4ED8',
+          '--sp-emerald-hover': '#1E40AF',
+          '--sp-emerald-soft': 'rgba(29, 78, 216, 0.1)',
+          '--sp-emerald-text': '#1E3A8A',
+          '--sp-border': 'rgba(29, 78, 216, 0.16)',
+        } as React.CSSProperties);
     }
     return undefined;
   }, [portalThemePreset, theme]);
@@ -451,10 +451,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
             Number(r.rank) === 1
               ? '1st Prize'
               : Number(r.rank) === 2
-              ? '2nd Prize'
-              : Number(r.rank) === 3
-              ? '3rd Prize'
-              : (r as any).prize || 'Merit',
+                ? '2nd Prize'
+                : Number(r.rank) === 3
+                  ? '3rd Prize'
+                  : (r as any).prize || 'Merit',
         }));
 
       return {
@@ -582,7 +582,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         title: '14th State Wafy Wafiyya Arts Fest Student Portal',
         text: 'Track my events, results, and celebration posters live on the 14th State Wafy Wafiyya Arts Fest portal!',
         url: window.location.href,
-      }).catch(() => {});
+      }).catch(() => { });
     } else {
       navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
@@ -592,7 +592,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
   const handleCopyIdentifier = (type: 'chest' | 'cic', value: string) => {
     if (!value || value === '—') return;
-    navigator.clipboard.writeText(value).catch(() => {});
+    navigator.clipboard.writeText(value).catch(() => { });
     setCopiedField(type);
     setTimeout(() => setCopiedField(null), 1800);
   };
@@ -680,10 +680,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
               {activeTab === 'schedule'
                 ? 'My Schedule'
                 : activeTab === 'my_results'
-                ? 'My Results'
-                : activeTab === 'results'
-                ? 'Results & Trophy'
-                : 'Profile'}
+                  ? 'My Results'
+                  : activeTab === 'results'
+                    ? 'Results & Trophy'
+                    : 'Profile'}
             </h1>
           </div>
         )}
@@ -816,8 +816,8 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                           (userAfflNo
                             ? loggedInStudent?.college_name || `College #${userAfflNo}`
                             : loggedInStudent
-                            ? 'Student College'
-                            : 'Open Fest Showcase')}
+                              ? 'Student College'
+                              : 'Open Fest Showcase')}
                       </span>
                     </span>
 
@@ -1201,11 +1201,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                           key={opt.id}
                           type="button"
                           onClick={() => handleSelectColorTheme(opt.id)}
-                          className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                            active
+                          className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${active
                               ? 'bg-[var(--sp-emerald-soft)] border-[var(--sp-emerald)] text-[var(--sp-emerald-text)] shadow-xs'
                               : 'bg-[var(--sp-subtle)]/50 border-[var(--sp-border)] text-[var(--text-secondary)] hover:text-[var(--sp-ink)]'
-                          }`}
+                            }`}
                         >
                           <span className={`w-2.5 h-2.5 rounded-full ${opt.swatch} shrink-0`} />
                           <span>{opt.label}</span>
@@ -1263,7 +1262,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                       </span>
                       <div>
                         <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">Sign In with CIC Number</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">Access personal schedule &amp; hall ticket</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">Access personal schedule &amp; results</div>
                       </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />

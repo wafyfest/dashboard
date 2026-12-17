@@ -20,6 +20,7 @@ import { SeedCloudCategories } from '@/components/fest/sunlit/SeedCloudCategorie
 import { LiveHorizonBoard } from '@/components/fest/sunlit/LiveHorizonBoard';
 import { PhotoGalleryShowcase } from '@/components/fest/sunlit/PhotoGalleryShowcase';
 import { WishWindFooter } from '@/components/fest/sunlit/WishWindFooter';
+import { SunlitArcadeLauncher } from '@/components/fest/sunlit/SunlitArcadeLauncher';
 
 const CampusMapSection = dynamic(
   () => import('@/components/fest/sunlit/CampusMapSection').then((m) => m.CampusMapSection),
@@ -94,6 +95,9 @@ export function HomeClient({
           Fest Mood
         </span>
       </Link>
+
+      {/* Floating Sunlit Fest Arcade Launcher & Modal */}
+      <SunlitArcadeLauncher />
 
       {/* Unbroken Sunlit Vertical Wind-Stream */}
       <main className="relative z-10 flex-1">

@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { Student, College, Registration, FestSettings, HallTicketMode, Schedule, isScreeningEvent } from '../types/fest';
+import { Student, College, Registration, FestSettings, HallTicketMode, Schedule, Item, isScreeningEvent } from '../types/fest';
 
 interface GenerateAdmitCardOptions {
   student: Student;
@@ -10,6 +10,7 @@ interface GenerateAdmitCardOptions {
   chestNo: string;
   hallTicketMode?: HallTicketMode;
   schedules?: Schedule[];
+  items?: Item[];
 }
 
 // In-memory caches
@@ -320,7 +321,8 @@ export async function generateAdmitCardPdf({
   festSettings,
   chestNo,
   hallTicketMode,
-  schedules
+  schedules,
+  items
 }: GenerateAdmitCardOptions): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -551,13 +553,25 @@ export async function generateAdmitCardPdf({
   doc.text('Signature of Principal', photoX + photoW / 2, 144.5, { align: 'center' });
 
   // 6. Registered Events Table
-  const screeningFilteredRegs = registrations.filter(
-    r => !isScreeningEvent(r.item) || r.screening_status === 'qualified'
-  );
+  const itemsById = new Map<number, Item>();
+  for (const it of items || []) {
+    const idNum = Number(it.item_id ?? it.id);
+    if (!Number.isNaN(idNum)) itemsById.set(idNum, it);
+  }
+
+  const screeningFilteredRegs = registrations.filter(r => {
+    const item = r.item || itemsById.get(Number(r.item_id));
+    const isScreening =
+      isScreeningEvent(item) ||
+      Boolean((r as any).is_screening) ||
+      (item?.mode || (r as any).mode || '').toLowerCase().trim() === 'screening';
+    return !isScreening || String(r.screening_status || '').trim().toLowerCase() === 'qualified';
+  });
   const modeRegs = activeMode === 'both'
     ? screeningFilteredRegs
     : screeningFilteredRegs.filter(r => {
-        const m = (r.item?.mode || (r as any).mode || '').toLowerCase().trim();
+        const item = r.item || itemsById.get(Number(r.item_id));
+        const m = (item?.mode || (r as any).mode || '').toLowerCase().trim();
         const isOnstage = m === 'onstage' || m === 'on_stage' || m === 'on stage';
         return activeMode === 'onstage' ? isOnstage : !isOnstage;
       });
@@ -573,16 +587,25 @@ export async function generateAdmitCardPdf({
     }
   }
 
+  const showScheduleColumn = activeMode !== 'onstage';
+
   const evtTableX = 15;
   const evtHeaderY = 153;
   const evtHeaderH = 9;
-  const cols = [
-    { label: 'Sl No', width: 16, align: 'center' as const },
-    { label: 'Code', width: 23, align: 'center' as const },
-    { label: 'Item', width: 62, align: 'center' as const },
-    { label: 'Date & Time', width: 48, align: 'center' as const },
-    { label: 'Sign', width: 31, align: 'center' as const },
-  ]; // total = 180 mm
+  const cols = showScheduleColumn
+    ? [
+        { label: 'Sl No', width: 16, align: 'center' as const },
+        { label: 'Code', width: 23, align: 'center' as const },
+        { label: 'Item', width: 62, align: 'center' as const },
+        { label: 'Date & Time', width: 48, align: 'center' as const },
+        { label: 'Sign', width: 31, align: 'center' as const },
+      ]
+    : [
+        { label: 'Sl No', width: 18, align: 'center' as const },
+        { label: 'Code', width: 26, align: 'center' as const },
+        { label: 'Item', width: 100, align: 'center' as const },
+        { label: 'Sign', width: 36, align: 'center' as const },
+      ]; // total = 180 mm
 
   // Dark header bar
   doc.setFillColor(64, 71, 78);
@@ -620,12 +643,14 @@ export async function generateAdmitCardPdf({
     doc.text('No registered events for this category.', centerX, ry + 6.2, { align: 'center' });
   } else {
     const scheduleByItemId = new Map<number, Schedule>();
-    for (const s of schedules || []) {
-      const id = Number(s.item_id);
-      if (!id) continue;
-      const existing = scheduleByItemId.get(id);
-      if (!existing || (!(existing.starting || existing.scheduled_start) && (s.starting || s.scheduled_start))) {
-        scheduleByItemId.set(id, s);
+    if (showScheduleColumn) {
+      for (const s of schedules || []) {
+        const id = Number(s.item_id);
+        if (!id) continue;
+        const existing = scheduleByItemId.get(id);
+        if (!existing || (!(existing.starting || existing.scheduled_start) && (s.starting || s.scheduled_start))) {
+          scheduleByItemId.set(id, s);
+        }
       }
     }
 
@@ -638,29 +663,31 @@ export async function generateAdmitCardPdf({
       const itemName = reg.item?.name_eng || reg.item?.name || `Event #${reg.item_id}`;
 
       let timeStr = '';
-      const regAny = reg as any;
-      const itemIdNum = Number(reg.item_id || reg.item?.item_id);
-      const sched = regAny.schedule || scheduleByItemId.get(itemIdNum);
-      const rawStart = sched?.starting || sched?.scheduled_start;
-      if (rawStart) {
-        try {
-          const d = new Date(rawStart);
-          if (!Number.isNaN(d.getTime())) {
-            const parts = new Intl.DateTimeFormat('en-GB', {
-              timeZone: 'Asia/Kolkata',
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true,
-            }).formatToParts(d);
-            const getPart = (t: string) => parts.find(p => p.type === t)?.value || '';
-            const dayPeriod = getPart('dayPeriod').toUpperCase();
-            timeStr = `${getPart('day')}/${getPart('month')}/${getPart('year')} ${getPart('hour')}:${getPart('minute')} ${dayPeriod}`;
+      if (showScheduleColumn) {
+        const regAny = reg as any;
+        const itemIdNum = Number(reg.item_id || reg.item?.item_id);
+        const sched = regAny.schedule || scheduleByItemId.get(itemIdNum);
+        const rawStart = sched?.starting || sched?.scheduled_start;
+        if (rawStart) {
+          try {
+            const d = new Date(rawStart);
+            if (!Number.isNaN(d.getTime())) {
+              const parts = new Intl.DateTimeFormat('en-GB', {
+                timeZone: 'Asia/Kolkata',
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              }).formatToParts(d);
+              const getPart = (t: string) => parts.find(p => p.type === t)?.value || '';
+              const dayPeriod = getPart('dayPeriod').toUpperCase();
+              timeStr = `${getPart('day')}/${getPart('month')}/${getPart('year')} ${getPart('hour')}:${getPart('minute')} ${dayPeriod}`;
+            }
+          } catch {
+            timeStr = '';
           }
-        } catch {
-          timeStr = '';
         }
       }
 
@@ -683,12 +710,15 @@ export async function generateAdmitCardPdf({
       doc.text(itemCode, evtTableX + cols[0].width + cols[1].width / 2, yText, { align: 'center' });
       // Item
       const itemColX = evtTableX + cols[0].width + cols[1].width;
-      const truncatedItem = itemName.length > 32 ? itemName.slice(0, 29) + '...' : itemName;
+      const maxItemChars = showScheduleColumn ? 32 : 52;
+      const truncatedItem = itemName.length > maxItemChars ? itemName.slice(0, maxItemChars - 3) + '...' : itemName;
       doc.text(truncatedItem, itemColX + 3, yText, { align: 'left' });
-      // Date & Time
-      const dtColX = itemColX + cols[2].width;
-      if (timeStr) {
-        doc.text(timeStr, dtColX + cols[3].width / 2, yText, { align: 'center' });
+      // Date & Time (only for Off-Stage / Both)
+      if (showScheduleColumn) {
+        const dtColX = itemColX + cols[2].width;
+        if (timeStr) {
+          doc.text(timeStr, dtColX + cols[3].width / 2, yText, { align: 'center' });
+        }
       }
       // Sign column left blank for invigilator
     });

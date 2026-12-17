@@ -60,8 +60,8 @@ export function AdmitCardTable({
     }
 
     // Always refresh schedules from Supabase when not explicitly supplied by parent
-    // so newly updated event dates/times appear immediately on Hall Tickets.
-    if (propSchedules && propSchedules.length > 0) return;
+    // so newly updated event dates/times appear immediately on Off-Stage/Combined Hall Tickets.
+    if ((propSchedules && propSchedules.length > 0) || festSettings?.hall_ticket_mode === 'onstage') return;
     const client = createClient();
     if (!client) return;
     let cancelled = false;
@@ -77,7 +77,7 @@ export function AdmitCardTable({
     return () => {
       cancelled = true;
     };
-  }, [propSchedules]);
+  }, [propSchedules, festSettings?.hall_ticket_mode]);
 
   // Derive stable canonical chest number for each student
   const getChestNo = (student: Student): string => {
@@ -104,7 +104,11 @@ export function AdmitCardTable({
 
     const eligibleRegs = (registrations || []).filter(r => {
       const item = r.item || itemsById.get(Number(r.item_id));
-      if (isScreeningEvent(item) && r.screening_status !== 'qualified') {
+      const isScreening =
+        isScreeningEvent(item) ||
+        Boolean((r as any).is_screening) ||
+        (item?.mode || (r as any).mode || '').toLowerCase().trim() === 'screening';
+      if (isScreening && String(r.screening_status || '').trim().toLowerCase() !== 'qualified') {
         return false;
       }
       return true;
@@ -193,28 +197,39 @@ export function AdmitCardTable({
     try {
       setDownloadingId(student.id || `idx-${idx}`);
 
+      const itemsById = new Map<number, Item>();
+      const allItems = festService.getItems();
+      allItems.forEach(it => {
+        const idNum = Number(it.item_id ?? it.id);
+        if (!Number.isNaN(idNum)) itemsById.set(idNum, it);
+      });
+
       // Filter registrations specifically for this student matching active Hall Ticket mode, deduplicated by item
       const studentScopedRegs = modeFilteredRegistrations.filter(r => registrationContainsStudent(r, student, students));
       const seenItems = new Set<string | number>();
       const studentRegs: Registration[] = [];
       for (const r of studentScopedRegs) {
-        const key = r.item_id || r.item?.item_code || r.item?.id;
+        const resolvedItem = r.item || itemsById.get(Number(r.item_id));
+        const key = r.item_id || resolvedItem?.item_code || resolvedItem?.id;
         if (key && !seenItems.has(key)) {
           seenItems.add(key);
-          studentRegs.push(r);
+          studentRegs.push(resolvedItem && !r.item ? { ...r, item: resolvedItem } : r);
         }
       }
       const chestNo = getChestNo(student);
 
-      let schedulesForPdf = localSchedules.length > 0 ? localSchedules : festService.getSchedules();
-      if (schedulesForPdf.length === 0) {
-        const client = createClient();
-        if (client) {
-          const { data } = await client.from('schedules').select('*');
-          if (data && data.length > 0) {
-            festService.setStorage('schedules', data);
-            setLocalSchedules(data);
-            schedulesForPdf = data;
+      let schedulesForPdf: Schedule[] | undefined;
+      if (effectiveHallTicketMode !== 'onstage') {
+        schedulesForPdf = localSchedules.length > 0 ? localSchedules : festService.getSchedules();
+        if (schedulesForPdf.length === 0) {
+          const client = createClient();
+          if (client) {
+            const { data } = await client.from('schedules').select('*');
+            if (data && data.length > 0) {
+              festService.setStorage('schedules', data);
+              setLocalSchedules(data);
+              schedulesForPdf = data;
+            }
           }
         }
       }
@@ -226,7 +241,8 @@ export function AdmitCardTable({
         festSettings,
         chestNo,
         hallTicketMode: effectiveHallTicketMode,
-        schedules: schedulesForPdf
+        schedules: schedulesForPdf,
+        items: allItems
       });
 
       const cleanName = (student.name || student.full_name || 'student')
