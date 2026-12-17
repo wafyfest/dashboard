@@ -230,7 +230,7 @@ export function GentleAscentPreloader({ onComplete }: GentleAscentPreloaderProps
           ഇസ്ലാം: ലളിതം സുന്ദരം
         </p>
         <p className="font-display italic text-lg sm:text-xl text-[#3D2409]/80 mt-0.5">
-          Wafy State Arts Fest 2026
+          14th State Wafy Wafiyya Arts Fest
         </p>
         <div className="mt-3 w-28 h-[2px] rounded-full bg-[#3D2409]/15 overflow-hidden">
           <motion.div

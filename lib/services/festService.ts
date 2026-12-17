@@ -1227,7 +1227,7 @@ class FestService {
     const defaultRegIso = new Date(defaultRegMs).toISOString();
     const defaultSettings: FestSettings = {
       id: 1,
-      fest_name: '14TH WAFY ARTS FEST',
+      fest_name: '14TH STATE WAFY WAFIYYA ARTS FEST',
       reg_deadline: defaultRegIso,
       fine_deadline: defaultRegIso,
       volunteer_reg_locked: false,

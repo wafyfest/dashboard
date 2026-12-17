@@ -9,7 +9,7 @@ export function PhotoGalleryShowcase() {
   return (
     <section
       id="gallery"
-      className="relative py-16 sm:py-24 px-4 sm:px-6"
+      className="relative scroll-mt-24 py-16 sm:py-24 px-4 sm:px-6"
       aria-labelledby="photo-gallery-heading"
     >
       <div className="max-w-6xl mx-auto">
@@ -32,9 +32,8 @@ export function PhotoGalleryShowcase() {
               </h2>
 
               <p className="font-body text-sm sm:text-base text-[#4A2C0A] leading-relaxed max-w-xl">
-                Capture a quick selfie on your phone to instantly discover every stage performance,
-                prize moment, and campus snapshot you appear in—with zero public browsing of other
-                attendees&apos; photos.
+                Take a quick selfie on your phone to find every stage performance, prize moment,
+                and campus photo you appear in, without browsing of other attendees&apos; photos.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">

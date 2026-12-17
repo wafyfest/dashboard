@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import { Cormorant_Garamond, Plus_Jakarta_Sans, Noto_Sans_Malayalam, Anek_Malayalam, Caveat } from 'next/font/google';
 import './globals.css';
 import { FestProvider } from '@/lib/context/FestContext';
@@ -46,11 +47,12 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: '14th Wafy Arts Fest | Official Fest Management Portal',
-    template: '%s | 14th Wafy Arts Fest',
+    default: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
+    template: '%s | 14th State Wafy Wafiyya Arts Fest',
   },
-  description: 'Official enterprise management portal for the 14th Wafy Arts Fest, organized by Wafy Students Federation (WSF) under Coordination of Islamic Colleges (CIC). Featuring live stage calls, blind judging, hall tickets, and real-time tabulation.',
+  description: 'Official enterprise management portal for the 14th State Wafy Wafiyya Arts Fest, organized by Wafy Students Federation (WSF) under Coordination of Islamic Colleges (CIC). Featuring live stage calls, blind judging, hall tickets, and real-time tabulation.',
   keywords: [
+    '14th State Wafy Wafiyya Arts Fest',
     'Wafy Arts Fest',
     'WSF',
     'CIC',
@@ -76,13 +78,13 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: siteUrl,
-    siteName: '14th Wafy Arts Fest',
-    title: '14th Wafy Arts Fest | Official Fest Management Portal',
+    siteName: '14th State Wafy Wafiyya Arts Fest',
+    title: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC with live stage calls, blind judging, and instant hall tickets.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: '14th Wafy Arts Fest | Official Fest Management Portal',
+    title: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC.',
   },
   ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
@@ -105,8 +107,10 @@ export default function RootLayout({
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable} ${anekMalayalam.variable} ${caveat.variable}`}
       suppressHydrationWarning
     >
-      <head>
-        <script
+      <body className="min-h-screen flex flex-col antialiased bg-[var(--bg-page)] text-[var(--text-primary)] selection:bg-neutral-900 selection:text-white dark:selection:bg-white dark:selection:text-black transition-colors duration-150">
+        <Script
+          id="theme-preloader-init"
+          strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
@@ -126,8 +130,6 @@ export default function RootLayout({
             `,
           }}
         />
-      </head>
-      <body className="min-h-screen flex flex-col antialiased bg-[var(--bg-page)] text-[var(--text-primary)] selection:bg-neutral-900 selection:text-white dark:selection:bg-white dark:selection:text-black transition-colors duration-150">
         <AnalyticsTracker />
         <FestProvider>
           <ThemedAlertProvider>

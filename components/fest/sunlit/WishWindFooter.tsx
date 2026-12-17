@@ -122,7 +122,7 @@ export function WishWindFooter() {
   const activeWish = wishes.find((w) => w.id === activeWishId) ?? wishes[0] ?? null;
 
   return (
-    <footer ref={footerRef} className="relative bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-10 overflow-hidden">
+    <footer ref={footerRef} className="relative z-10 bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-20 sm:pb-12 overflow-hidden">
       <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
         <div className="relative rounded-[2.2rem] bg-gradient-to-b from-[#FFB800]/35 via-[#FFF8E7]/70 to-[#FFF8E7]/90 backdrop-blur-md border border-[#FFFDF5]/85 p-5 sm:p-9 shadow-[0_20px_60px_rgba(146,64,14,0.12)] overflow-hidden">
           {/* Tall Responsive Floating Wish Seeds Sky (Visible & Clickable on Mobile & Desktop) */}
@@ -278,7 +278,7 @@ export function WishWindFooter() {
         <div className="mt-12 pt-8 border-t border-[#9A5B13]/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-xs font-body text-[#4A2C0A]">
           <div className="space-y-1">
             <p className="font-display font-bold text-lg text-[#2D1B06]">
-              Wafy State Arts Fest 2026
+              14th State Wafy Wafiyya Arts Fest
             </p>
             <p className="inline-flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-[#E62E2D]" />
@@ -291,9 +291,9 @@ export function WishWindFooter() {
               <Phone className="w-3.5 h-3.5 text-[#569E26]" />
               +91 7025687788
             </a>
-            <a href="mailto:info@wafycic.com" className="inline-flex items-center gap-1 hover:text-[#2D1B06]">
+            <a href="mailto:fest@wafycic.com" className="inline-flex items-center gap-1 hover:text-[#2D1B06]">
               <Mail className="w-3.5 h-3.5 text-[#D97706]" />
-              info@wafycic.com
+              fest@wafycic.com
             </a>
             <Link href="/fest-mood" className="text-[#E62E2D] font-bold hover:underline">
               ⚡ Fest Mood

@@ -1104,7 +1104,7 @@ export function FestSettingsTab() {
               type="text"
               value={festName}
               onChange={(e) => setFestName(e.target.value)}
-              placeholder="e.g. 14TH WAFY ARTS FEST"
+              placeholder="e.g. 14TH STATE WAFY WAFIYYA ARTS FEST"
               className="w-full bg-[var(--bg-subtle)] border border-[var(--border-medium)] focus:border-[var(--f-saffron)] rounded-xl px-3 py-2 text-xs sm:text-sm text-[var(--text-primary)] font-heading font-bold focus:outline-none uppercase"
               required
             />

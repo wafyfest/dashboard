@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Zap } from 'lucide-react';
 import type { LeaderboardEntry } from '@/lib/types/fest';
+import type { CategoryCloud } from '@/components/fest/sunlit/festData';
 import { SunlitAtmosphereOverlay, OrganicStalksFrame } from '@/components/fest/sunlit/SunlitArtwork';
 import { SunlitWatercolorBackdrop } from '@/components/fest/sunlit/SunlitWatercolorBackdrop';
 import { AppuppanTaadiField } from '@/components/fest/sunlit/AppuppanTaadiField';
@@ -13,6 +14,8 @@ import { GentleAscentPreloader } from '@/components/fest/sunlit/GentleAscentPrel
 import { FloatingPillNav } from '@/components/fest/sunlit/FloatingPillNav';
 import { HeroWindStage } from '@/components/fest/sunlit/HeroWindStage';
 import { PhilosophyStream } from '@/components/fest/sunlit/PhilosophyStream';
+import { FestKeyNumbers } from '@/components/fest/sunlit/FestKeyNumbers';
+import { FestExpoSection } from '@/components/fest/sunlit/FestExpoSection';
 import { SeedCloudCategories } from '@/components/fest/sunlit/SeedCloudCategories';
 import { LiveHorizonBoard } from '@/components/fest/sunlit/LiveHorizonBoard';
 import { PhotoGalleryShowcase } from '@/components/fest/sunlit/PhotoGalleryShowcase';
@@ -25,9 +28,15 @@ const CampusMapSection = dynamic(
 
 interface HomeClientProps {
   initialStandings?: LeaderboardEntry[];
+  initialClouds?: CategoryCloud[];
+  totalEventsCount?: number;
 }
 
-export function HomeClient({ initialStandings = [] }: HomeClientProps) {
+export function HomeClient({
+  initialStandings = [],
+  initialClouds = [],
+  totalEventsCount = 0,
+}: HomeClientProps) {
   const [preloaderDone, setPreloaderDone] = useState(false);
 
   // Synchronously reveal hero before paint on repeat visits so it never stays hidden after reload
@@ -90,7 +99,9 @@ export function HomeClient({ initialStandings = [] }: HomeClientProps) {
       <main className="relative z-10 flex-1">
         <HeroWindStage ready={preloaderDone} />
         <PhilosophyStream />
-        <SeedCloudCategories />
+        <FestKeyNumbers />
+        <FestExpoSection />
+        <SeedCloudCategories initialClouds={initialClouds} totalEventsCount={totalEventsCount} />
         <LiveHorizonBoard initialStandings={initialStandings} />
         <CampusMapSection />
         <PhotoGalleryShowcase />

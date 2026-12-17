@@ -958,13 +958,13 @@ textarea:focus {
   }
 
   /* Headings Typography (Mokoko) */
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6,
-  .font-heading {
+  h1:not(.font-malayalam),
+  h2:not(.font-malayalam),
+  h3:not(.font-malayalam),
+  h4:not(.font-malayalam),
+  h5:not(.font-malayalam),
+  h6:not(.font-malayalam),
+  .font-heading:not(.font-malayalam) {
     font-family: 'Mokoko', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
     letter-spacing: -0.02em;
   }
@@ -1335,7 +1335,8 @@ textarea:focus {
 }
 
 .font-malayalam {
-  font-family: var(--font-malayalam), 'Noto Sans Malayalam', system-ui, sans-serif;
+  font-family: var(--font-malayalam), 'Noto Sans Malayalam', system-ui, sans-serif !important;
+  letter-spacing: normal;
 }
 
 .font-hand {
@@ -1344,30 +1345,32 @@ textarea:focus {
 
 @keyframes gentle-sway {
   0%, 100% {
-    transform: rotate(-1.6deg) translate3d(0, 0, 0);
+    transform: rotate(-3.2deg) translate3d(0, 0, 0);
   }
   50% {
-    transform: rotate(1.8deg) translate3d(4px, -4px, 0);
+    transform: rotate(3.6deg) translate3d(8px, -7px, 0);
   }
 }
 
 @keyframes gentle-sway-reverse {
   0%, 100% {
-    transform: rotate(1.5deg) translate3d(0, 0, 0);
+    transform: rotate(2.8deg) translate3d(0, 0, 0);
   }
   50% {
-    transform: rotate(-1.8deg) translate3d(-4px, 3px, 0);
+    transform: rotate(-3.4deg) translate3d(-8px, 6px, 0);
   }
 }
 
 .animate-gentle-sway {
-  animation: gentle-sway 9s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation: gentle-sway 5.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   transform-origin: bottom left;
+  will-change: transform;
 }
 
 .animate-gentle-sway-reverse {
-  animation: gentle-sway-reverse 11s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation: gentle-sway-reverse 6.5s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   transform-origin: top right;
+  will-change: transform;
 }
 
 /* ─── Student Portal Scoped Design System (White & Emerald Default) ─── */

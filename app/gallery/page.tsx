@@ -108,7 +108,7 @@ export default function GalleryPage() {
             <p className="mt-4 max-w-2xl mx-auto text-sm sm:text-base text-[#4A2C0A] leading-relaxed">
               Every stage moment, award ceremony, and campus memory from the{' '}
               <strong className="font-semibold text-[#2D1B06]">
-                14th Wafy &amp; Wafiyya State Arts Fest 2026
+                14th State Wafy Wafiyya Arts Fest
               </strong>{' '}
               — indexed privately so you can instantly find and download your own HD photos with a single selfie.
             </p>

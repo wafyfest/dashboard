@@ -22,7 +22,7 @@ export function UnifiedLoader({ variant = 'sunlit', label }: UnifiedLoaderProps)
           <div className="w-16 h-16 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-sm flex items-center justify-center">
             <Image
               src="/images/fest-emblem.png"
-              alt="Wafy State Arts Fest"
+              alt="14th State Wafy Wafiyya Arts Fest"
               width={40}
               height={40}
               className="w-10 h-10 object-contain animate-pulse"
@@ -34,7 +34,7 @@ export function UnifiedLoader({ variant = 'sunlit', label }: UnifiedLoaderProps)
               {label || 'Loading Portal...'}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
-              14th Wafy State Arts Fest
+              14th State Wafy Wafiyya Arts Fest
             </p>
           </div>
 
@@ -79,7 +79,7 @@ export function UnifiedLoader({ variant = 'sunlit', label }: UnifiedLoaderProps)
             ഇസ്ലാം: ലളിതം സുന്ദരം
           </p>
           <p className="font-display italic text-lg text-[#3D2409]/75">
-            Wafy State Arts Fest 2026
+            14th State Wafy Wafiyya Arts Fest
           </p>
         </div>
       </div>

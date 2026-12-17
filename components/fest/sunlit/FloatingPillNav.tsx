@@ -35,7 +35,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
     : `/${currentRole.replace('_', '-')}`;
 
   return (
-    <header className="fixed top-4 left-0 right-0 z-40 px-3 sm:px-6 pointer-events-none">
+    <header className="fixed top-4 left-0 right-0 z-50 px-3 sm:px-6 pointer-events-none">
       <div className="max-w-6xl mx-auto flex items-center justify-center">
         <nav
           aria-label="Primary navigation"
@@ -44,12 +44,19 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
           {/* Brand Emblem + Title */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 shrink-0 group focus:outline-none"
+            onClick={(e) => {
+              if (isHome) {
+                e.preventDefault();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+              setMobileOpen(false);
+            }}
+            className="flex items-center gap-2.5 shrink-0 group focus:outline-none cursor-pointer"
           >
             <div className="relative w-8 h-8 rounded-full bg-[#FFFDF5] border border-[#FFB800]/40 flex items-center justify-center overflow-hidden shadow-sm">
               <Image
                 src="/images/fest-emblem.png"
-                alt="Wafy State Arts Fest 2026"
+                alt="14th State Wafy Wafiyya Arts Fest"
                 width={28}
                 height={28}
                 className="w-6 h-6 object-contain transition-transform duration-500 group-hover:scale-110"

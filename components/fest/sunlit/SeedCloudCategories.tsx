@@ -7,27 +7,37 @@ import { CATEGORY_CLOUDS, CategoryCloud } from './festData';
 
 interface SeedCloudCategoriesProps {
   onSelectCategory?: (categoryTitle: string) => void;
+  initialClouds?: CategoryCloud[];
+  totalEventsCount?: number;
 }
 
-export function SeedCloudCategories({ onSelectCategory }: SeedCloudCategoriesProps) {
+export function SeedCloudCategories({
+  onSelectCategory,
+  initialClouds = [],
+  totalEventsCount = 0,
+}: SeedCloudCategoriesProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const clouds = initialClouds.length > 0 ? initialClouds : CATEGORY_CLOUDS;
+  const totalEvents = totalEventsCount > 0
+    ? totalEventsCount
+    : clouds.reduce((sum, c) => sum + c.eventCount, 0);
 
   return (
     <section
       id="competitions"
-      className="relative py-20 sm:py-28 px-4 sm:px-6 overflow-hidden"
+      className="relative scroll-mt-24 pt-10 sm:pt-14 pb-20 sm:pb-24 px-4 sm:px-6 overflow-hidden"
     >
       <div className="max-w-6xl mx-auto relative">
         {/* Header */}
         <div className="text-center max-w-2xl mx-auto mb-14 sm:mb-20">
           <span className="inline-block px-3.5 py-1 rounded-full bg-[#FFF8E7]/70 backdrop-blur-sm border border-[#E62E2D]/25 text-[11px] font-body font-bold uppercase tracking-widest text-[#B91C1C] mb-3">
-            Kinetic Seed Clouds
+            Four Wings of Artistry
           </span>
           <h2 className="font-display font-bold text-3xl sm:text-5xl text-[#2D1B06]">
-            Competitions &amp; Stages
+            Where Talent Takes Flight
           </h2>
           <p className="mt-3 font-body text-sm sm:text-base text-[#4A2C0A]/90">
-            59 curated events across four floating artistic clouds. Hover or tap any seed cloud to catch its breeze and explore stages.
+            {totalEvents} curated events drifting across four divisions. Hover or tap any cloud to catch its breeze and explore stages.
           </p>
         </div>
 
@@ -49,7 +59,7 @@ export function SeedCloudCategories({ onSelectCategory }: SeedCloudCategoriesPro
 
         {/* 4 Floating Organic Seed Clouds */}
         <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-5 items-start">
-          {CATEGORY_CLOUDS.map((cloud: CategoryCloud, idx: number) => {
+          {clouds.map((cloud: CategoryCloud, idx: number) => {
             const isHovered = hoveredId === cloud.id;
             const verticalOffset = idx % 2 === 1 ? 'lg:mt-10' : '';
 
@@ -71,7 +81,7 @@ export function SeedCloudCategories({ onSelectCategory }: SeedCloudCategoriesPro
                 className={`${verticalOffset} relative cursor-pointer`}
               >
                 <div
-                  className={`${cloud.blobShape} relative p-6 sm:p-7 bg-[#FFF8E7]/72 backdrop-blur-md border border-[#FFFDF5]/85 shadow-[0_18px_40px_rgba(146,64,14,0.11)] hover:shadow-[0_26px_55px_rgba(230,46,45,0.16)] transition-all duration-500`}
+                  className={`${cloud.blobShape} relative p-7 sm:p-8 bg-[#FFF8E7]/72 backdrop-blur-md border border-[#FFFDF5]/85 shadow-[0_18px_40px_rgba(146,64,14,0.11)] hover:shadow-[0_26px_55px_rgba(230,46,45,0.16)] transition-all duration-500`}
                 >
                   {/* Event count capsule */}
                   <div className="flex items-center justify-between gap-2 mb-4">

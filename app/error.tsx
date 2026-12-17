@@ -61,7 +61,7 @@ export default function GlobalError({
 
         {/* Footer */}
         <p className="text-[11px] text-[var(--text-muted)] pt-4">
-          14th Wafy Arts Fest • Coordination of Islamic Colleges (CIC) & WSF
+          14th State Wafy Wafiyya Arts Fest • Coordination of Islamic Colleges (CIC) & WSF
         </p>
       </div>
     </div>

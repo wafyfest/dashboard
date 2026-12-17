@@ -229,7 +229,7 @@ export function CampusMap3D({ nodes, selectedId, onSelect }: CampusMap3DProps) {
     archGroup.position.set(gateWx, 0, -8.35);
     scene.add(archGroup);
 
-    // Central Sunlit Plaza in front of Main Pandal (S1)
+    // Central Sunlit Plaza in front of Main Stage (S1)
     const [s1x, s1z] = toWorldXZ(nodes[0].x, nodes[0].y);
     const plaza = new THREE.Mesh(
       track(new THREE.CylinderGeometry(3.1, 3.2, 0.07, 36)),

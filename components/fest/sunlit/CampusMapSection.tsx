@@ -25,7 +25,7 @@ const CAMPUS_NODES: CampusMapNode[] = [
   {
     id: 'stage-1',
     code: 'S1',
-    title: 'Main Pandal (Al-Bayan)',
+    title: 'Main Stage (Al-Bayan)',
     subtitle: 'Stage 1 • Oratory & Debates',
     kind: 'stage',
     x: 52,
@@ -144,7 +144,7 @@ export function CampusMapSection() {
     <section
       id="campus-map"
       aria-labelledby="campus-map-heading"
-      className="relative py-16 sm:py-24 px-4 sm:px-6 bg-[#F3E2A9]/65"
+      className="relative scroll-mt-24 py-16 sm:py-24 px-4 sm:px-6 bg-[#F3E2A9]/65"
     >
       <div className="max-w-6xl mx-auto">
         {/* Section Header */}

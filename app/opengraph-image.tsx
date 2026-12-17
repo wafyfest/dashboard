@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-export const alt = '14th Wafy Arts Fest | Official Management Portal';
+export const alt = '14th State Wafy Wafiyya Arts Fest | Official Management Portal';
 export const size = {
   width: 1200,
   height: 630,
@@ -61,7 +61,7 @@ export default async function OpenGraphImage() {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '1px', color: '#ffffff' }}>
-                WAFY ARTS FEST
+                14TH STATE WAFY WAFIYYA ARTS FEST
               </span>
               <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 500 }}>
                 Coordination of Islamic Colleges (CIC)
@@ -134,8 +134,8 @@ export default async function OpenGraphImage() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '22px', fontWeight: 900, color: '#34d399' }}>25+</span>
-            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Colleges</span>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#34d399' }}>55+</span>
+            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Wafy Wafiyya Campuses</span>
           </div>
           <span style={{ color: 'rgba(148, 163, 184, 0.4)' }}>•</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

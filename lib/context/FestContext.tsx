@@ -420,7 +420,14 @@ export function FestProvider({ children }: { children: ReactNode }) {
           }
         });
       } else {
-        supabase.auth.getUser().then(async ({ data: { user } }: { data: { user: AuthUser | null } }) => {
+        (async () => {
+          const { data: { session } } = await supabase.auth.getSession();
+          let user: AuthUser | null = null;
+          if (session?.user) {
+            const userRes = await supabase.auth.getUser();
+            user = userRes.data?.user ?? null;
+          }
+
           if (user) {
             await resolveUserAndSync(supabase, user, true, true);
           } else {
@@ -447,17 +454,20 @@ export function FestProvider({ children }: { children: ReactNode }) {
 
             if (!hasStudentSession) {
               setIsAuthenticated(false);
-              // Public landing page: only sync lightweight public metadata (never protected tables/APIs)
-              const connected = await festService.syncPublicMetadata();
-              setIsSupabaseConnected(connected);
-              if (connected) {
-                setFestSettings(festService.getFestSettings());
-                setRefreshKey(prev => prev + 1);
+              // Homepage (/) is SSR/ISR-populated and /gallery doesn't need metadata sync
+              const p = typeof window !== 'undefined' ? window.location.pathname : '';
+              if (p !== '/' && p !== '/gallery') {
+                const connected = await festService.syncPublicMetadata();
+                setIsSupabaseConnected(connected);
+                if (connected) {
+                  setFestSettings(festService.getFestSettings());
+                  setRefreshKey(prev => prev + 1);
+                }
               }
             }
           }
           setIsLoadingAuth(false);
-        });
+        })();
       }
     }
 

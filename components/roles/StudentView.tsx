@@ -579,8 +579,8 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const handleSharePortal = () => {
     if (navigator.share) {
       navigator.share({
-        title: '14th Wafy Arts Fest Student Portal',
-        text: 'Track my events, results, and celebration posters live on the Wafy Arts Fest portal!',
+        title: '14th State Wafy Wafiyya Arts Fest Student Portal',
+        text: 'Track my events, results, and celebration posters live on the 14th State Wafy Wafiyya Arts Fest portal!',
         url: window.location.href,
       }).catch(() => {});
     } else {
@@ -674,7 +674,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         ) : (
           <div className="min-w-0 px-1">
             <div className="text-[10px] font-heading font-bold uppercase tracking-wider text-[var(--sp-emerald-text)]">
-              14th Wafy Arts Fest
+              14th State Wafy Wafiyya Arts Fest
             </div>
             <h1 className="text-lg font-heading font-black text-[var(--sp-ink)] leading-tight truncate">
               {activeTab === 'schedule'
@@ -775,7 +775,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-heading font-bold uppercase tracking-[0.12em] text-[#FFD23F]">
                   <span className="w-2 h-2 rounded-full bg-[#E62E2D] animate-pulse shrink-0" />
-                  <span>14th Wafy Arts Fest • Pass</span>
+                  <span>14th State Wafy Wafiyya Arts Fest • Pass</span>
                 </div>
                 {loggedInStudent ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFB800]/15 text-[#FFD23F] text-[10px] sm:text-[11px] font-heading font-semibold border border-[#FFB800]/35">

@@ -180,7 +180,7 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
   const maxPoints = Math.max(100, topStandings[0]?.points || 100);
 
   return (
-    <section ref={sectionRef} id="scoreboard" className="relative pt-24 pb-20 overflow-hidden">
+    <section ref={sectionRef} id="scoreboard" className="relative scroll-mt-24 pt-24 pb-20 overflow-hidden">
       {/* Rolling Soft Cream-Sand Dune Horizon */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
         <svg
@@ -212,7 +212,7 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
                 Campus Standings
               </h3>
             </div>
-            <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13]">
+            <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13] whitespace-nowrap shrink-0">
               Live Top 3
             </span>
           </div>

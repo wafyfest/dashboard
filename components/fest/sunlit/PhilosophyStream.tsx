@@ -11,10 +11,11 @@ gsap.registerPlugin(ScrollTrigger);
 
 const MARQUEE_ITEMS = [
   { label: '14th Edition • WSF & CIC', accent: '#E62E2D' },
-  { label: '25+ Wafy & Wafiyya Campuses', accent: '#569E26' },
-  { label: '59 Curated Events', accent: '#D97706' },
-  { label: '4 Sunlit Stages', accent: '#3F7D18' },
-  { label: 'Dec 15–19, 2026 • Wafa Campus, Pang South', accent: '#E62E2D' },
+  { label: '23 Participating Wafy Colleges • 689 Participants', accent: '#569E26' },
+  { label: '93 Curated Events • 1,593 Entries', accent: '#D97706' },
+  { label: 'Expo: Live Art & Vibe in Values', accent: '#3F7D18' },
+  { label: 'On-Stage: Dec 21–23, 2026 • Markaz Campus, Valanchery', accent: '#E62E2D' },
+  { label: 'Convocation & Award Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },
   { label: 'ഇസ്ലാം: ലളിതം സുന്ദരം', accent: '#6E4110', ml: true },
 ];
 
@@ -164,7 +165,7 @@ export function PhilosophyStream() {
     <section
       id="philosophy"
       ref={sectionRef}
-      className="relative pt-6 sm:pt-8 -mt-10 sm:-mt-14 pb-24 sm:pb-32 overflow-x-clip"
+      className="relative scroll-mt-24 pt-2 sm:pt-3 -mt-6 sm:-mt-8 pb-24 sm:pb-32 overflow-x-clip"
     >
       {/* Full-Width Left-Tilted Auto-Scrolling Marquee Band */}
       <div className="relative z-20 mb-12 sm:mb-20 -rotate-1 sm:-rotate-2 w-[108vw] -ml-[4vw] bg-[#FFF8E7]/80 backdrop-blur-md border-y border-[#FFFDF5]/85 shadow-[0_14px_36px_rgba(146,64,14,0.10)] py-3 sm:py-4 md:py-5 overflow-hidden">
@@ -199,21 +200,21 @@ export function PhilosophyStream() {
             <span className="inline-block px-3.5 py-1 rounded-full bg-[#FFF8E7]/70 backdrop-blur-sm border border-[#569E26]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#3F7D18] mb-3">
               The Philosophy Stream
             </span>
-            <h2 className="font-display font-bold text-3xl sm:text-5xl text-[#2D1B06] leading-tight">
-              Lalitham Sundaram
+            <h2 className="font-malayalam font-bold text-2xl sm:text-4xl text-[#2D1B06] leading-snug">
+              ഇസ്‌ലാം: ലളിതം സുന്ദരം
             </h2>
-            <p className="font-malayalam text-base sm:text-lg font-medium text-[#5C3811] mt-1">
+            <p className="font-malayalam text-base sm:text-lg font-medium text-[#5C3811] mt-2">
               ലാളിത്യം • സൗഹാർദ്ദം • സൗന്ദര്യം
             </p>
             <p className="mt-3 font-body text-sm sm:text-base text-[#4A2C0A]/90">
-              Follow the drifting Appuppan Taadi across the sunlit sky—three seed pods unfurl the gentle essence of Islam’s artistic worldview.
+              Follow the drifting Appuppan Taadi across the sunlit sky as three seed pods unfurl the gentle essence of Islam&apos;s artistic worldview.
             </p>
           </div>
 
           {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop & Tablet) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-36 bottom-8 w-full max-w-3xl z-10 hidden md:block"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-52 bottom-8 w-full max-w-3xl z-10 hidden md:block"
           >
             <svg
               viewBox="0 0 600 880"

@@ -216,29 +216,40 @@ export function AppuppanTaadiSeedSVG({
 }
 
 /**
- * Crisp 4-petal crimson blossom with white center from appuppan-taadi.jpg.
+ * Storybook watercolor 4-petal coral blossom with warm ink outline and golden center.
  */
 function RedBlossom({ cx, cy, scale = 1 }: { cx: number; cy: number; scale?: number }) {
   return (
     <g transform={`translate(${cx}, ${cy}) scale(${scale})`}>
-      <circle cx="0" cy="-6" r="4.6" fill="#E62E2D" />
-      <circle cx="6" cy="0" r="4.6" fill="#E62E2D" />
-      <circle cx="0" cy="6" r="4.6" fill="#E62E2D" />
-      <circle cx="-6" cy="0" r="4.6" fill="#E62E2D" />
-      <circle cx="0" cy="0" r="2.7" fill="#FFFFFF" />
+      <g fill="#E64A33" stroke="#7C2D12" strokeWidth="1.1" strokeLinejoin="round">
+        <path d="M0 -1.5 C-3.2 -4.5, -3.5 -9.5, 0 -10.5 C3.5 -9.5, 3.2 -4.5, 0 -1.5 Z" />
+        <path d="M1.5 0 C4.5 -3.2, 9.5 -3.5, 10.5 0 C9.5 3.5, 4.5 3.2, 1.5 0 Z" />
+        <path d="M0 1.5 C3.2 4.5, 3.5 9.5, 0 10.5 C-3.5 9.5, -3.2 4.5, 0 1.5 Z" />
+        <path d="M-1.5 0 C-4.5 3.2, -9.5 3.5, -10.5 0 C-9.5 -3.5, -4.5 -3.2, -1.5 0 Z" />
+      </g>
+      <circle cx="0" cy="0" r="2.6" fill="#FDE68A" stroke="#7C2D12" strokeWidth="1" />
     </g>
   );
 }
 
 /**
  * Interactive foreground framing elements anchored to bottom-left and top-right edges,
- * faithfully matching the crimson-to-gold coral stalks, winding green tendrils, and red blossoms.
+ * rendered in a hand-drawn storybook watercolor style with warm ink outlines, veined leaves, and coral blossoms.
  */
 export function OrganicStalksFrame() {
+  const bottomStalks = [
+    { d: 'M20 390 C10 290, 22 210, 58 148', grad: 'url(#stalk-crimson)', w: 25 },
+    { d: 'M42 390 C44 275, 68 185, 118 118', grad: 'url(#stalk-tangerine)', w: 24 },
+    { d: 'M66 390 C84 285, 118 205, 185 152', grad: 'url(#stalk-tangerine)', w: 22 },
+    { d: 'M90 390 C122 300, 175 235, 250 185', grad: 'url(#stalk-amber)', w: 21 },
+    { d: 'M118 390 C168 320, 230 272, 305 230', grad: 'url(#stalk-gold)', w: 20 },
+    { d: 'M165 390 C225 342, 285 305, 345 275', grad: 'url(#stalk-gold)', w: 18 },
+  ];
+
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-[5] overflow-hidden"
     >
       {/* ─── Bottom-Left Botanical Stalk Cluster ─────────────────── */}
       <div className="absolute -bottom-6 -left-6 w-[250px] sm:w-[340px] md:w-[410px] lg:w-[460px] animate-gentle-sway">
@@ -246,71 +257,42 @@ export function OrganicStalksFrame() {
           viewBox="0 0 420 380"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-auto drop-shadow-[0_10px_24px_rgba(180,60,10,0.16)]"
+          className="w-full h-auto drop-shadow-[0_10px_24px_rgba(146,64,14,0.16)]"
         >
           <defs>
             <linearGradient id="stalk-crimson" x1="0%" y1="100%" x2="80%" y2="0%">
-              <stop offset="0%" stopColor="#D61F33" />
-              <stop offset="60%" stopColor="#E62E2D" />
-              <stop offset="100%" stopColor="#FF6B2B" />
+              <stop offset="0%" stopColor="#C82333" />
+              <stop offset="60%" stopColor="#E63935" />
+              <stop offset="100%" stopColor="#FF7A38" />
             </linearGradient>
             <linearGradient id="stalk-tangerine" x1="0%" y1="100%" x2="90%" y2="0%">
-              <stop offset="0%" stopColor="#E62E2D" />
-              <stop offset="55%" stopColor="#FF6B1A" />
-              <stop offset="100%" stopColor="#FF9E1B" />
+              <stop offset="0%" stopColor="#E04826" />
+              <stop offset="55%" stopColor="#FF7B24" />
+              <stop offset="100%" stopColor="#FFB03A" />
             </linearGradient>
             <linearGradient id="stalk-amber" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FF5E14" />
-              <stop offset="55%" stopColor="#FF9900" />
-              <stop offset="100%" stopColor="#FFD230" />
+              <stop offset="0%" stopColor="#F57C1F" />
+              <stop offset="55%" stopColor="#FFA822" />
+              <stop offset="100%" stopColor="#FFD84D" />
             </linearGradient>
             <linearGradient id="stalk-gold" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#FF9900" />
-              <stop offset="60%" stopColor="#FFC81F" />
-              <stop offset="100%" stopColor="#FFE14D" />
+              <stop offset="0%" stopColor="#FFA114" />
+              <stop offset="60%" stopColor="#FFC833" />
+              <stop offset="100%" stopColor="#FFE169" />
             </linearGradient>
           </defs>
 
-          {/* Radiating rounded coral-like stalks */}
-          <path
-            d="M20 390 C10 290, 22 210, 58 148"
-            stroke="url(#stalk-crimson)"
-            strokeWidth="26"
-            strokeLinecap="round"
-          />
-          <path
-            d="M42 390 C44 275, 68 185, 118 118"
-            stroke="url(#stalk-tangerine)"
-            strokeWidth="25"
-            strokeLinecap="round"
-          />
-          <path
-            d="M66 390 C84 285, 118 205, 185 152"
-            stroke="url(#stalk-tangerine)"
-            strokeWidth="23"
-            strokeLinecap="round"
-          />
-          <path
-            d="M90 390 C122 300, 175 235, 250 185"
-            stroke="url(#stalk-amber)"
-            strokeWidth="22"
-            strokeLinecap="round"
-          />
-          <path
-            d="M118 390 C168 320, 230 272, 305 230"
-            stroke="url(#stalk-gold)"
-            strokeWidth="21"
-            strokeLinecap="round"
-          />
-          <path
-            d="M165 390 C225 342, 285 305, 345 275"
-            stroke="url(#stalk-gold)"
-            strokeWidth="19"
-            strokeLinecap="round"
-          />
+          {/* Radiating watercolor stalks with warm sepia-ink outline & subtle inner rib */}
+          {bottomStalks.map((s, idx) => (
+            <g key={idx}>
+              <path d={s.d} stroke="#7C3A16" strokeWidth={s.w + 2.6} strokeLinecap="round" strokeOpacity="0.65" />
+              <path d={s.d} stroke={s.grad} strokeWidth={s.w} strokeLinecap="round" />
+              <path d={s.d} stroke="#7C3A16" strokeWidth="1.2" strokeLinecap="round" strokeOpacity="0.22" />
+            </g>
+          ))}
 
-          {/* Winding green vine tendrils */}
-          <g stroke="#569E26" strokeWidth="3.2" strokeLinecap="round" fill="none">
+          {/* Winding olive-green vine tendrils */}
+          <g stroke="#4A5D23" strokeWidth="2.4" strokeLinecap="round" fill="none">
             <path d="M22 370 C48 320, 14 250, 54 195 C80 158, 92 122, 116 96" />
             <path d="M52 380 C95 330, 115 265, 178 215 C220 182, 240 155, 268 138" />
             <path d="M88 380 C145 352, 200 315, 265 275 C295 256, 325 245, 346 218" />
@@ -319,24 +301,34 @@ export function OrganicStalksFrame() {
             <path d="M235 205 C248 192, 262 204, 252 216 C244 224, 234 214, 242 206" />
           </g>
 
-          {/* Fresh green leaves */}
-          <g fill="#5FA829" stroke="#3F7D18" strokeWidth="0.8">
-            <path d="M40 265 C22 258, 18 242, 34 238 C44 246, 46 258, 40 265 Z" />
-            <path d="M78 160 C62 146, 65 130, 82 132 C88 142, 85 154, 78 160 Z" />
-            <path d="M118 98 C114 82, 128 72, 134 86 C130 96, 122 98, 118 98 Z" />
-            <path d="M150 250 C134 244, 134 228, 148 228 C156 236, 156 246, 150 250 Z" />
-            <path d="M214 194 C202 180, 208 164, 224 170 C226 182, 220 190, 214 194 Z" />
-            <path d="M268 272 C264 256, 276 244, 286 256 C284 266, 274 272, 268 272 Z" />
-            <path d="M322 238 C326 222, 342 220, 342 234 C336 242, 326 242, 322 238 Z" />
+          {/* Sage-olive watercolor leaves with warm ink outlines & midribs */}
+          <g fill="#74A82E" stroke="#3F6212" strokeWidth="1.3" strokeLinejoin="round">
+            <path d="M40 265 C20 256, 16 238, 34 234 C46 244, 48 258, 40 265 Z" />
+            <path d="M78 160 C60 144, 64 126, 84 130 C90 142, 86 154, 78 160 Z" />
+            <path d="M118 98 C113 80, 129 69, 136 85 C132 96, 122 98, 118 98 Z" />
+            <path d="M150 250 C132 243, 132 225, 148 225 C158 234, 158 246, 150 250 Z" />
+            <path d="M214 194 C200 178, 208 160, 226 168 C228 182, 220 190, 214 194 Z" />
+            <path d="M268 272 C263 254, 277 240, 288 254 C286 266, 274 272, 268 272 Z" />
+            <path d="M322 238 C326 220, 344 218, 344 234 C338 243, 326 242, 322 238 Z" />
+          </g>
+          {/* Delicate leaf midrib veins */}
+          <g stroke="#4A5D23" strokeWidth="0.9" strokeLinecap="round" opacity="0.6">
+            <path d="M39 262 L29 242" />
+            <path d="M77 157 L74 135" />
+            <path d="M119 95 L127 79" />
+            <path d="M149 247 L141 231" />
+            <path d="M215 190 L217 171" />
+            <path d="M269 269 L278 252" />
+            <path d="M324 236 L337 228" />
           </g>
 
-          {/* Crisp red-and-white blossoms */}
-          <RedBlossom cx={55} cy={222} scale={1.05} />
-          <RedBlossom cx={76} cy={145} scale={0.92} />
-          <RedBlossom cx={145} cy={285} scale={1.0} />
-          <RedBlossom cx={182} cy={210} scale={0.95} />
-          <RedBlossom cx={252} cy={258} scale={1.08} />
-          <RedBlossom cx={312} cy={262} scale={0.9} />
+          {/* Storybook coral-and-gold blossoms */}
+          <RedBlossom cx={55} cy={222} scale={1.0} />
+          <RedBlossom cx={76} cy={145} scale={0.9} />
+          <RedBlossom cx={145} cy={285} scale={0.95} />
+          <RedBlossom cx={182} cy={210} scale={0.92} />
+          <RedBlossom cx={252} cy={258} scale={1.0} />
+          <RedBlossom cx={312} cy={262} scale={0.88} />
         </svg>
       </div>
 
@@ -346,29 +338,21 @@ export function OrganicStalksFrame() {
           viewBox="0 0 220 220"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-auto drop-shadow-[0_8px_20px_rgba(180,40,20,0.14)]"
+          className="w-full h-auto drop-shadow-[0_8px_20px_rgba(146,64,14,0.14)]"
         >
-          <path
-            d="M195 -10 C175 45, 178 98, 218 145"
-            stroke="#E62E2D"
-            strokeWidth="24"
-            strokeLinecap="round"
-          />
-          <path
-            d="M225 10 C208 55, 212 95, 232 130"
-            stroke="#FF7024"
-            strokeWidth="18"
-            strokeLinecap="round"
-          />
-          <g stroke="#569E26" strokeWidth="3" strokeLinecap="round" fill="none">
+          <path d="M195 -10 C175 45, 178 98, 218 145" stroke="#7C3A16" strokeWidth="26.4" strokeLinecap="round" strokeOpacity="0.6" />
+          <path d="M195 -10 C175 45, 178 98, 218 145" stroke="#E04826" strokeWidth="24" strokeLinecap="round" />
+          <path d="M225 10 C208 55, 212 95, 232 130" stroke="#7C3A16" strokeWidth="20.4" strokeLinecap="round" strokeOpacity="0.6" />
+          <path d="M225 10 C208 55, 212 95, 232 130" stroke="#FF7B24" strokeWidth="18" strokeLinecap="round" />
+          <g stroke="#3F6212" strokeWidth="2.4" strokeLinecap="round" fill="none">
             <path d="M210 15 C180 42, 176 82, 206 116" />
             <path d="M180 58 C165 56, 158 68, 168 76 C174 80, 182 72, 178 66" />
           </g>
-          <g fill="#5FA829" stroke="#3F7D18" strokeWidth="0.8">
+          <g fill="#74A82E" stroke="#3F6212" strokeWidth="1.2" strokeLinejoin="round">
             <path d="M174 44 C158 40, 154 28, 168 28 C176 34, 176 42, 174 44 Z" />
             <path d="M178 86 C162 86, 160 74, 172 72 C180 76, 182 84, 178 86 Z" />
           </g>
-          <RedBlossom cx={170} cy={62} scale={0.95} />
+          <RedBlossom cx={170} cy={62} scale={0.9} />
         </svg>
       </div>
     </div>

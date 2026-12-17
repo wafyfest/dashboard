@@ -153,7 +153,7 @@ export const DEMO_BUZZ: CampusBuzzItem[] = [
     student_name: 'Muhammed Ashfaq',
     college_name: 'Darul Huda Wafy Campus, Pang',
     aff_no: '101',
-    content: 'The energy at Main Pandal Al-Bayan right now is unreal! Best State Arts Fest yet!',
+    content: 'The energy at Main Stage Al-Bayan right now is unreal! Best State Arts Fest yet!',
     likes_count: 48,
     created_at: new Date(now - 18 * 60000).toISOString(),
     badges: ['performer', 'hype_leader', 'streak'],

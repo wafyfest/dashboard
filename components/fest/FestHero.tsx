@@ -61,7 +61,7 @@ export function FestHero() {
   // Statistics state backed by live fest data service with reliable official benchmarks
   const [statsData, setStatsData] = useState([
     { value: '14th', label: 'Edition', detail: 'Biennial since 1997' },
-    { value: '25+', label: 'Colleges', detail: 'Affiliated across Kerala' },
+    { value: '55+', label: 'Campuses', detail: 'Wafy Wafiyya across Kerala' },
     { value: '1,776', label: 'Participants', detail: 'Four academic phases' },
     { value: '59', label: 'Unique Events', detail: '84 phase categories' },
   ]);
@@ -80,7 +80,7 @@ export function FestHero() {
       setStatsData([
         { value: '14th', label: 'Edition', detail: 'Biennial since 1997' },
         {
-          value: colleges.length > 0 ? `${colleges.length}+` : '25+',
+          value: colleges.length > 0 ? `${colleges.length}+` : '55+',
           label: 'Colleges',
           detail: 'Affiliated across Kerala',
         },
@@ -260,7 +260,7 @@ export function FestHero() {
             style={delay(280)}
           >
             Inter-collegiate arts fest of Wafy and Wafiyya colleges, featuring
-            oratory, literature, Quranic recitation, and stage arts from 25+ institutions
+            oratory, literature, Quranic recitation, and stage arts from 55+ Wafy Wafiyya campuses
             across Kerala.
           </p>
 
