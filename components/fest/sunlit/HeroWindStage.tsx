@@ -57,14 +57,14 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           <motion.div
             animate={{ y: [-6, 6, -6], rotate: [-1.5, 1.5, -1.5] }}
             transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-            className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#FFFDF5]/80 shadow-[0_14px_45px_rgba(180,90,10,0.22)] flex items-center justify-center p-3.5"
+            className="relative w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#FFFDF5]/80 shadow-[0_14px_45px_rgba(180,90,10,0.22)] flex items-center justify-center p-3.5"
           >
             <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-[#FFB800]/25 via-transparent to-[#FFFDF5]/60 pointer-events-none" />
             <Image
               src="/images/fest-emblem.png"
               alt="Official Appuppan Taadi Festival Emblem"
-              width={112}
-              height={112}
+              width={128}
+              height={128}
               priority
               className="w-full h-full object-contain drop-shadow-[0_4px_12px_rgba(146,64,14,0.18)]"
             />
