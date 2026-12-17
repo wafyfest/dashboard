@@ -137,20 +137,29 @@ export default function StudentLoginPage() {
           <span>Home</span>
         </Link>
 
-        <button
-          onClick={toggleTheme}
-          className="p-2 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 transition-all duration-150 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-        >
-          <div className="w-4 h-4 flex items-center justify-center transition-transform duration-500 group-hover:rotate-45">
-            {theme === "dark" ? (
-              <Sun className="w-4 h-4 text-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
-            ) : (
-              <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
-            )}
-          </div>
-        </button>
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[var(--f-saffron-text)] hover:text-[var(--f-saffron-text-strong)] dark:hover:text-amber-300 hover:border-amber-500/40 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] px-3.5 py-2 rounded-[14px] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md transition-all duration-150 active:scale-[0.98] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
+          >
+            <span>College Login</span>
+            <span className="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">→</span>
+          </Link>
+          <button
+            onClick={toggleTheme}
+            className="p-2 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-amber-500/40 transition-all duration-150 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--f-saffron)] focus-visible:outline-none group"
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            <div className="w-4 h-4 flex items-center justify-center transition-transform duration-500 group-hover:rotate-45">
+              {theme === "dark" ? (
+                <Sun className="w-4 h-4 text-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
+              ) : (
+                <Moon className="w-4 h-4 text-[var(--text-secondary)]" />
+              )}
+            </div>
+          </button>
+        </div>
       </header>
 
       {/* ── Brand Header with Official Fest Crest & Motto ── */}

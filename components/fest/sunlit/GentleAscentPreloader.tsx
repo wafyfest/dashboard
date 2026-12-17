@@ -38,8 +38,19 @@ export function GentleAscentPreloader({ onComplete }: GentleAscentPreloaderProps
 
   const seedGlideRef = useRef<HTMLDivElement>(null);
   const exitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [exitTarget, setExitTarget] = useState<{ x: number; y: number }>({ x: 0, y: -140 });
 
   const triggerExit = useCallback(() => {
+    const targetEl = document.querySelector('[data-hero-emblem]');
+    const seedEl = seedGlideRef.current;
+    if (targetEl && seedEl) {
+      const tRect = targetEl.getBoundingClientRect();
+      const sRect = seedEl.getBoundingClientRect();
+      setExitTarget({
+        x: tRect.left + tRect.width / 2 - (sRect.left + sRect.width / 2),
+        y: tRect.top + tRect.height / 2 - (sRect.top + sRect.height / 2),
+      });
+    }
     setPhase((prev) => {
       if (prev === 'exiting' || prev === 'done') return prev;
       return 'exiting';
@@ -137,12 +148,11 @@ export function GentleAscentPreloader({ onComplete }: GentleAscentPreloaderProps
       initial={{ opacity: 1, scale: 1 }}
       animate={isExiting ? { opacity: 0, scale: 1.03 } : { opacity: 1, scale: 1 }}
       transition={{ duration: 0.65, ease: EASE_SILK }}
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden will-change-[opacity,transform] ${
-        isExiting ? 'pointer-events-none' : ''
-      }`}
+      className={`fixed inset-0 z-[60] flex flex-col items-center justify-center overflow-hidden backdrop-blur-md will-change-[opacity,transform] ${isExiting ? 'pointer-events-none' : ''
+        }`}
       style={{
         background:
-          'linear-gradient(155deg, #FFD23F 0%, #FFB800 45%, #FF8A00 100%)',
+          'linear-gradient(180deg, rgba(255, 210, 63, 0.72) 0%, rgba(255, 184, 0, 0.74) 50%, rgba(255, 152, 0, 0.78) 100%)',
       }}
     >
       {/* Breathing morning sunbeam halo */}
@@ -163,8 +173,12 @@ export function GentleAscentPreloader({ onComplete }: GentleAscentPreloaderProps
 
       {/* Smooth 60fps parachute glide of the 3D Appuppan Taadi seed */}
       <motion.div
-        animate={isExiting ? { y: -48, scale: 1.12, opacity: 0 } : { y: 0, scale: 1, opacity: 1 }}
-        transition={{ duration: 0.6, ease: EASE_SILK }}
+        animate={
+          isExiting
+            ? { x: exitTarget.x, y: exitTarget.y, scale: 0.65, opacity: 0 }
+            : { x: 0, y: 0, scale: 1, opacity: 1 }
+        }
+        transition={{ duration: 0.65, ease: EASE_SILK }}
         className="relative z-20"
       >
         <div

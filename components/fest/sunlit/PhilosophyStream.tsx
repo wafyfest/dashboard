@@ -300,12 +300,21 @@ export function PhilosophyStream() {
                           {pillar.titleMl}
                         </p>
                       </div>
-                      <div className="shrink-0 w-12 h-14 sm:w-14 sm:h-16 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 overflow-hidden flex items-center justify-center p-1.5 group-hover:scale-110 transition-transform duration-500">
-                        <AppuppanTaadiSeedSVG
-                          className="w-full h-full drop-shadow-[0_2px_8px_rgba(255,253,240,0.8)]"
-                          glow
-                          idSuffix={`pillar-${pillar.id}`}
-                        />
+                      <div className="shrink-0 w-14 h-16 sm:w-16 sm:h-18 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 overflow-hidden flex items-center justify-center p-1 group-hover:scale-110 transition-transform duration-500">
+                        {mount3D ? (
+                          <AppuppanTaadi3D
+                            hairCount={320}
+                            cameraDistance={24}
+                            autoRotateSpeed={0.012}
+                            className="w-full h-full"
+                          />
+                        ) : (
+                          <AppuppanTaadiSeedSVG
+                            className="w-full h-full drop-shadow-[0_2px_8px_rgba(255,253,240,0.8)]"
+                            glow
+                            idSuffix={`pillar-${pillar.id}`}
+                          />
+                        )}
                       </div>
                     </div>
 

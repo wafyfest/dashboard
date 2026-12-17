@@ -107,9 +107,9 @@ export function ScrollSeedIndicator() {
       const tilt = settled
         ? curveSlopeTilt
         : Math.max(
-            -22,
-            Math.min(22, Math.sin(fallTime * 1.1 + smoothedProgress * Math.PI * 2) * 8 - velocity * 5 + curveSlopeTilt)
-          );
+          -22,
+          Math.min(22, Math.sin(fallTime * 1.1 + smoothedProgress * Math.PI * 2) * 8 - velocity * 5 + curveSlopeTilt)
+        );
       const clampedY = Math.max(0, Math.min(trackHeight, currentY + bobY));
 
       updateVisuals(smoothedProgress, clampedY, tilt);
@@ -179,19 +179,19 @@ export function ScrollSeedIndicator() {
   return (
     <div
       aria-hidden="true"
-      className="fixed right-1 sm:right-2 md:right-3 top-0 bottom-2 sm:bottom-3 z-40 w-20 sm:w-24 md:w-28 flex flex-col items-center pointer-events-none"
+      className="fixed right-0 sm:right-2 md:right-3 top-0 bottom-2 sm:bottom-3 z-[5] sm:z-30 w-10 sm:w-24 md:w-28 flex flex-col items-center pointer-events-none"
     >
       {/* Top Calotropis branch, leaves & pod artwork anchored flush to the top-right corner */}
       <div
         ref={podRef}
-        className="relative z-20 shrink-0 flex items-center justify-end w-full -mt-1 -mr-3 sm:-mr-5 md:-mr-6 transition-transform duration-300 origin-top-right"
+        className="relative z-20 shrink-0 flex items-center justify-end w-full -mt-1 -mr-2 sm:-mr-5 md:-mr-6 transition-transform duration-300 origin-top-right"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/calotropis-pod.png"
           alt=""
           draggable={false}
-          className="w-40 sm:w-52 md:w-64 max-w-none h-auto select-none pointer-events-none drop-shadow-[0_4px_12px_rgba(120,53,15,0.2)]"
+          className="w-24 sm:w-52 md:w-64 max-w-none h-auto select-none pointer-events-none drop-shadow-[0_4px_12px_rgba(120,53,15,0.2)]"
         />
       </div>
 
@@ -200,7 +200,7 @@ export function ScrollSeedIndicator() {
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        className="relative z-10 -mt-6 flex-1 min-h-0 w-full flex justify-center pointer-events-auto cursor-pointer touch-none"
+        className="relative z-10 -mt-4 sm:-mt-6 flex-1 min-h-0 w-full flex justify-center pointer-events-none sm:pointer-events-auto sm:cursor-pointer sm:touch-none"
       >
         <svg
           viewBox="0 0 120 1000"

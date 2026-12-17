@@ -63,8 +63,8 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="font-display font-bold text-sm sm:text-base text-[#3D2409] tracking-tight">
-                Wafy Fest
+              <span className="font-display font-bold text-sm sm:text-base text-[#3D2409] tracking-tight whitespace-nowrap">
+                Wafy Wafiyya Fest
               </span>
               <span className="font-body text-[10px] font-semibold uppercase tracking-widest text-[#9A5B13]">
                 2026

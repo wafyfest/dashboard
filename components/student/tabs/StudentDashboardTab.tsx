@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Radio,
   FileText,
@@ -1103,11 +1104,14 @@ export function StudentDashboardTab({
           </div>
         </div>
       )}
-      {festMoodOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#FAFAFA]">
-          <FestMoodHub active={festMoodOpen} onExitFestMood={() => setFestMoodOpen(false)} />
-        </div>
-      )}
+      {festMoodOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[70] overflow-y-auto bg-[#FAFAFA]">
+            <FestMoodHub active={festMoodOpen} onExitFestMood={() => setFestMoodOpen(false)} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
