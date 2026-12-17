@@ -23,37 +23,37 @@ interface EditorialSeedConfig {
 }
 
 /**
- * Curated 3-depth-plane 3D seed choreography (20 desktop, 16 tablet, 12 mobile):
- * - Far: tiny background motes
- * - Mid: gutter-biased seeds framing the central reading column
- * - Near: foreground accents emerging gently from the bottom-left plant
+ * Curated 3-depth-plane 3D seed choreography (interleaved far / mid / near so all sizes appear at every viewport):
+ * - Far: tiny atmospheric motes (0.8–1.25)
+ * - Mid: medium framing seeds (1.6–2.45)
+ * - Near: large foreground accents (2.8–4.1)
  */
 const EDITORIAL_SEEDS: EditorialSeedConfig[] = [
-  // Far atmospheric layer (8)
-  { layer: 'far', startX: 8, startY: 84, laneX: 18, laneY: 22, scale: 1.15, speed: 0.22, swayAmp: 10, swayFreq: 0.55, drag: 0.96, zDepth: -60, rotSpeedY: 0.006 },
-  { layer: 'far', startX: 11, startY: 86, laneX: 76, laneY: 16, scale: 1.3, speed: 0.24, swayAmp: 12, swayFreq: 0.5, drag: 0.96, zDepth: -55, rotSpeedY: -0.007 },
-  { layer: 'far', startX: 14, startY: 88, laneX: 84, laneY: 62, scale: 1.1, speed: 0.2, swayAmp: 9, swayFreq: 0.6, drag: 0.96, zDepth: -65, rotSpeedY: 0.005 },
-  { layer: 'far', startX: 9, startY: 85, laneX: 14, laneY: 54, scale: 1.35, speed: 0.23, swayAmp: 11, swayFreq: 0.52, drag: 0.96, zDepth: -50, rotSpeedY: -0.006 },
-  { layer: 'far', startX: 10, startY: 87, laneX: 34, laneY: 14, scale: 1.05, speed: 0.21, swayAmp: 10, swayFreq: 0.58, drag: 0.96, zDepth: -62, rotSpeedY: 0.007 },
-  { layer: 'far', startX: 12, startY: 83, laneX: 62, laneY: 32, scale: 1.25, speed: 0.25, swayAmp: 11, swayFreq: 0.48, drag: 0.96, zDepth: -58, rotSpeedY: -0.005 },
-  { layer: 'far', startX: 7, startY: 86, laneX: 46, laneY: 78, scale: 1.0, speed: 0.19, swayAmp: 9, swayFreq: 0.62, drag: 0.96, zDepth: -68, rotSpeedY: 0.006 },
-  { layer: 'far', startX: 15, startY: 85, laneX: 68, laneY: 86, scale: 1.2, speed: 0.22, swayAmp: 12, swayFreq: 0.54, drag: 0.96, zDepth: -54, rotSpeedY: -0.006 },
-
-  // Mid framing layer (8)
-  { layer: 'mid', startX: 10, startY: 85, laneX: 10, laneY: 36, scale: 1.9, speed: 0.34, swayAmp: 16, swayFreq: 0.72, drag: 0.95, zDepth: -15, rotSpeedY: 0.008 },
-  { layer: 'mid', startX: 13, startY: 87, laneX: 88, laneY: 34, scale: 2.2, speed: 0.36, swayAmp: 18, swayFreq: 0.68, drag: 0.95, zDepth: -10, rotSpeedY: -0.009 },
-  { layer: 'mid', startX: 8, startY: 83, laneX: 20, laneY: 72, scale: 1.8, speed: 0.32, swayAmp: 15, swayFreq: 0.75, drag: 0.95, zDepth: -20, rotSpeedY: 0.007 },
-  { layer: 'mid', startX: 15, startY: 89, laneX: 82, laneY: 78, scale: 2.1, speed: 0.35, swayAmp: 17, swayFreq: 0.7, drag: 0.95, zDepth: -12, rotSpeedY: -0.008 },
+  // Interleaved mix of far, mid, and near so slicing activeCount always includes small, medium, and large seeds
+  { layer: 'far', startX: 8, startY: 84, laneX: 18, laneY: 22, scale: 0.9, speed: 0.22, swayAmp: 10, swayFreq: 0.55, drag: 0.96, zDepth: -60, rotSpeedY: 0.006 },
+  { layer: 'mid', startX: 10, startY: 85, laneX: 10, laneY: 36, scale: 1.85, speed: 0.34, swayAmp: 16, swayFreq: 0.72, drag: 0.95, zDepth: -15, rotSpeedY: 0.008 },
+  { layer: 'near', startX: 11, startY: 86, laneX: 16, laneY: 76, scale: 3.4, speed: 0.44, swayAmp: 20, swayFreq: 0.85, drag: 0.945, zDepth: 25, rotSpeedY: 0.01 },
+  { layer: 'far', startX: 11, startY: 86, laneX: 76, laneY: 16, scale: 1.15, speed: 0.24, swayAmp: 12, swayFreq: 0.5, drag: 0.96, zDepth: -55, rotSpeedY: -0.007 },
+  { layer: 'mid', startX: 13, startY: 87, laneX: 88, laneY: 34, scale: 2.3, speed: 0.36, swayAmp: 18, swayFreq: 0.68, drag: 0.95, zDepth: -10, rotSpeedY: -0.009 },
+  { layer: 'near', startX: 14, startY: 84, laneX: 90, laneY: 20, scale: 3.9, speed: 0.42, swayAmp: 22, swayFreq: 0.8, drag: 0.945, zDepth: 32, rotSpeedY: -0.011 },
+  { layer: 'far', startX: 14, startY: 88, laneX: 84, laneY: 62, scale: 0.85, speed: 0.2, swayAmp: 9, swayFreq: 0.6, drag: 0.96, zDepth: -65, rotSpeedY: 0.005 },
+  { layer: 'mid', startX: 8, startY: 83, laneX: 20, laneY: 72, scale: 1.65, speed: 0.32, swayAmp: 15, swayFreq: 0.75, drag: 0.95, zDepth: -20, rotSpeedY: 0.007 },
+  { layer: 'near', startX: 9, startY: 87, laneX: 24, laneY: 28, scale: 2.85, speed: 0.4, swayAmp: 19, swayFreq: 0.82, drag: 0.945, zDepth: 22, rotSpeedY: 0.009 },
+  { layer: 'far', startX: 9, startY: 85, laneX: 14, laneY: 54, scale: 1.2, speed: 0.23, swayAmp: 11, swayFreq: 0.52, drag: 0.96, zDepth: -50, rotSpeedY: -0.006 },
+  { layer: 'mid', startX: 15, startY: 89, laneX: 82, laneY: 78, scale: 2.15, speed: 0.35, swayAmp: 17, swayFreq: 0.7, drag: 0.95, zDepth: -12, rotSpeedY: -0.008 },
+  { layer: 'near', startX: 13, startY: 85, laneX: 74, laneY: 56, scale: 3.6, speed: 0.45, swayAmp: 21, swayFreq: 0.78, drag: 0.945, zDepth: 28, rotSpeedY: -0.01 },
+  { layer: 'far', startX: 10, startY: 87, laneX: 34, laneY: 14, scale: 0.95, speed: 0.21, swayAmp: 10, swayFreq: 0.58, drag: 0.96, zDepth: -62, rotSpeedY: 0.007 },
   { layer: 'mid', startX: 9, startY: 84, laneX: 26, laneY: 44, scale: 1.75, speed: 0.31, swayAmp: 14, swayFreq: 0.78, drag: 0.95, zDepth: -18, rotSpeedY: 0.009 },
+  { layer: 'far', startX: 12, startY: 83, laneX: 62, laneY: 32, scale: 1.25, speed: 0.25, swayAmp: 11, swayFreq: 0.48, drag: 0.96, zDepth: -58, rotSpeedY: -0.005 },
   { layer: 'mid', startX: 12, startY: 88, laneX: 92, laneY: 50, scale: 2.05, speed: 0.33, swayAmp: 16, swayFreq: 0.66, drag: 0.95, zDepth: -8, rotSpeedY: -0.007 },
+  { layer: 'near', startX: 7, startY: 86, laneX: 48, laneY: 18, scale: 3.1, speed: 0.41, swayAmp: 20, swayFreq: 0.84, drag: 0.945, zDepth: 24, rotSpeedY: 0.01 },
+  { layer: 'far', startX: 7, startY: 86, laneX: 46, laneY: 78, scale: 0.8, speed: 0.19, swayAmp: 9, swayFreq: 0.62, drag: 0.96, zDepth: -68, rotSpeedY: 0.006 },
   { layer: 'mid', startX: 14, startY: 85, laneX: 54, laneY: 22, scale: 1.95, speed: 0.35, swayAmp: 15, swayFreq: 0.74, drag: 0.95, zDepth: -14, rotSpeedY: 0.008 },
-  { layer: 'mid', startX: 11, startY: 86, laneX: 38, laneY: 64, scale: 2.35, speed: 0.37, swayAmp: 18, swayFreq: 0.69, drag: 0.95, zDepth: -5, rotSpeedY: -0.009 },
-
-  // Near foreground accents (4)
-  { layer: 'near', startX: 11, startY: 86, laneX: 16, laneY: 76, scale: 3.1, speed: 0.44, swayAmp: 20, swayFreq: 0.85, drag: 0.945, zDepth: 25, rotSpeedY: 0.01 },
-  { layer: 'near', startX: 14, startY: 84, laneX: 90, laneY: 20, scale: 3.5, speed: 0.42, swayAmp: 22, swayFreq: 0.8, drag: 0.945, zDepth: 32, rotSpeedY: -0.011 },
-  { layer: 'near', startX: 9, startY: 87, laneX: 24, laneY: 28, scale: 2.9, speed: 0.4, swayAmp: 19, swayFreq: 0.82, drag: 0.945, zDepth: 22, rotSpeedY: 0.009 },
-  { layer: 'near', startX: 13, startY: 85, laneX: 74, laneY: 56, scale: 3.3, speed: 0.45, swayAmp: 21, swayFreq: 0.78, drag: 0.945, zDepth: 28, rotSpeedY: -0.01 },
+  { layer: 'near', startX: 15, startY: 88, laneX: 66, laneY: 82, scale: 4.1, speed: 0.46, swayAmp: 22, swayFreq: 0.76, drag: 0.945, zDepth: 35, rotSpeedY: -0.011 },
+  { layer: 'far', startX: 15, startY: 85, laneX: 68, laneY: 86, scale: 1.1, speed: 0.22, swayAmp: 12, swayFreq: 0.54, drag: 0.96, zDepth: -54, rotSpeedY: -0.006 },
+  { layer: 'mid', startX: 11, startY: 86, laneX: 38, laneY: 64, scale: 2.45, speed: 0.37, swayAmp: 18, swayFreq: 0.69, drag: 0.95, zDepth: -5, rotSpeedY: -0.009 },
+  { layer: 'near', startX: 10, startY: 84, laneX: 8, laneY: 48, scale: 3.25, speed: 0.43, swayAmp: 19, swayFreq: 0.81, drag: 0.945, zDepth: 26, rotSpeedY: 0.009 },
+  { layer: 'mid', startX: 13, startY: 86, laneX: 70, laneY: 42, scale: 1.6, speed: 0.33, swayAmp: 15, swayFreq: 0.71, drag: 0.95, zDepth: -16, rotSpeedY: 0.007 },
 ];
 
 interface SeedState3D {
@@ -120,8 +120,8 @@ export function AppuppanTaadiField() {
       (typeof (navigator as { deviceMemory?: number }).deviceMemory === 'number' &&
         ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 
-    const activeCount = lowPower ? 6 : isTabletInit ? 10 : 12;
-    const hairsPerSeed = lowPower ? 150 : isTabletInit ? 260 : 340;
+    const activeCount = lowPower ? 12 : isTabletInit ? 18 : 24;
+    const hairsPerSeed = lowPower ? 140 : isTabletInit ? 220 : 280;
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(vw, vh);
@@ -538,7 +538,7 @@ export function AppuppanTaadiField() {
     <div
       ref={containerRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 overflow-hidden z-[1] opacity-55"
+      className="pointer-events-none fixed inset-0 overflow-hidden z-[1] opacity-70"
     />
   );
 }
