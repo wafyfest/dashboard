@@ -44,7 +44,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
   return (
     <section
       id="hero"
-      className="relative min-h-[100svh] flex flex-col items-center justify-center pt-24 pb-6 px-4 sm:px-6 overflow-hidden"
+      className="relative min-h-[100svh] flex flex-col items-center justify-center pt-24 pb-5 px-4 sm:px-6 overflow-hidden"
     >
       <div className="relative z-20 max-w-4xl mx-auto text-center flex flex-col items-center">
         {/* Official Appuppan Taadi Festival Emblem */}
@@ -52,19 +52,19 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           initial={ready ? false : { opacity: 0, scale: 0.9, y: 16 }}
           animate={ready ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0, scale: 0.9, y: 16 }}
           transition={{ duration: 0.7, ease: EASE_GENTLE }}
-          className="relative mb-4"
+          className="relative mb-5"
         >
           <motion.div
             animate={{ y: [-6, 6, -6], rotate: [-1.5, 1.5, -1.5] }}
             transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
-            className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#FFFDF5]/80 shadow-[0_14px_45px_rgba(180,90,10,0.22)] flex items-center justify-center p-3.5"
+            className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#FFFDF5]/80 shadow-[0_14px_45px_rgba(180,90,10,0.22)] flex items-center justify-center p-3.5"
           >
             <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-[#FFB800]/25 via-transparent to-[#FFFDF5]/60 pointer-events-none" />
             <Image
               src="/images/fest-emblem.png"
               alt="Official Appuppan Taadi Festival Emblem"
-              width={96}
-              height={96}
+              width={112}
+              height={112}
               priority
               className="w-full h-full object-contain drop-shadow-[0_4px_12px_rgba(146,64,14,0.18)]"
             />
@@ -76,7 +76,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           initial={initialHidden}
           animate={reveal}
           transition={{ duration: 0.65, delay: 0.06, ease: EASE_GENTLE }}
-          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#F59E0B]/30 shadow-sm mb-3.5"
+          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#F59E0B]/30 shadow-sm mb-4"
         >
           <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
           <span className="font-malayalam text-xs sm:text-sm font-semibold text-[#3D2409]">
@@ -184,7 +184,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           initial={{ opacity: 0 }}
           animate={ready ? { opacity: 1 } : { opacity: 0 }}
           transition={{ duration: 0.8, delay: 0.5 }}
-          className="mt-5 inline-flex flex-col items-center gap-1 text-xs font-body font-semibold text-[#4A2C0A]/80 hover:text-[#2D1B06] transition-colors cursor-pointer"
+          className="mt-4 inline-flex flex-col items-center gap-1 text-xs font-body font-semibold text-[#4A2C0A]/80 hover:text-[#2D1B06] transition-colors cursor-pointer"
         >
           <span>Drift along the wind stream</span>
           <motion.span
