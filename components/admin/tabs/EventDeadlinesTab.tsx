@@ -276,7 +276,7 @@ export function EventDeadlinesTab() {
 
     // 1. Process persisted late registrations first (respects manual waivers & exact DB timestamps)
     lateRegistrations.forEach(l => {
-      const isCollegeLevelLink = l.item_id == null || Number(l.item_id) === 0 || String(l.chest_no || '').startsWith('COLLEGE-LINK');
+      const isCollegeLevelLink = l.item_id == null || Number(l.item_id) === 0;
       const key = `${Number(l.college_affl_no)}_${isCollegeLevelLink ? 'COLLEGE' : Number(l.item_id)}_${String(l.chest_no).trim()}`;
       seenKeys.add(key);
 
