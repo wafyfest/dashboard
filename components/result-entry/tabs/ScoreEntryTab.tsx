@@ -49,6 +49,7 @@ interface ScoreEntryTabProps {
   selectedEventId: number | null;
   selectedScoringItem?: Item;
   isSelectedEventPublished: boolean;
+  isScoringLocked?: boolean;
   scoreRows: ScoreEntryRow[];
   isLoadingEventData: boolean;
   isSubmittingScores: boolean;
@@ -62,6 +63,7 @@ export function ScoreEntryTab({
   selectedEventId,
   selectedScoringItem,
   isSelectedEventPublished,
+  isScoringLocked = false,
   scoreRows,
   isLoadingEventData,
   isSubmittingScores,
@@ -416,6 +418,7 @@ export function ScoreEntryTab({
         isLoading={isLoadingEventData}
         isSubmitting={isSubmittingScores}
         isPublished={isSelectedEventPublished}
+        isLocked={isScoringLocked}
         onScoreRowChange={onScoreRowChange}
         onSaveScores={onSaveScores}
       />

@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Check
 } from 'lucide-react';
-import { Item, isScreeningEvent, isNonTabulationEvent } from '@/lib/types/fest';
+import { Item, isScreeningEvent, isNonTabulationEvent, getEffectiveStageMode } from '@/lib/types/fest';
 import { ScoreEntryRow } from './tabs/ScoreEntryTab';
 
 interface ScoreEntryModalProps {
@@ -31,6 +31,7 @@ interface ScoreEntryModalProps {
   isLoading: boolean;
   isSubmitting: boolean;
   isPublished: boolean;
+  isLocked?: boolean;
   onScoreRowChange: (index: number, field: 'mark_percentage' | 'grade' | 'rank', value: any) => void;
   onSaveScores: () => void;
 }
@@ -43,16 +44,20 @@ export function ScoreEntryModal({
   isLoading,
   isSubmitting,
   isPublished,
+  isLocked = false,
   onScoreRowChange,
   onSaveScores,
 }: ScoreEntryModalProps) {
   const [modalSearch, setModalSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'podium' | 'graded'>('all');
 
-  // Compute live podium positions from scoreRows
-  const firstPlace = useMemo(() => scoreRows.find(r => Number(r.rank) === 1), [scoreRows]);
-  const secondPlace = useMemo(() => scoreRows.find(r => Number(r.rank) === 2), [scoreRows]);
-  const thirdPlace = useMemo(() => scoreRows.find(r => Number(r.rank) === 3), [scoreRows]);
+  // Compute live podium positions from scoreRows (supporting joint ties)
+  const firstPlaces = useMemo(() => scoreRows.filter(r => Number(r.rank) === 1), [scoreRows]);
+  const secondPlaces = useMemo(() => scoreRows.filter(r => Number(r.rank) === 2), [scoreRows]);
+  const thirdPlaces = useMemo(() => scoreRows.filter(r => Number(r.rank) === 3), [scoreRows]);
+  const firstPlace = firstPlaces[0];
+  const secondPlace = secondPlaces[0];
+  const thirdPlace = thirdPlaces[0];
 
   // Check for duplicate ranks (ties)
   const duplicateRanks = useMemo(() => {
@@ -209,10 +214,10 @@ export function ScoreEntryModal({
               {firstPlace ? (
                 <div>
                   <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {firstPlace.studentName || (firstPlace.chest_no ? `Chest #${firstPlace.chest_no}` : `Code [${firstPlace.code_letter}]`)}
+                    {firstPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {firstPlace.collegeName || firstPlace.collegeCode || 'College Affiliated'} • Grade: {firstPlace.grade || 'None'}
+                    {firstPlaces.length > 1 ? `${firstPlaces.length}-way Tie • ` : ''}{firstPlace.collegeName || firstPlace.collegeCode || 'College Affiliated'} • Grade: {firstPlace.grade || 'None'}
                   </div>
                 </div>
               ) : (
@@ -238,10 +243,10 @@ export function ScoreEntryModal({
               {secondPlace ? (
                 <div>
                   <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {secondPlace.studentName || (secondPlace.chest_no ? `Chest #${secondPlace.chest_no}` : `Code [${secondPlace.code_letter}]`)}
+                    {secondPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {secondPlace.collegeName || secondPlace.collegeCode || 'College Affiliated'} • Grade: {secondPlace.grade || 'None'}
+                    {secondPlaces.length > 1 ? `${secondPlaces.length}-way Tie • ` : ''}{secondPlace.collegeName || secondPlace.collegeCode || 'College Affiliated'} • Grade: {secondPlace.grade || 'None'}
                   </div>
                 </div>
               ) : (
@@ -267,10 +272,10 @@ export function ScoreEntryModal({
               {thirdPlace ? (
                 <div>
                   <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {thirdPlace.studentName || (thirdPlace.chest_no ? `Chest #${thirdPlace.chest_no}` : `Code [${thirdPlace.code_letter}]`)}
+                    {thirdPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {thirdPlace.collegeName || thirdPlace.collegeCode || 'College Affiliated'} • Grade: {thirdPlace.grade || 'None'}
+                    {thirdPlaces.length > 1 ? `${thirdPlaces.length}-way Tie • ` : ''}{thirdPlace.collegeName || thirdPlace.collegeCode || 'College Affiliated'} • Grade: {thirdPlace.grade || 'None'}
                   </div>
                 </div>
               ) : (
@@ -280,7 +285,15 @@ export function ScoreEntryModal({
           </div>
         </div>
 
-        {/* 3. Non-blocking Joint Tie Notice */}
+        {/* 3. Published Lock & Non-blocking Joint Tie Notices */}
+        {isLocked && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium">
+            <Lock className="w-4 h-4 shrink-0 text-rose-500" />
+            <span>
+              <strong>Results Published (Locked):</strong> This event is officially published. Unpublish it in the <strong>Result Publishing</strong> tab first to modify scores.
+            </span>
+          </div>
+        )}
         {duplicateRanks.length > 0 && (
           <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 font-medium">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
@@ -345,9 +358,18 @@ export function ScoreEntryModal({
               <SkeletonTableRows rows={5} cols={5} />
             </div>
           ) : filteredRows.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-1">
-              <p className="font-semibold text-sm text-[var(--text-primary)]">No participants match the filter.</p>
-              <p>Try clearing your search query or switching to "All".</p>
+            <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-1 px-4">
+              {scoreRows.length === 0 && getEffectiveStageMode(selectedEvent) === 'onstage' && !modalSearch.trim() ? (
+                <>
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">No blind code letters allotted yet.</p>
+                  <p>Mark participant attendance and draw blind code letters in the <strong>Stage Controller</strong> portal before entering scores.</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">No participants match the filter.</p>
+                  <p>Try clearing your search query or switching to "All".</p>
+                </>
+              )}
             </div>
           ) : (
             <Table>
@@ -355,6 +377,7 @@ export function ScoreEntryModal({
                 <TableRow>
                   <TableHead className="w-12 text-center">#</TableHead>
                   <TableHead className="min-w-[200px]">Participant</TableHead>
+                  <TableHead className="w-24">Mark %</TableHead>
                   <TableHead className="w-44">Place (Rank)</TableHead>
                   <TableHead className="w-36">Grade</TableHead>
                   <TableHead className="w-28 text-center">Points (Auto)</TableHead>
@@ -392,13 +415,29 @@ export function ScoreEntryModal({
                       </div>
                     </TableCell>
 
+                    {/* Mark % Input */}
+                    <TableCell>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={0.5}
+                        disabled={isLocked}
+                        value={row.mark_percentage ?? 0}
+                        onChange={e => onScoreRowChange(originalIndex, 'mark_percentage', e.target.value)}
+                        aria-label={`Mark percentage for ${row.studentName || row.chest_no || row.code_letter}`}
+                        className="w-full text-xs font-mono font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                      />
+                    </TableCell>
+
                     {/* Place / Rank Selector */}
                     <TableCell>
                       <select
+                        disabled={isLocked}
                         value={row.rank === null ? 'none' : String(row.rank)}
                         onChange={e => onScoreRowChange(originalIndex, 'rank', e.target.value)}
                         aria-label={`Rank for ${row.studentName || row.chest_no}`}
-                        className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                        className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
                       >
                         <option value="none">No Place</option>
                         <option value="1">🥇 1st Place</option>
@@ -410,10 +449,11 @@ export function ScoreEntryModal({
                     {/* Grade Selector */}
                     <TableCell>
                       <select
+                        disabled={isLocked}
                         value={row.grade || 'None'}
                         onChange={e => onScoreRowChange(originalIndex, 'grade', e.target.value)}
                         aria-label={`Grade for ${row.studentName || row.chest_no}`}
-                        className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                        className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
                       >
                         <option value="None">No Grade</option>
                         <option value="A+">Grade A+</option>
@@ -462,9 +502,9 @@ export function ScoreEntryModal({
               type="button"
               variant="saffron"
               size="sm"
-              disabled={isSubmitting || scoreRows.length === 0}
+              disabled={isSubmitting || isLocked || scoreRows.length === 0}
               onClick={onSaveScores}
-              className="font-bold text-xs gap-2 px-5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
+              className="font-bold text-xs gap-2 px-5 focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
                 <>

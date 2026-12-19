@@ -45,7 +45,8 @@ export function StageControllerResultView({
   selectedStageNumber: controlledStageNumber,
   onSelectStageNumber
 }: StageControllerResultViewProps) {
-  const { refreshKey, triggerRefresh } = useFest();
+  const { refreshKey, triggerRefresh, currentRole } = useFest();
+  const isReadOnlyViewer = currentRole === 'result_entry';
 
   const [eventDataVersion, setEventDataVersion] = useState(0);
 
@@ -117,7 +118,7 @@ export function StageControllerResultView({
         .sort((a, b) => Number(a.item_id) - Number(b.item_id));
     }
 
-    const filteredSchedules = isActiveEventsTab
+    const filteredSchedules = (isActiveEventsTab && currentRole !== 'stage_controller')
       ? schedules.filter(s => {
         if (s.stage_number === 1) return true;
         const eff = getEffectiveScheduleStatus(s, nowMs);
@@ -352,6 +353,10 @@ export function StageControllerResultView({
   // Random single participant code letter allocation via Spin Wheel
   const handleSpinDraw = async (chestNo: string, collegeAfflNo: number): Promise<string | null> => {
     if (!selectedEventId) return null;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot assign code letters.');
+      return null;
+    }
     setIsProcessing(true);
     try {
       const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound);
@@ -378,6 +383,10 @@ export function StageControllerResultView({
   // Mark participant attendance (present / absent / pending) for active round
   const handleMarkAttendance = async (chestNo: string, status: AttendanceStatus) => {
     if (!selectedEventId || !chestNo) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status, effectiveRound);
@@ -536,6 +545,10 @@ export function StageControllerResultView({
   // Bulk mark attendance (e.g., Mark All Present or Mark Remaining Absent)
   const handleBulkMarkAttendance = async (chestNos: string[], status: AttendanceStatus, successMsg: string) => {
     if (!selectedEventId || chestNos.length === 0) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status, effectiveRound);
@@ -581,6 +594,10 @@ export function StageControllerResultView({
   // Reset a single participant's allocated code letter
   const handleResetCodeLetter = (chestNo: string, currentCodeLetter?: string | null) => {
     if (!selectedEventId || !chestNo) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot reset code letters.');
+      return;
+    }
     setConfirmDialog({
       title: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter`,
       message: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter${currentCodeLetter ? ` "${currentCodeLetter}"` : ''} for Chest ${chestNo}? This slot will return to the pool.`,
@@ -1266,7 +1283,7 @@ export function StageControllerResultView({
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={isProcessing || eventParticipants.length === 0}
+                    disabled={isProcessing || isReadOnlyViewer || eventParticipants.length === 0}
                     onClick={() =>
                       handleBulkMarkAttendance(
                         eventParticipants.map(p => p.chestNo),
@@ -1274,7 +1291,7 @@ export function StageControllerResultView({
                         `Marked all ${eventParticipants.length} participants Present.`
                       )
                     }
-                    className="gap-1.5 font-heading font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-xl cursor-pointer"
+                    className="gap-1.5 font-heading font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Mark All Present</span>
@@ -1284,9 +1301,9 @@ export function StageControllerResultView({
                     type="button"
                     size="xs"
                     variant="saffron"
-                    disabled={isProcessing || eventParticipants.length === 0}
+                    disabled={isProcessing || isReadOnlyViewer || eventParticipants.length === 0}
                     onClick={handleConfirmFullAttendance}
-                    className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shadow-sm"
+                    className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Confirm Full Attendance →</span>
@@ -1581,11 +1598,11 @@ export function StageControllerResultView({
                                       <Button
                                         size="xs"
                                         variant="outline"
-                                        disabled={isProcessing}
+                                        disabled={isProcessing || isReadOnlyViewer}
                                         onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
                                         title={`Reset code letter for Chest ${p.canonicalChestNo}`}
                                         aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
-                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer"
+                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                       >
                                         <RotateCcw className="w-3.5 h-3.5" />
                                       </Button>
@@ -1594,10 +1611,10 @@ export function StageControllerResultView({
                                     <Button
                                       size="xs"
                                       variant="saffron"
-                                      disabled={isProcessing}
+                                      disabled={isProcessing || isReadOnlyViewer}
                                       onClick={() => setVerifyingParticipant(p)}
-                                      title="Open Spin Wheel to draw random blind code letter"
-                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
+                                      title={isReadOnlyViewer ? 'Read-only mode for Result Entry' : 'Open Spin Wheel to draw random blind code letter'}
+                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                       <Dices className="w-3.5 h-3.5" />
                                       <span>Spin &amp; Draw</span>

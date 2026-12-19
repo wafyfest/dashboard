@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
       }
 
       const isAlreadyPublished = existingResults?.some(r => r.published === true);
-      if (isAlreadyPublished && auth.role !== 'admin' && auth.role !== 'result_entry') {
+      if (isAlreadyPublished && auth.role !== 'admin') {
         return NextResponse.json(
           { error: 'Forbidden: Results for this event have been officially published and write-locked.' },
           { status: 403 }

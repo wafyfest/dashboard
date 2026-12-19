@@ -45,7 +45,7 @@ interface ResultEntryViewProps {
 }
 
 export function ResultEntryView({ activeTab = 'event-status', onTabChange }: ResultEntryViewProps) {
-  const { refreshKey, triggerRefresh } = useFest();
+  const { refreshKey, triggerRefresh, currentRole } = useFest();
 
   // Core fest data
   const items = useMemo(() => festService.getItems(), [refreshKey]);
@@ -293,6 +293,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
     if (!selectedEventId) return false;
     return allResults.some(r => Number(r.item_id) === Number(selectedEventId) && Boolean(r.published));
   }, [selectedEventId, allResults]);
+  const isScoringLocked = isSelectedEventPublished && currentRole !== 'admin';
 
   // When an event is selected, fetch participants, code letters, and existing results
   useEffect(() => {
@@ -315,6 +316,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
 
       if (!isOffStage && codeLetters.length > 0) {
         // ON-STAGE: Build rows for each assigned blind code letter
+        const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
         const distinctLetters = Array.from(
           new Set(codeLetters.map(cl => (cl.code_letter || '').trim().toUpperCase()).filter(Boolean))
         ).sort();
@@ -333,7 +335,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
             ? 0
             : existing?.points !== null && existing?.points !== undefined
               ? Number(existing.points)
-              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation);
+              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
 
           return {
             code_letter: letter,
@@ -348,8 +350,12 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
             points: pts,
           };
         });
+      } else if (!isOffStage && codeLetters.length === 0) {
+        // ON-STAGE with no code letters allotted yet: do not fall back to unallotted/absent registrations
+        initialRows = [];
       } else {
         // OFF-STAGE: Build rows directly from registered participants / chest numbers
+        const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
         const regs = (participantsData?.registrations || allRegistrations).filter(
           r => Number(r.item_id) === Number(selectedEventId) &&
             (!isScreeningEvent(selectedScoringItem) || r.screening_status === 'qualified')
@@ -388,7 +394,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
             ? 0
             : existing?.points !== null && existing?.points !== undefined
               ? Number(existing.points)
-              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation);
+              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
 
           return {
             code_letter: existing?.code_letter || '',
@@ -457,6 +463,10 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
 
   const handleSaveScores = async () => {
     if (!selectedEventId) return;
+    if (isScoringLocked) {
+      alert('Published results are locked. Unpublish the event first or ask an Admin to edit.');
+      return;
+    }
     if (scoreRows.length === 0) {
       alert('No participants or code letters available to score.');
       return;
@@ -769,6 +779,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           selectedEventId={selectedEventId}
           selectedScoringItem={selectedScoringItem}
           isSelectedEventPublished={isSelectedEventPublished}
+          isScoringLocked={isScoringLocked}
           scoreRows={scoreRows}
           isLoadingEventData={isLoadingEventData}
           isSubmittingScores={isSubmittingScores}
