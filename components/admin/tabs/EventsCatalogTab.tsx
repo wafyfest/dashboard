@@ -26,6 +26,7 @@ import {
   getEffectiveStageMode,
   isSubmissionEvent,
   isScreeningEvent,
+  isNoLinkScreeningEvent,
   isNonTabulationEvent,
   formatParticipantQuotaLabel
 } from '@/lib/types/fest';
@@ -63,6 +64,7 @@ export function EventsCatalogTab() {
     mode: ItemMode;
     is_submission: boolean;
     is_screening: boolean;
+    screening_no_link: boolean;
     item_type: 'Single' | 'Group';
     no_of_participants: number | null;
     min_participants?: number | null;
@@ -77,6 +79,7 @@ export function EventsCatalogTab() {
     mode: 'onstage',
     is_submission: false,
     is_screening: false,
+    screening_no_link: false,
     item_type: 'Single',
     no_of_participants: 1,
     min_participants: 1,
@@ -171,6 +174,7 @@ export function EventsCatalogTab() {
       mode: 'onstage',
       is_submission: false,
       is_screening: false,
+      screening_no_link: false,
       item_type: 'Single',
       no_of_participants: 1,
       min_participants: 1,
@@ -194,6 +198,7 @@ export function EventsCatalogTab() {
       mode: getEffectiveStageMode(item),
       is_submission: isSubmissionEvent(item),
       is_screening: isScreeningEvent(item),
+      screening_no_link: isNoLinkScreeningEvent(item),
       item_type: (item.point_type === 'group' || item.item_type === 'Group') ? 'Group' : 'Single',
       no_of_participants: item.no_of_participants ?? null,
       min_participants: item.min_participants ?? item.no_of_participants ?? null,
@@ -232,6 +237,7 @@ export function EventsCatalogTab() {
         mode: editingItem.mode,
         is_submission: editingItem.is_submission,
         is_screening: editingItem.is_screening,
+        screening_no_link: editingItem.is_screening ? editingItem.screening_no_link : false,
         point_type: editingItem.item_type === 'Group' ? 'group' : 'individual',
         item_type: editingItem.item_type,
         no_of_participants:
@@ -515,12 +521,19 @@ export function EventsCatalogTab() {
 
                     {/* Type / Mode */}
                     <td className="py-3 px-3 text-center">
-                      <ItemTypeBadge
-                        type={isGroup ? 'Group' : 'Individual'}
-                        mode={item.mode}
-                        isSubmission={isSubmissionEvent(item)}
-                        isScreening={isScreeningEvent(item)}
-                      />
+                      <div className="inline-flex flex-col items-center gap-1">
+                        <ItemTypeBadge
+                          type={isGroup ? 'Group' : 'Individual'}
+                          mode={item.mode}
+                          isSubmission={isSubmissionEvent(item)}
+                          isScreening={isScreeningEvent(item)}
+                        />
+                        {isScreeningEvent(item) && isNoLinkScreeningEvent(item) && (
+                          <span className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold border border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                            Screening: No Link
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Participants from a College */}
@@ -739,17 +752,44 @@ export function EventsCatalogTab() {
               <input
                 type="checkbox"
                 checked={editingItem.is_screening}
-                onChange={e => setEditingItem({ ...editingItem, is_screening: e.target.checked })}
+                onChange={e =>
+                  setEditingItem({
+                    ...editingItem,
+                    is_screening: e.target.checked,
+                    screening_no_link: e.target.checked ? editingItem.screening_no_link : false
+                  })
+                }
                 className="mt-0.5 rounded border-[var(--border-medium)] text-[var(--f-saffron)] focus:ring-[var(--f-saffron)] h-4 w-4 cursor-pointer"
               />
               <div>
                 <span className="font-heading font-semibold text-[var(--text-primary)]">Pre-Fest Screening Round</span>
                 <p className="text-[11px] text-[var(--text-muted)] font-sans">
-                  Collects pre-fest video/digital links and shortlists finalists before the live stage finals.
+                  Shortlists finalists before the live stage finals (with or without video/link upload).
                 </p>
               </div>
             </label>
           </div>
+
+          {editingItem.is_screening && (
+            <div className="p-2.5 rounded-lg border border-sky-500/30 bg-sky-500/5">
+              <label className="block text-xs font-heading font-semibold text-[var(--text-secondary)] mb-1">
+                Screening Type
+              </label>
+              <select
+                value={editingItem.screening_no_link ? 'no_link' : 'link_required'}
+                onChange={e =>
+                  setEditingItem({
+                    ...editingItem,
+                    screening_no_link: e.target.value === 'no_link'
+                  })
+                }
+                className="w-full h-9 px-3 rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] font-sans"
+              >
+                <option value="link_required">Link Required (YouTube / Drive Submission)</option>
+                <option value="no_link">No Link Needed (Offline / Live Screening)</option>
+              </select>
+            </div>
+          )}
 
           {/* Row 4: Participants from a College & Tabulation */}
           <div className="space-y-3">

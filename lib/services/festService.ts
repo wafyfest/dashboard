@@ -2149,6 +2149,10 @@ class FestService {
           item.no_of_participants !== undefined
             ? item.no_of_participants
             : (item.max_participants ?? items[idx].no_of_participants);
+        const nextScreening = item.is_screening !== undefined ? item.is_screening : isScreeningEvent(items[idx]);
+        const nextScreeningNoLink = nextScreening
+          ? (item.screening_no_link !== undefined ? Boolean(item.screening_no_link) : Boolean(items[idx].screening_no_link))
+          : false;
         const dbPayload = {
           item_code: item.item_code || item.code || items[idx].item_code,
           name_eng: item.name_eng || item.name || items[idx].name_eng,
@@ -2156,7 +2160,8 @@ class FestService {
           phase: item.phase || items[idx].phase,
           mode: getEffectiveStageMode(item.mode ? item : items[idx]),
           is_submission: item.is_submission !== undefined ? item.is_submission : isSubmissionEvent(items[idx]),
-          is_screening: item.is_screening !== undefined ? item.is_screening : isScreeningEvent(items[idx]),
+          is_screening: nextScreening,
+          screening_no_link: nextScreeningNoLink,
           category: nextCategory,
           tabulation: item.tabulation !== undefined ? item.tabulation : (nextCategory === 'D' ? false : items[idx].tabulation),
           point_type: item.point_type || (item.item_type === 'Group' ? 'group' : 'individual'),
@@ -2203,6 +2208,7 @@ class FestService {
       mode: getEffectiveStageMode(item),
       is_submission: isSubmissionEvent(item),
       is_screening: isScreeningEvent(item),
+      screening_no_link: isScreeningEvent(item) ? Boolean(item.screening_no_link) : false,
       category: createCategory,
       tabulation: item.tabulation !== undefined ? item.tabulation : createCategory !== 'D',
       point_type: item.point_type || (item.item_type === 'Group' ? 'group' : 'individual'),

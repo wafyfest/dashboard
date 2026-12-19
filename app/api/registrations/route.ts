@@ -396,7 +396,7 @@ export async function POST(req: NextRequest) {
           const itemIds = Array.from(new Set(targetRegs.map(r => Number(r.item_id)).filter(n => !Number.isNaN(n))));
           const { data: evRows } = await auth.db
             .from('events')
-            .select('id, item_id, item_code, name_eng, phase, category')
+            .select('id, item_id, item_code, name_eng, phase, category, screening_no_link')
             .in('item_id', itemIds);
 
           const evByItemId = new Map<number, any>();
