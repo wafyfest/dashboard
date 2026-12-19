@@ -1,7 +1,10 @@
 import { Item, Stage, Schedule } from '../types/fest';
 import {
   SchedulePdfFilterOptions,
+  ScheduleGroupBy,
+  PreparedScheduleRow,
   prepareScheduleRows,
+  groupScheduleRows,
   formatScheduleFilterSummary
 } from './schedulePdf';
 import { createZipArchive } from './zipExport';
@@ -23,12 +26,16 @@ interface SheetColumnDef {
   align?: 'left' | 'center';
 }
 
+type SheetRowEntry =
+  | { kind: 'group'; title: string }
+  | { kind: 'data'; values: (string | number)[] };
+
 interface WorksheetSpec {
   name: string;
   title: string;
   subtitle: string;
   columns: SheetColumnDef[];
-  rows: (string | number)[][];
+  entries: SheetRowEntry[];
 }
 
 function escapeXml(value: unknown): string {
@@ -68,7 +75,7 @@ function buildCellXml(
 function buildWorksheetXml(spec: WorksheetSpec): string {
   const totalCols = spec.columns.length;
   const lastColLetter = colIndexToLetter(Math.max(0, totalCols - 1));
-  const totalRows = 4 + spec.rows.length;
+  const totalRows = 4 + spec.entries.length;
 
   const colsXml = spec.columns
     .map(
@@ -78,6 +85,10 @@ function buildWorksheetXml(spec: WorksheetSpec): string {
     .join('');
 
   const sheetRowsXml: string[] = [];
+  const mergeRefs: string[] = [
+    `A1:${lastColLetter}1`,
+    `A2:${lastColLetter}2`
+  ];
 
   // Row 1: Title Banner
   sheetRowsXml.push(
@@ -98,19 +109,32 @@ function buildWorksheetXml(spec: WorksheetSpec): string {
     .join('');
   sheetRowsXml.push(`<row r="4" ht="22" customHeight="1">${headerCells}</row>`);
 
-  // Rows 5+: Data Rows
-  spec.rows.forEach((rowVals, rIdx) => {
+  // Rows 5+: Group Banners & Data Rows
+  let dataStripeIdx = 0;
+  spec.entries.forEach((entry, rIdx) => {
     const excelRowNum = 5 + rIdx;
-    const isAlt = rIdx % 2 === 1;
-    const cellsXml = rowVals
-      .map((val, cIdx) => {
-        const align = spec.columns[cIdx]?.align || 'left';
-        const styleIdx = align === 'center' ? (isAlt ? 7 : 8) : (isAlt ? 5 : 4);
-        return buildCellXml(cIdx, excelRowNum, val, styleIdx);
-      })
-      .join('');
-    sheetRowsXml.push(`<row r="${excelRowNum}" ht="20" customHeight="1">${cellsXml}</row>`);
+    if (entry.kind === 'group') {
+      dataStripeIdx = 0;
+      const cellsXml = Array.from({ length: totalCols }, (_, cIdx) =>
+        buildCellXml(cIdx, excelRowNum, cIdx === 0 ? entry.title : '', 9)
+      ).join('');
+      sheetRowsXml.push(`<row r="${excelRowNum}" ht="22" customHeight="1">${cellsXml}</row>`);
+      mergeRefs.push(`A${excelRowNum}:${lastColLetter}${excelRowNum}`);
+    } else {
+      const isAlt = dataStripeIdx % 2 === 1;
+      dataStripeIdx += 1;
+      const cellsXml = entry.values
+        .map((val, cIdx) => {
+          const align = spec.columns[cIdx]?.align || 'left';
+          const styleIdx = align === 'center' ? (isAlt ? 7 : 8) : (isAlt ? 5 : 4);
+          return buildCellXml(cIdx, excelRowNum, val, styleIdx);
+        })
+        .join('');
+      sheetRowsXml.push(`<row r="${excelRowNum}" ht="20" customHeight="1">${cellsXml}</row>`);
+    }
   });
+
+  const mergesXml = mergeRefs.map(ref => `<mergeCell ref="${ref}"/>`).join('');
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -123,27 +147,26 @@ function buildWorksheetXml(spec: WorksheetSpec): string {
   <sheetFormatPr defaultRowHeight="18"/>
   <cols>${colsXml}</cols>
   <sheetData>${sheetRowsXml.join('')}</sheetData>
-  <mergeCells count="2">
-    <mergeCell ref="A1:${lastColLetter}1"/>
-    <mergeCell ref="A2:${lastColLetter}2"/>
-  </mergeCells>
+  <mergeCells count="${mergeRefs.length}">${mergesXml}</mergeCells>
 </worksheet>`;
 }
 
 function buildStylesXml(): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="4">
+  <fonts count="5">
     <font><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
     <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
     <font><b/><sz val="13"/><color rgb="FF111827"/><name val="Calibri"/></font>
     <font><sz val="9"/><color rgb="FF475569"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
   </fonts>
-  <fills count="4">
+  <fills count="5">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FF272D3B"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>
   </fills>
   <borders count="2">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -158,7 +181,7 @@ function buildStylesXml(): string {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="9">
+  <cellXfs count="10">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
@@ -168,8 +191,29 @@ function buildStylesXml(): string {
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   </cellXfs>
 </styleSheet>`;
+}
+
+function buildSheetEntries(
+  sections: { key: string; label: string; rows: PreparedScheduleRow[] }[],
+  isGrouped: boolean,
+  rowMapper: (row: PreparedScheduleRow) => (string | number)[]
+): SheetRowEntry[] {
+  const entries: SheetRowEntry[] = [];
+  sections.forEach(sec => {
+    if (isGrouped && sec.label) {
+      entries.push({
+        kind: 'group',
+        title: `${sec.label} (${sec.rows.length} ${sec.rows.length === 1 ? 'Event' : 'Events'})`
+      });
+    }
+    sec.rows.forEach(r => {
+      entries.push({ kind: 'data', values: rowMapper(r) });
+    });
+  });
+  return entries;
 }
 
 /**
@@ -183,6 +227,9 @@ export function buildScheduleXlsxBytes({
   festTitle = "Wafy Wafiyya / State Arts Fest'2026"
 }: ExportScheduleExcelOptions): Uint8Array {
   const rows = prepareScheduleRows({ items, stages, schedules, filters });
+  const groupBy: ScheduleGroupBy = filters.groupBy || 'none';
+  const isGrouped = groupBy !== 'none';
+  const sections = groupScheduleRows(rows, groupBy, stages);
   const filterSummary = formatScheduleFilterSummary(filters);
   const exportedAt = formatIstDisplay(new Date());
   const draftPrefix = filters.includeDraftWatermark ? '[DRAFT] ' : '';
@@ -197,11 +244,19 @@ export function buildScheduleXlsxBytes({
     columns: [
       { header: '#', width: 7, align: 'center' },
       { header: 'CODE', width: 14, align: 'center' },
-      { header: 'COMPETITION EVENT', width: 46, align: 'left' },
+      { header: 'COMPETITION EVENT', width: 42, align: 'left' },
+      { header: 'STAGE / VENUE', width: 28, align: 'left' },
       { header: 'DATE', width: 18, align: 'center' },
       { header: 'TIMING', width: 24, align: 'center' }
     ],
-    rows: rows.map(r => [r.index, r.itemCode, r.eventName, r.dateStr, r.timeStr])
+    entries: buildSheetEntries(sections, isGrouped, r => [
+      r.index,
+      r.itemCode,
+      r.eventName,
+      r.stageName,
+      r.dateStr,
+      r.timeStr
+    ])
   };
 
   const sheet2: WorksheetSpec = {
@@ -220,7 +275,7 @@ export function buildScheduleXlsxBytes({
       { header: 'TIMING', width: 24, align: 'center' },
       { header: 'STATUS', width: 15, align: 'center' }
     ],
-    rows: rows.map(r => [
+    entries: buildSheetEntries(sections, isGrouped, r => [
       r.index,
       r.itemCode,
       r.eventName,

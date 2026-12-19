@@ -9,7 +9,7 @@ import {
   Stage,
   Schedule
 } from '@/lib/types/fest';
-import { generateSchedulePdf, prepareScheduleRows, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
+import { generateSchedulePdf, prepareScheduleRows, ScheduleGroupBy, SchedulePdfFilterOptions } from '@/lib/utils/schedulePdf';
 import { downloadScheduleExcel } from '@/lib/utils/scheduleExcel';
 import { formatIstDisplay } from '@/lib/utils/istDate';
 import { getFilenameTimestamp } from '@/lib/utils/csvExport';
@@ -104,6 +104,8 @@ export function PrintScheduleModal({
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedDate, setSelectedDate] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'time' | 'stage' | 'code' | 'category'>('time');
+  const [groupBy, setGroupBy] = useState<ScheduleGroupBy>('none');
+  const [pageBreakPerGroup, setPageBreakPerGroup] = useState<boolean>(false);
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [includeDraftWatermark, setIncludeDraftWatermark] = useState<boolean>(true);
 
@@ -178,6 +180,8 @@ export function PrintScheduleModal({
     setSelectedStatus('all');
     setSelectedDate('all');
     setSortBy('time');
+    setGroupBy('none');
+    setPageBreakPerGroup(false);
     setOrientation('landscape');
     setIncludeDraftWatermark(true);
   };
@@ -193,7 +197,9 @@ export function PrintScheduleModal({
     itemType: selectedItemType,
     status: selectedStatus,
     date: selectedDate,
-    sortBy,
+    sortBy: groupBy !== 'none' ? 'time' : sortBy,
+    groupBy,
+    pageBreakPerGroup: groupBy !== 'none' ? pageBreakPerGroup : false,
     orientation,
     includeDraftWatermark
   });
@@ -212,8 +218,9 @@ export function PrintScheduleModal({
       filterTag = selectedDate;
     }
 
+    const groupTag = groupBy !== 'none' ? `_By${groupBy.charAt(0).toUpperCase() + groupBy.slice(1)}` : '';
     const draftTag = includeDraftWatermark ? '_DRAFT' : '';
-    return `Wafy_Fest_Schedule_${filterTag}${draftTag}_${timestamp}.${ext}`;
+    return `Wafy_Fest_Schedule_${filterTag}${groupTag}${draftTag}_${timestamp}.${ext}`;
   };
 
   // Handle PDF or Excel Export (Download PDF, Direct Print PDF, or Excel .xlsx)
@@ -518,26 +525,53 @@ export function PrintScheduleModal({
             </select>
           </div>
 
-          {/* 7. Sort By */}
+          {/* 7. Group By */}
+          <div>
+            <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
+              Group By Section
+            </label>
+            <select
+              value={groupBy}
+              onChange={e => setGroupBy(e.target.value as ScheduleGroupBy)}
+              className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
+            >
+              <option value="none">No Grouping (Single Flat List)</option>
+              <option value="day">Group by Day / Date (Sorted by Time)</option>
+              <option value="stage">Group by Stage / Venue (Sorted by Time)</option>
+              <option value="phase">Group by Phase (Sorted by Time)</option>
+              <option value="category">Group by Category (Sorted by Time)</option>
+              <option value="mode">Group by Event Mode (Sorted by Time)</option>
+            </select>
+          </div>
+
+          {/* 8. Sort By */}
           <div>
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               Sort Sequence
             </label>
-            <select
-              value={sortBy}
-              onChange={e => setSortBy(e.target.value as any)}
-              className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
-            >
-              <option value="time">Chronological by Scheduled Time</option>
-              <option value="stage">Group by Stage &amp; Time</option>
-              <option value="code">Event Code (ITM-01...)</option>
-              <option value="category">Category / Phase</option>
-            </select>
+            {groupBy !== 'none' ? (
+              <div className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)]/60 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-center justify-between">
+                <span>Chronological by Time (inside each group)</span>
+                <span className="text-[10px] font-mono text-emerald-500 font-semibold">Auto</span>
+              </div>
+            ) : (
+              <select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value as any)}
+                className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
+              >
+                <option value="time">Chronological by Scheduled Time</option>
+                <option value="stage">Stage Number &amp; Time</option>
+                <option value="code">Event Code (ITM-01...)</option>
+                <option value="category">Category / Phase</option>
+              </select>
+            )}
           </div>
 
-          {/* 8. Orientation */}
-          <div>
+          {/* 9. Orientation */}
+          <div className="sm:col-span-2">
             <label className="block font-heading font-semibold text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               Page Orientation
@@ -630,6 +664,39 @@ export function PrintScheduleModal({
             </Badge>
           </div>
         </div>
+
+        {/* Page Break Per Group Option (shown when grouped) */}
+        {groupBy !== 'none' && (
+          <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex items-center justify-between transition-colors">
+            <div className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                id="page-break-per-group-checkbox"
+                checked={pageBreakPerGroup}
+                onChange={e => setPageBreakPerGroup(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-[var(--border-subtle)] cursor-pointer accent-amber-500"
+              />
+              <label htmlFor="page-break-per-group-checkbox" className="cursor-pointer select-none">
+                <span className="block font-heading font-semibold text-xs text-[var(--text-primary)]">
+                  Start Each Group on a New PDF Page
+                </span>
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
+                  Useful when printing separate sheets per {groupBy === 'day' ? 'day' : groupBy === 'stage' ? 'stage' : groupBy}
+                </span>
+              </label>
+            </div>
+            <Badge
+              variant="outline"
+              className={`text-[10px] font-mono shrink-0 ${
+                pageBreakPerGroup
+                  ? 'border-amber-500/40 text-amber-400 bg-amber-500/10'
+                  : 'border-[var(--border-subtle)] text-[var(--text-muted)]'
+              }`}
+            >
+              {pageBreakPerGroup ? '1 Group / Page+' : 'Continuous'}
+            </Badge>
+          </div>
+        )}
 
         {/* Informative Note */}
         <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 font-sans flex items-start gap-2">
