@@ -104,7 +104,7 @@ export function EventDeadlinesTab() {
   const [paymentFilter, setPaymentFilter] = useState<'pending' | 'all' | 'verified' | 'rejected'>('pending');
 
   // Late Registrations Filters
-  const [lateTierFilter, setLateTierFilter] = useState<'all' | 'fine' | 'super_fine'>('all');
+  const [lateTierFilter, setLateTierFilter] = useState<'all' | 'fine' | 'super_fine' | 'manual_fine'>('all');
   const [lateStatusFilter, setLateStatusFilter] = useState<'all' | 'active' | 'waived'>('all');
   const [lateSearchQuery, setLateSearchQuery] = useState<string>('');
   const [collapsedColleges, setCollapsedColleges] = useState<Record<number, boolean>>({});
@@ -397,7 +397,7 @@ export function EventDeadlinesTab() {
     return combined;
   }, [lateRegistrations, registrations, settingsByKind, collegeMap, itemMap, students, collegePayments]);
 
-  // Group late entries by college (Down-to-down list)
+  // Group late entries and manual/admin fines by college (Down-to-down list)
   const collegeGroups = useMemo(() => {
     const map = new Map<number, {
       affl_no: number;
@@ -407,6 +407,8 @@ export function EventDeadlinesTab() {
       fineCount: number;
       superFineCount: number;
       waivedCount: number;
+      manualFine: number;
+      manualFineReason: string;
       totalFines: number;
       entries: typeof enrichedLateEntries;
     }>();
@@ -422,6 +424,8 @@ export function EventDeadlinesTab() {
           fineCount: 0,
           superFineCount: 0,
           waivedCount: 0,
+          manualFine: 0,
+          manualFineReason: '',
           totalFines: 0,
           entries: []
         });
@@ -441,13 +445,41 @@ export function EventDeadlinesTab() {
       rec.entries.push(entry);
     });
 
+    colleges.forEach(col => {
+      const manualAmt = Number(col.manual_fine_amount) || 0;
+      if (manualAmt <= 0) return;
+      const affl = Number(col.affl_no);
+      if (!map.has(affl)) {
+        map.set(affl, {
+          affl_no: affl,
+          name: col.name || `College #${affl}`,
+          place: (col as any).place || col.address || '',
+          entriesCount: 0,
+          fineCount: 0,
+          superFineCount: 0,
+          waivedCount: 0,
+          manualFine: 0,
+          manualFineReason: '',
+          totalFines: 0,
+          entries: [],
+        });
+      }
+      const rec = map.get(affl)!;
+      rec.manualFine = manualAmt;
+      rec.manualFineReason = col.fine_reason || 'Administrative Committee Penalty';
+      rec.totalFines += manualAmt;
+    });
+
     return Array.from(map.values()).sort((a, b) => b.totalFines - a.totalFines);
-  }, [enrichedLateEntries]);
+  }, [enrichedLateEntries, colleges]);
 
   // Filtered College Groups based on search, tier filter, and waiver status filter
   const filteredCollegeGroups = useMemo(() => {
     return collegeGroups.map(col => {
       const filteredEntries = col.entries.filter(entry => {
+        if (lateTierFilter === 'manual_fine') {
+          return false;
+        }
         if (lateTierFilter !== 'all' && entry.fine_tier !== lateTierFilter) {
           return false;
         }
@@ -470,18 +502,30 @@ export function EventDeadlinesTab() {
         return true;
       });
 
-      if (filteredEntries.length === 0) return null;
+      const q = lateSearchQuery.trim().toLowerCase();
+      const manualMatchesTier = lateTierFilter === 'all' || lateTierFilter === 'manual_fine';
+      const manualMatchesStatus = lateStatusFilter === 'all' || lateStatusFilter === 'active';
+      const manualMatchesSearch = !q ||
+        col.name.toLowerCase().includes(q) ||
+        String(col.affl_no).includes(q) ||
+        col.manualFineReason.toLowerCase().includes(q) ||
+        'manual admin administrative penalty'.includes(q);
+      const showManualFine = col.manualFine > 0 && manualMatchesTier && manualMatchesStatus && manualMatchesSearch;
 
-      const groupTotal = filteredEntries.filter(e => !e.is_waived && !e.is_paid).reduce((s, e) => s + e.fine_amount, 0);
+      if (filteredEntries.length === 0 && !showManualFine) return null;
+
+      const entriesTotal = filteredEntries.filter(e => !e.is_waived && !e.is_paid).reduce((s, e) => s + e.fine_amount, 0);
+      const groupTotal = entriesTotal + (showManualFine ? col.manualFine : 0);
       const groupWaivedCount = filteredEntries.filter(e => e.is_waived || e.is_paid).length;
 
       return {
         ...col,
         entries: filteredEntries,
+        showManualFine,
         groupTotal,
         groupWaivedCount
       };
-    }).filter(Boolean) as (typeof collegeGroups[0] & { groupTotal: number; groupWaivedCount: number })[];
+    }).filter(Boolean) as (typeof collegeGroups[0] & { showManualFine: boolean; groupTotal: number; groupWaivedCount: number })[];
   }, [collegeGroups, lateTierFilter, lateStatusFilter, lateSearchQuery]);
 
   const totalFinesOverall = useMemo(() => {
@@ -509,16 +553,24 @@ export function EventDeadlinesTab() {
     const colGroup = collegeGroups.find(g => g.affl_no === afflNo);
     const pendingEvents = (colGroup?.entries || []).filter(e => !e.is_waived && !e.is_paid);
     const itemId = targetItemId || selectedAllocationItems[payment.id] || payment.item_id || payment.allocated_to_item_id || pendingEvents[0]?.item_id;
+    const isManualFine = ['manual_fine', 'manual', 'admin'].includes((payment.payment_reason || '').toLowerCase());
 
-    if (!itemId) {
+    if (!itemId && !isManualFine) {
       alert('Please select an event to allocate this fine payment credit to.');
       return;
     }
     setIsVerifyingPaymentId(payment.id);
     try {
-      const success = await festService.allocatePaymentCredit(payment.id, itemId, afflNo);
+      const success = itemId
+        ? await festService.allocatePaymentCredit(payment.id, itemId, afflNo)
+        : await festService.verifyCollegePayment(payment.id, 'Verified by Admin', afflNo);
       if (success) {
-        setToast({ type: 'success', message: `Payment verified and allocated to Event #${itemId} for College #${afflNo}.` });
+        setToast({
+          type: 'success',
+          message: itemId
+            ? `Payment verified and allocated to Event #${itemId} for College #${afflNo}.`
+            : `Manual fine payment verified for College #${afflNo}.`,
+        });
         await loadData();
         triggerRefresh();
       } else {
@@ -526,6 +578,26 @@ export function EventDeadlinesTab() {
       }
     } finally {
       setIsVerifyingPaymentId(null);
+    }
+  };
+
+  const handleWaiveManualFine = async (afflNo: number) => {
+    const key = `manual_${afflNo}`;
+    setWaivingKeys(prev => ({ ...prev, [key]: true }));
+    try {
+      await festService.waiveCollegeManualFine(afflNo);
+      setColleges(festService.getColleges());
+      setToast({ type: 'success', message: `Manual administrative fine waived for College #${afflNo}.` });
+      triggerRefresh();
+    } catch (err: any) {
+      console.error('Error waiving manual fine:', err);
+      setToast({ type: 'error', message: 'Failed to waive manual fine.' });
+    } finally {
+      setWaivingKeys(prev => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
     }
   };
 
@@ -798,7 +870,7 @@ export function EventDeadlinesTab() {
             >
               <Building2 className="w-3.5 h-3.5 flex-shrink-0" />
               <span>Colleges & Fines</span>
-              {enrichedLateEntries.length > 0 && (
+              {(enrichedLateEntries.length > 0 || totalFinesOverall > 0) && (
                 <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black bg-rose-500 text-white">
                   ₹{totalFinesOverall.toLocaleString()}
                 </span>
@@ -1515,6 +1587,7 @@ export function EventDeadlinesTab() {
               <option value="all">All Fine Tiers</option>
               <option value="fine">Late Fine Only</option>
               <option value="super_fine">Super Fine Only (₹1,000)</option>
+              <option value="manual_fine">Manual / Admin Fine Only</option>
             </select>
 
             <select
@@ -1574,10 +1647,19 @@ export function EventDeadlinesTab() {
                       {/* Right: Summary Figures & Collapse Arrow */}
                       <div className="flex items-center gap-2 flex-shrink-0">
                         <span className="text-xs font-semibold text-[var(--text-secondary)] hidden md:inline">
-                          {college.entries.length} Late Entry{college.entries.length > 1 ? 's' : ''}
-                          {college.groupWaivedCount > 0 && (
-                            <span className="ml-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                              ({college.groupWaivedCount} Waived)
+                          {college.entries.length > 0 && (
+                            <>
+                              {college.entries.length} Late Entry{college.entries.length > 1 ? 's' : ''}
+                              {college.groupWaivedCount > 0 && (
+                                <span className="ml-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                                  ({college.groupWaivedCount} Waived)
+                                </span>
+                              )}
+                            </>
+                          )}
+                          {college.showManualFine && (
+                            <span className={`${college.entries.length > 0 ? 'ml-2' : ''} px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[11px] font-bold`}>
+                              Admin Fine ₹{college.manualFine.toLocaleString('en-IN')}
                             </span>
                           )}
                         </span>
@@ -1599,6 +1681,41 @@ export function EventDeadlinesTab() {
                     {/* College Details Table (Visible when not collapsed) */}
                     {!isCollapsed && (
                       <div className="p-0">
+                        {college.showManualFine && (
+                          <div className="p-3 bg-rose-500/[0.04] border-b border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex items-start gap-2.5">
+                              <div className="w-7 h-7 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
+                                <ShieldAlert className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
+                                  <span>Manual Administrative Fine:</span>
+                                  <span className="font-mono font-black text-rose-600 dark:text-rose-400">
+                                    ₹{college.manualFine.toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                                  Reason: {college.manualFineReason}
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={Boolean(waivingKeys[`manual_${college.affl_no}`])}
+                              onClick={() => handleWaiveManualFine(college.affl_no)}
+                              className="h-7 text-xs border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-semibold shrink-0 cursor-pointer"
+                            >
+                              {waivingKeys[`manual_${college.affl_no}`] ? (
+                                <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                              ) : (
+                                <Check className="w-3 h-3 mr-1" />
+                              )}
+                              Waive Manual Fine
+                            </Button>
+                          </div>
+                        )}
+                        {college.entries.length > 0 && (
                         <div className="overflow-x-auto scrollbar-thin">
                           <table className="w-full text-xs text-left min-w-[700px]">
                             <thead className="bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold border-b border-[var(--border-subtle)]">
@@ -1906,6 +2023,7 @@ export function EventDeadlinesTab() {
                             </tbody>
                           </table>
                         </div>
+                        )}
 
                         {/* College Bottom Subtotal Footer */}
                         <div className="px-3 py-2 bg-[var(--bg-subtle)]/40 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs text-[var(--text-secondary)]">

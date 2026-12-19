@@ -383,6 +383,38 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
     });
   }, [allSubmittedPayments, activeCategory, statusFilter, selectedCollegeAffl, searchQuery]);
 
+  // Outstanding manual / administrative fines on colleges (not yet cleared)
+  const collegesWithManualFine = useMemo(() => {
+    return colleges.filter(c => {
+      const amt = Number(c.manual_fine_amount) || 0;
+      if (amt <= 0) return false;
+      if (activeCategory === 'replacements') return false;
+      if (selectedCollegeAffl !== 'all' && Number(c.affl_no) !== Number(selectedCollegeAffl)) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchesCollege = (c.name || '').toLowerCase().includes(q) || String(c.affl_no).includes(q);
+        const matchesReason = (c.fine_reason || '').toLowerCase().includes(q) || 'manual admin administrative'.includes(q);
+        if (!matchesCollege && !matchesReason) return false;
+      }
+      return true;
+    });
+  }, [colleges, activeCategory, selectedCollegeAffl, searchQuery]);
+
+  const handleWaiveManualFine = async (afflNo: number) => {
+    const actionId = `manual_${afflNo}`;
+    setActionInProgressId(actionId);
+    try {
+      await festService.waiveCollegeManualFine(afflNo);
+      await fetchDbData(true);
+      triggerRefresh();
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      alert(`Error waiving manual fine: ${err.message || err}`);
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
   // --- Actions ---
 
   // Verify Payment
@@ -755,6 +787,90 @@ export function PaymentsTab({ onRefresh, onNavigateTab }: PaymentsTabProps) {
           </select>
         </div>
       </div>
+
+      {/* 3.5. OUTSTANDING MANUAL / ADMINISTRATIVE FINES */}
+      {collegesWithManualFine.length > 0 && (
+        <Card className="border border-rose-500/30 bg-rose-500/[0.03] [box-shadow:var(--shadow-card),var(--glass-highlight)] rounded-2xl overflow-hidden">
+          <CardHeader className="pb-2.5 border-b border-rose-500/20 flex flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-400">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div>
+                <CardTitle className="font-heading font-bold text-sm text-[var(--text-primary)] flex items-center gap-2">
+                  <span>Outstanding Manual / Administrative Fines</span>
+                  <Badge className="bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-mono text-[10px]">
+                    {collegesWithManualFine.length} College{collegesWithManualFine.length > 1 ? 's' : ''}
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs text-[var(--text-muted)] font-sans">
+                  Active institutional penalties applied by administration that are still unpaid or unwaived.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0 divide-y divide-rose-500/15">
+            {collegesWithManualFine.map(col => {
+              const amt = Number(col.manual_fine_amount) || 0;
+              const isWaiving = actionInProgressId === `manual_${col.affl_no}`;
+              return (
+                <div
+                  key={col.affl_no}
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-rose-500/[0.03] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-mono text-[11px] font-bold">
+                        #{col.affl_no}
+                      </span>
+                      <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                        {col.name}
+                      </span>
+                      <span className="text-xs font-mono font-black text-rose-600 dark:text-rose-400">
+                        ₹{amt.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      Reason: {col.fine_reason || 'Administrative Committee Penalty'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        setRecordAfflNo(Number(col.affl_no));
+                        setRecordReason('manual_fine');
+                        setRecordAmount(String(amt));
+                        setRecordNotes(col.fine_reason || 'Administrative Penalty');
+                        setIsRecordModalOpen(true);
+                      }}
+                      className="h-7 px-2.5 text-[11px] font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                    >
+                      <CreditCard className="w-3 h-3 mr-1" />
+                      Record Settlement
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isWaiving}
+                      onClick={() => handleWaiveManualFine(Number(col.affl_no))}
+                      className="h-7 px-2.5 text-[11px] font-semibold border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                    >
+                      {isWaiving ? (
+                        <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                      ) : (
+                        <Check className="w-3 h-3 mr-1" />
+                      )}
+                      Waive
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {/* 4. MAIN PAYMENTS TABLE (Showing ONLY paid / submitted by colleges) */}
       <Card className="[box-shadow:var(--shadow-card),var(--glass-highlight)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-2xl overflow-hidden">
