@@ -102,6 +102,12 @@ export async function POST(req: NextRequest) {
   let userRole: string = profile?.role ?? 'college';
   let afflNo: number | null = profile?.college_affl_no ?? null;
 
+  if (email === 'food@wafyfest.in') {
+    userRole = 'food';
+  } else if (email === 'foodadmin@wafyfest.in') {
+    userRole = 'food_admin';
+  }
+
   // Fallback: match college by email when profile link is pending
   if (!profile && !afflNo) {
     const { data: matchedCollege } = await supabase
