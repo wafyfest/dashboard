@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Trophy, Search, Medal, X } from 'lucide-react';
+import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
 
 interface StudentAllResultsTabProps {
   results: any[];
@@ -367,6 +368,9 @@ export function StudentAllResultsTab({
             </div>
           )}
         </section>
+
+        {/* Notable Stars (Published Winners without exposing internal titles) */}
+        <PublicNotableStarsSection />
 
         {/* College Championship Trophy (placed under Published Event Results) */}
         <section

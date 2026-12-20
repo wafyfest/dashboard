@@ -87,54 +87,34 @@ export function ResultPublishingTab({
                     <TableCell>
                       <CategoryBadge category={item?.phase || item?.category || 'General'} />
                     </TableCell>
-                    <TableCell>
-                      {agg.first ? (
-                        <div>
-                          {agg.first.code_letter && (
-                            <span className="font-bold text-xs text-[var(--f-saffron-text)] mr-1.5">
-                              Code [{agg.first.code_letter}]
-                            </span>
-                          )}
-                          <span className="text-[11px] text-[var(--text-secondary)] block">
-                            Chest: {agg.first.chest_no || 'N/A'} • {agg.first.points} pts
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)]">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {agg.second ? (
-                        <div>
-                          {agg.second.code_letter && (
-                            <span className="font-bold text-xs text-[var(--text-primary)] mr-1.5">
-                              Code [{agg.second.code_letter}]
-                            </span>
-                          )}
-                          <span className="text-[11px] text-[var(--text-secondary)] block">
-                            Chest: {agg.second.chest_no || 'N/A'} • {agg.second.points} pts
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)]">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {agg.third ? (
-                        <div>
-                          {agg.third.code_letter && (
-                            <span className="font-bold text-xs text-[var(--text-primary)] mr-1.5">
-                              Code [{agg.third.code_letter}]
-                            </span>
-                          )}
-                          <span className="text-[11px] text-[var(--text-secondary)] block">
-                            Chest: {agg.third.chest_no || 'N/A'} • {agg.third.points} pts
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-[var(--text-muted)]">—</span>
-                      )}
-                    </TableCell>
+                    {[1, 2, 3].map(rankNum => {
+                      const winners = agg.results.filter(r => Number(r.rank) === rankNum);
+                      if (winners.length === 0) {
+                        return (
+                          <TableCell key={rankNum}>
+                            <span className="text-[11px] text-[var(--text-muted)]">—</span>
+                          </TableCell>
+                        );
+                      }
+                      return (
+                        <TableCell key={rankNum}>
+                          <div className="space-y-1">
+                            {winners.map((w, wIdx) => (
+                              <div key={w.id || `${rankNum}-${w.chest_no || w.code_letter || wIdx}`}>
+                                {w.code_letter && (
+                                  <span className={`font-bold text-xs mr-1.5 ${rankNum === 1 ? 'text-[var(--f-saffron-text)]' : 'text-[var(--text-primary)]'}`}>
+                                    Code [{w.code_letter}]
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-[var(--text-secondary)] block">
+                                  Chest: {w.chest_no || 'N/A'} • {w.points} pts
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </TableCell>
+                      );
+                    })}
                     <TableCell className="text-center">
                       {isPub ? (
                         <Badge variant="success" size="sm" className="font-bold gap-1">

@@ -38,8 +38,9 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
     return () => clearInterval(id);
   }, []);
 
-  const reveal = ready ? { opacity: 1, y: 0 } : { opacity: 0, y: 16 };
-  const initialHidden = ready ? false : { opacity: 0, y: 16 };
+  // Keep hero visible by default on SSR & initial paint so repeat visits or slow hydration never show an empty yellow background.
+  const reveal = { opacity: 1, y: 0 };
+  const initialHidden = false as const;
 
   return (
     <section
@@ -49,8 +50,8 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
       <div className="relative z-20 max-w-4xl mx-auto text-center flex flex-col items-center">
         {/* Official Appuppan Taadi Festival Emblem */}
         <motion.div
-          initial={ready ? false : { opacity: 0, scale: 0.9, y: 16 }}
-          animate={ready ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0, scale: 0.9, y: 16 }}
+          initial={false}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{ duration: 0.7, ease: EASE_GENTLE }}
           className="relative mb-5"
         >
@@ -106,7 +107,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           transition={{ duration: 0.65, delay: 0.18, ease: EASE_GENTLE }}
           className="mt-3 max-w-2xl font-body text-sm sm:text-base text-[#4A2C0A] leading-relaxed"
         >
-          Drifting like <em className="font-display text-lg font-semibold text-[#2D1B06]">Appuppan Taadi</em> across Kerala’s 55+ Wafy Wafiyya campuses—celebrating gentle grace, sacred artistry, and effortless harmony.
+          Drifting like <em className="italic">Appuppan Taadi</em> across Kerala’s 55+ Wafy Wafiyya campuses—celebrating gentle grace, sacred artistry, and effortless harmony.
         </motion.p>
 
         {/* Dates, Venue & Live Countdown Hierarchy */}
@@ -181,8 +182,8 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
             e.preventDefault();
             document.querySelector('#philosophy')?.scrollIntoView({ behavior: 'smooth' });
           }}
-          initial={{ opacity: 0 }}
-          animate={ready ? { opacity: 1 } : { opacity: 0 }}
+          initial={false}
+          animate={{ opacity: 1 }}
           transition={{ duration: 0.8, delay: 0.5 }}
           className="mt-4 inline-flex flex-col items-center gap-1 text-xs font-body font-semibold text-[#4A2C0A]/80 hover:text-[#2D1B06] transition-colors cursor-pointer"
         >

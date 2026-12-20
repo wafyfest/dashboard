@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { getGameSupabaseAdmin } from './gameSupabase';
 
-const ALLOWED_ADMIN_EMAIL = 'festmode@gmail.com';
+const ALLOWED_ADMIN_EMAILS = new Set([
+  'festmood@wafyfest.in',
+  'festmode@gmail.com',
+]);
 
 export type VerifyAdminResult =
   | { ok: true; admin: SupabaseClient; user: User }
@@ -52,7 +55,7 @@ export async function verifyFestMoodAdmin(
     };
   }
 
-  if ((data.user.email || '').toLowerCase() !== ALLOWED_ADMIN_EMAIL) {
+  if (!ALLOWED_ADMIN_EMAILS.has((data.user.email || '').toLowerCase())) {
     return {
       ok: false,
       response: NextResponse.json(

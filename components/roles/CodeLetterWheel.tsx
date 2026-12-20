@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Dices, Loader2, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 interface CodeLetterWheelProps {
   availableLetters: string[];
@@ -10,33 +11,44 @@ interface CodeLetterWheelProps {
   onRevealComplete: (codeLetter: string) => void;
 }
 
-const SLICE_PALETTE = [
-  { fill: '#f59e0b', text: '#090d1a' }, // amber-500
-  { fill: '#fef3c7', text: '#78350f' }, // amber-100
-  { fill: '#fbbf24', text: '#090d1a' }, // amber-400
-  { fill: '#fde68a', text: '#78350f' }, // amber-200
-  { fill: '#d97706', text: '#ffffff' }, // amber-600
-  { fill: '#fffbeb', text: '#92400e' }, // amber-50
+const TILE_W = 56;
+const GAP = 8;
+const STEP = TILE_W + GAP;
+
+const TILE_STYLES = [
+  'bg-amber-500/15 border-amber-500/40 text-[var(--f-saffron-text)]',
+  'bg-[var(--bg-page)] border-[var(--border-subtle)] text-[var(--text-primary)]',
+  'bg-amber-400/15 border-amber-400/40 text-amber-700 dark:text-amber-300',
 ];
 
-function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
-  const rad = (angleDeg * Math.PI) / 180;
-  return {
-    x: cx + r * Math.cos(rad),
-    y: cy + r * Math.sin(rad),
-  };
+function cryptoRandomInt(max: number): number {
+  if (max <= 1) return 0;
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const limit = Math.floor(0x100000000 / max) * max;
+    const arr = new Uint32Array(1);
+    while (true) {
+      crypto.getRandomValues(arr);
+      if (arr[0] < limit) return arr[0] % max;
+    }
+  }
+  return Math.floor(Math.random() * max);
 }
 
-function describeSector(cx: number, cy: number, r: number, startAngle: number, endAngle: number) {
-  const start = polarToCartesian(cx, cy, r, endAngle);
-  const end = polarToCartesian(cx, cy, r, startAngle);
-  const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
-  return [
-    'M', cx, cy,
-    'L', start.x, start.y,
-    'A', r, r, 0, largeArcFlag, 0, end.x, end.y,
-    'Z',
-  ].join(' ');
+function cryptoShuffle<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = cryptoRandomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildUnpredictableReel(letters: string[], minTiles = 56): string[] {
+  const items: string[] = [];
+  while (items.length < minTiles) {
+    items.push(...cryptoShuffle(letters));
+  }
+  return items;
 }
 
 export function CodeLetterWheel({
@@ -45,11 +57,25 @@ export function CodeLetterWheel({
   onSpinDraw,
   onRevealComplete,
 }: CodeLetterWheelProps) {
-  const letters = availableLetters.length > 0 ? availableLetters : ['A'];
-  const [rotation, setRotation] = useState(0);
-  const [phase, setPhase] = useState<'idle' | 'requesting' | 'spinning' | 'revealed'>('idle');
+  const letters = useMemo(
+    () => (availableLetters.length > 0 ? availableLetters : ['A']),
+    [availableLetters]
+  );
+
+  const [reelItems, setReelItems] = useState<string[]>(() => buildUnpredictableReel(letters));
+  const [phase, setPhase] = useState<'idle' | 'requesting' | 'sliding' | 'revealed'>('idle');
+  const [offsetX, setOffsetX] = useState(0);
   const [wonLetter, setWonLetter] = useState<string | null>(null);
+  const [targetTileIdx, setTargetTileIdx] = useState<number | null>(null);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (phase === 'idle') {
+      setReelItems(buildUnpredictableReel(letters));
+    }
+  }, [letters, phase]);
 
   useEffect(() => {
     return () => {
@@ -57,7 +83,7 @@ export function CodeLetterWheel({
     };
   }, []);
 
-  const handleSpin = async () => {
+  const handleDraw = async () => {
     if (disabled || phase !== 'idle') return;
     setPhase('requesting');
 
@@ -70,22 +96,30 @@ export function CodeLetterWheel({
     const cleanAssigned = assigned.trim().toUpperCase();
     setWonLetter(cleanAssigned);
 
-    const n = letters.length;
-    const sliceAngle = 360 / n;
-    const idx = letters.findIndex(l => l.toUpperCase() === cleanAssigned);
-    const targetIdx = idx >= 0 ? idx : 0;
+    // Build a fresh cryptographically shuffled reel for this draw
+    const freshReel = buildUnpredictableReel(letters, 64);
 
-    // Land the target slice under the top pointer (0 deg from 12 o'clock)
-    const desiredMod = (360 - ((targetIdx * sliceAngle) % 360)) % 360;
-    const jitter = n > 1 ? (Math.random() - 0.5) * sliceAngle * 0.45 : 0;
-    const currentMod = ((rotation % 360) + 360) % 360;
-    const deltaMod = ((desiredMod - currentMod) + 360) % 360;
-    const nextRotation = rotation + 5 * 360 + deltaMod + jitter;
+    // Pick a random landing slot in the final third of the reel (tiles 40..54)
+    const minIdx = Math.min(40, Math.max(8, freshReel.length - 16));
+    const maxIdx = Math.max(minIdx + 1, freshReel.length - 6);
+    const landingTileIdx = minIdx + cryptoRandomInt(maxIdx - minIdx);
+    freshReel[landingTileIdx] = cleanAssigned;
 
-    setPhase('spinning');
-    // Force next frame so CSS transition applies cleanly from current rotation
+    setReelItems(freshReel);
+    setTargetTileIdx(landingTileIdx);
+
+    const viewportWidth = viewportRef.current?.clientWidth || 320;
+    const targetCenter = landingTileIdx * STEP + TILE_W / 2;
+    const jitter = cryptoRandomInt(17) - 8; // -8px..+8px inside the center frame
+    const finalOffset = viewportWidth / 2 - targetCenter + jitter;
+
+    setOffsetX(0);
+    setPhase('sliding');
+
     requestAnimationFrame(() => {
-      setRotation(nextRotation);
+      requestAnimationFrame(() => {
+        setOffsetX(finalOffset);
+      });
     });
 
     timerRef.current = setTimeout(() => {
@@ -102,124 +136,95 @@ export function CodeLetterWheel({
         })
         .catch(() => {});
       onRevealComplete(cleanAssigned);
-    }, 2450);
+    }, 2500);
   };
 
-  const size = 240;
-  const cx = size / 2;
-  const cy = size / 2;
-  const r = 108;
-  const n = letters.length;
-  const sliceAngle = 360 / n;
-  const fontSize = n > 18 ? 10 : n > 10 ? 12 : 15;
-
   return (
-    <div className="flex flex-col items-center gap-3 py-2">
-      {/* Wheel Container */}
-      <div className="relative flex items-center justify-center">
-        {/* Top Pointer Needle */}
+    <div className="flex flex-col items-center gap-3.5 py-2">
+      {/* Sliding Loop Viewport */}
+      <div className="relative w-full">
+        {/* Center Top & Bottom Pointer */}
         <div
-          className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 drop-shadow-md"
+          className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 drop-shadow-md pointer-events-none"
           aria-hidden="true"
         >
-          <div className="w-0 h-0 border-l-[10px] border-r-[10px] border-t-[18px] border-l-transparent border-r-transparent border-t-rose-500" />
+          <div className="w-0 h-0 border-l-[8px] border-r-[8px] border-t-[12px] border-l-transparent border-r-transparent border-t-rose-500" />
+        </div>
+        <div
+          className="absolute -bottom-2 left-1/2 -translate-x-1/2 z-20 drop-shadow-md pointer-events-none"
+          aria-hidden="true"
+        >
+          <div className="w-0 h-0 border-l-[8px] border-r-[8px] border-b-[12px] border-l-transparent border-r-transparent border-b-rose-500" />
         </div>
 
-        {/* Outer Glow Ring */}
-        <div className="relative rounded-full p-1.5 bg-gradient-to-br from-amber-400/40 via-amber-500/20 to-amber-600/40 border border-amber-500/40 shadow-lg">
-          <svg
-            width={size}
-            height={size}
-            viewBox={`0 0 ${size} ${size}`}
-            className={phase === 'requesting' ? 'animate-spin' : ''}
-            style={
-              phase === 'requesting'
-                ? { animationDuration: '0.6s' }
-                : {
-                    transform: `rotate(${rotation}deg)`,
-                    transition:
-                      phase === 'spinning'
-                        ? 'transform 2.4s cubic-bezier(0.12, 0.85, 0.18, 1)'
-                        : 'none',
-                  }
-            }
+        {/* Center Highlight Frame */}
+        <div
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[62px] h-[68px] rounded-xl border-2 border-rose-500/70 bg-amber-500/5 z-10 pointer-events-none"
+          aria-hidden="true"
+        />
+
+        {/* Edge Fades + Track */}
+        <div
+          ref={viewportRef}
+          className="relative w-full h-20 overflow-hidden rounded-xl border border-amber-500/30 bg-[var(--bg-subtle)] flex items-center shadow-inner"
+        >
+          <div className="absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-[var(--bg-subtle)] to-transparent z-10 pointer-events-none" />
+          <div className="absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[var(--bg-subtle)] to-transparent z-10 pointer-events-none" />
+
+          <div
+            className="flex items-center will-change-transform"
+            style={{
+              gap: `${GAP}px`,
+              transform: `translate3d(${offsetX}px, 0, 0)`,
+              transition:
+                phase === 'sliding'
+                  ? 'transform 2.4s cubic-bezier(0.08, 0.85, 0.16, 1)'
+                  : 'none',
+            }}
           >
-            {n === 1 ? (
-              <g>
-                <circle cx={cx} cy={cy} r={r} fill={SLICE_PALETTE[0].fill} stroke="#92400e" strokeWidth="2" />
-                <text
-                  x={cx}
-                  y={cy - r * 0.52}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fill={SLICE_PALETTE[0].text}
-                  fontSize={18}
-                  fontWeight="800"
-                  fontFamily="monospace"
+            {reelItems.map((letter, i) => {
+              const isWinner = phase === 'revealed' && i === targetTileIdx;
+              const styleClass = isWinner
+                ? 'bg-[var(--f-saffron)] border-amber-600 text-[#090d1a] scale-110 shadow-lg shadow-amber-500/30'
+                : TILE_STYLES[i % TILE_STYLES.length];
+              return (
+                <div
+                  key={`${letter}-${i}`}
+                  style={{ width: `${TILE_W}px` }}
+                  className={`shrink-0 h-14 rounded-xl border flex items-center justify-center font-mono font-extrabold text-xl transition-transform ${styleClass}`}
                 >
-                  {letters[0]}
-                </text>
-              </g>
-            ) : (
-              letters.map((letter, i) => {
-                const startAngle = i * sliceAngle - sliceAngle / 2 - 90;
-                const endAngle = i * sliceAngle + sliceAngle / 2 - 90;
-                const palette = SLICE_PALETTE[i % SLICE_PALETTE.length];
-                const midAngle = i * sliceAngle - 90;
-                const textPos = polarToCartesian(cx, cy, r * 0.7, midAngle);
-
-                return (
-                  <g key={`${letter}-${i}`}>
-                    <path
-                      d={describeSector(cx, cy, r, startAngle, endAngle)}
-                      fill={palette.fill}
-                      stroke="rgba(120, 53, 15, 0.35)"
-                      strokeWidth="1.2"
-                    />
-                    <text
-                      x={textPos.x}
-                      y={textPos.y}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill={palette.text}
-                      fontSize={fontSize}
-                      fontWeight="800"
-                      fontFamily="monospace"
-                      transform={`rotate(${i * sliceAngle}, ${textPos.x}, ${textPos.y})`}
-                    >
-                      {letter}
-                    </text>
-                  </g>
-                );
-              })
-            )}
-          </svg>
-
-          {/* Center Spin Hub */}
-          <button
-            type="button"
-            disabled={disabled || phase !== 'idle'}
-            onClick={handleSpin}
-            className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full border-4 border-[var(--bg-elevated)] shadow-lg flex flex-col items-center justify-center font-heading font-extrabold text-[11px] tracking-wider transition-transform ${
-              disabled || phase !== 'idle'
-                ? 'bg-amber-500/70 text-[#090d1a] cursor-not-allowed'
-                : 'bg-[var(--f-saffron)] text-[#090d1a] hover:scale-105 active:scale-95 cursor-pointer'
-            }`}
-            title={disabled ? 'Mark participant Present first' : 'Spin wheel to draw random code letter'}
-          >
-            {phase === 'requesting' || phase === 'spinning' ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
-            ) : phase === 'revealed' && wonLetter ? (
-              <span className="font-mono text-base">{wonLetter}</span>
-            ) : (
-              <>
-                <Dices className="w-4 h-4 mb-0.5" />
-                <span>SPIN</span>
-              </>
-            )}
-          </button>
+                  {letter}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
+
+      {/* Draw Button */}
+      <Button
+        type="button"
+        variant="saffron"
+        size="sm"
+        disabled={disabled || phase !== 'idle'}
+        onClick={handleDraw}
+        className="w-full font-bold text-xs gap-2 cursor-pointer"
+        title={disabled ? 'Mark participant Present first' : 'Slide letters and draw a random code letter'}
+      >
+        {phase === 'requesting' || phase === 'sliding' ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>{phase === 'requesting' ? 'Preparing Draw...' : 'Sliding Letters...'}</span>
+          </>
+        ) : phase === 'revealed' && wonLetter ? (
+          <span>Code Letter &ldquo;{wonLetter}&rdquo; Allotted!</span>
+        ) : (
+          <>
+            <Dices className="w-4 h-4" />
+            <span>Draw Code Letter</span>
+          </>
+        )}
+      </Button>
 
       {/* Status caption */}
       <div className="text-center text-xs font-sans">
@@ -227,7 +232,7 @@ export function CodeLetterWheel({
           <p className="text-[11px] text-[var(--text-secondary)] flex items-center justify-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
             <span>
-              Tap <strong>SPIN</strong> to draw from remaining pool ({letters.join(', ')})
+              Tap <strong>Draw Code Letter</strong> to slide &amp; pick randomly from ({letters.join(', ')})
             </span>
           </p>
         )}
@@ -236,9 +241,9 @@ export function CodeLetterWheel({
             Locking server draw...
           </p>
         )}
-        {phase === 'spinning' && (
+        {phase === 'sliding' && (
           <p className="text-[11px] font-semibold text-[var(--f-saffron-text)] animate-pulse">
-            Spinning the lot wheel...
+            Sliding through available letters...
           </p>
         )}
         {phase === 'revealed' && wonLetter && (

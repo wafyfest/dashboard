@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { getGameSupabaseAdmin } from '@/lib/gameSupabase';
 import { computeStudentBadgesBatch } from '@/lib/festMoodBadges';
-import { CampusBuzzItem, FestPollItem, PollOption, StageCheerItem } from '@/lib/festMoodUtils';
+import {
+  CampusBuzzItem,
+  FestPollItem,
+  PollOption,
+  mergeStageCheersWithColleges,
+} from '@/lib/festMoodUtils';
 import { DEMO_BUZZ, DEMO_CHEERS, DEMO_POLLS } from '@/lib/festMoodDemo';
 
 export const runtime = 'nodejs';
@@ -59,7 +64,7 @@ const getCachedFeedData = unstable_cache(
         .order('created_at', { ascending: false });
     }
 
-    const [buzzRes, pollsRes, votesRes, cheersRes, settingsRes] = await Promise.all([
+    const [buzzRes, pollsRes, votesRes, cheersRes, fanCupRes, settingsRes] = await Promise.all([
       buzzQuery,
       admin
         .from('fest_polls')
@@ -72,7 +77,12 @@ const getCachedFeedData = unstable_cache(
         .from('stage_cheers')
         .select('aff_no, college_name, cheer_count')
         .order('cheer_count', { ascending: false })
-        .limit(8),
+        .limit(50),
+      admin
+        .from('college_fan_cup')
+        .select('aff_no, college_name, fan_points')
+        .order('fan_points', { ascending: false })
+        .limit(50),
       admin
         .from('fest_settings')
         .select('key, value')
@@ -148,11 +158,11 @@ const getCachedFeedData = unstable_cache(
       };
     });
 
-    const cheers: StageCheerItem[] = (cheersRes.data || []).map((c) => ({
-      aff_no: c.aff_no,
-      college_name: c.college_name,
-      cheer_count: Number(c.cheer_count || 0),
-    }));
+    const cheers = mergeStageCheersWithColleges(
+      cheersRes.data || [],
+      fanCupRes.data || [],
+      12
+    );
 
     const hasMore = rawBuzz.length === PAGE_SIZE;
     const nextCursor = hasMore ? rawBuzz[rawBuzz.length - 1]?.created_at ?? null : null;
@@ -169,7 +179,7 @@ const getCachedFeedData = unstable_cache(
       demoMode: false,
     };
   },
-  ['fest-mood-feed-v2'],
+  ['fest-mood-feed-v3'],
   { revalidate: 15, tags: ['fest-mood-feed'] }
 );
 

@@ -33,7 +33,6 @@ import {
   RotateCcw,
   FileDown,
   AlertTriangle,
-  ExternalLink
 } from 'lucide-react';
 
 interface StageControllerResultViewProps {
@@ -45,7 +44,8 @@ export function StageControllerResultView({
   selectedStageNumber: controlledStageNumber,
   onSelectStageNumber
 }: StageControllerResultViewProps) {
-  const { refreshKey, triggerRefresh } = useFest();
+  const { refreshKey, triggerRefresh, currentRole } = useFest();
+  const isReadOnlyViewer = currentRole === 'result_entry';
 
   const [eventDataVersion, setEventDataVersion] = useState(0);
 
@@ -117,7 +117,7 @@ export function StageControllerResultView({
         .sort((a, b) => Number(a.item_id) - Number(b.item_id));
     }
 
-    const filteredSchedules = isActiveEventsTab
+    const filteredSchedules = (isActiveEventsTab && currentRole !== 'stage_controller')
       ? schedules.filter(s => {
         if (s.stage_number === 1) return true;
         const eff = getEffectiveScheduleStatus(s, nowMs);
@@ -165,17 +165,10 @@ export function StageControllerResultView({
   const [showRound2Selector, setShowRound2Selector] = useState<boolean>(false);
   const [swapCandidate, setSwapCandidate] = useState<{ chestNo: string; inGroupB: boolean; name: string } | null>(null);
 
-  const isDebate = Boolean(
-    selectedItem && String(selectedItem.name_eng || selectedItem.name || '').toLowerCase().includes('debate')
-  );
-  const debateConfig = useMemo(() => {
-    if (!isDebate || !selectedItem) return null;
-    const isAliya =
-      String(selectedItem.phase || '').toLowerCase().includes('aliya') ||
-      String(selectedItem.item_code || '').toUpperCase().startsWith('A');
-    return isAliya ? { r1Target: 8, r2Target: 6 } : { r1Target: 8, r2Target: 10 };
-  }, [isDebate, selectedItem]);
-  const effectiveRound: 1 | 2 = isDebate ? activeRound : 1;
+  // Debate finals use a single group (Pool B / 2nd group removed)
+  const isDebate = false as boolean;
+  const debateConfig = null as { r1Target: number; r2Target: number } | null;
+  const effectiveRound = 1 as 1 | 2;
 
   useEffect(() => {
     setActiveRound(1);
@@ -327,6 +320,7 @@ export function StageControllerResultView({
 
   // Modal verification state
   const [verifyingParticipant, setVerifyingParticipant] = useState<any | null>(null);
+  const [manualCodeInput, setManualCodeInput] = useState<string>('');
 
   // Keep active verifying participant synced with live state
   const activeVerifyingParticipant = useMemo(() => {
@@ -336,6 +330,10 @@ export function StageControllerResultView({
     );
     return fresh || verifyingParticipant;
   }, [verifyingParticipant, eventParticipants]);
+
+  useEffect(() => {
+    setManualCodeInput(activeVerifyingParticipant?.codeLetter || '');
+  }, [activeVerifyingParticipant?.chestNo, activeVerifyingParticipant?.codeLetter]);
 
   const showTemporaryMessage = (msg: string) => {
     setActionErrorMessage(null);
@@ -349,12 +347,16 @@ export function StageControllerResultView({
     setTimeout(() => setActionErrorMessage(null), 4500);
   };
 
-  // Random single participant code letter allocation via Spin Wheel
-  const handleSpinDraw = async (chestNo: string, collegeAfflNo: number): Promise<string | null> => {
+  // Single participant code letter allocation via sliding letter picker
+  const handleSpinDraw = async (chestNo: string, collegeAfflNo: number, chosenLetter?: string): Promise<string | null> => {
     if (!selectedEventId) return null;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot assign code letters.');
+      return null;
+    }
     setIsProcessing(true);
     try {
-      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound);
+      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound, chosenLetter);
       if (res.success && res.codeLetter) {
         return res.codeLetter;
       }
@@ -375,9 +377,42 @@ export function StageControllerResultView({
     setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter } : null));
   };
 
+  const handleManualCodeLetterSave = async (chestNo: string, collegeAfflNo: number) => {
+    if (!selectedEventId) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot assign code letters.');
+      return;
+    }
+    const clean = manualCodeInput.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}$/.test(clean)) {
+      showErrorMessage('Enter a valid code letter (1 to 3 letters, A-Z).');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound, clean);
+      if (res.success && res.codeLetter) {
+        showTemporaryMessage(`Saved${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter "${res.codeLetter}" for Chest ${chestNo}.`);
+        setEventDataVersion(v => v + 1);
+        triggerRefresh();
+        setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: res.codeLetter } : null));
+      } else {
+        showErrorMessage(res.error || 'Failed to save manual code letter');
+      }
+    } catch (err: any) {
+      showErrorMessage(err.message || 'Error saving manual code letter');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   // Mark participant attendance (present / absent / pending) for active round
   const handleMarkAttendance = async (chestNo: string, status: AttendanceStatus) => {
     if (!selectedEventId || !chestNo) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status, effectiveRound);
@@ -536,6 +571,10 @@ export function StageControllerResultView({
   // Bulk mark attendance (e.g., Mark All Present or Mark Remaining Absent)
   const handleBulkMarkAttendance = async (chestNos: string[], status: AttendanceStatus, successMsg: string) => {
     if (!selectedEventId || chestNos.length === 0) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
+      return;
+    }
     setIsProcessing(true);
     try {
       const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status, effectiveRound);
@@ -581,6 +620,10 @@ export function StageControllerResultView({
   // Reset a single participant's allocated code letter
   const handleResetCodeLetter = (chestNo: string, currentCodeLetter?: string | null) => {
     if (!selectedEventId || !chestNo) return;
+    if (isReadOnlyViewer) {
+      showErrorMessage('Read-only mode: Result Entry users cannot reset code letters.');
+      return;
+    }
     setConfirmDialog({
       title: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter`,
       message: `Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter${currentCodeLetter ? ` "${currentCodeLetter}"` : ''} for Chest ${chestNo}? This slot will return to the pool.`,
@@ -688,7 +731,14 @@ export function StageControllerResultView({
     }
     const pool = remaining.length > 0 ? remaining : [formatLetterPoolEnd(poolSize + 1)];
     for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      let j: number;
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        crypto.getRandomValues(arr);
+        j = arr[0] % (i + 1);
+      } else {
+        j = Math.floor(Math.random() * (i + 1));
+      }
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     return pool;
@@ -1266,7 +1316,7 @@ export function StageControllerResultView({
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={isProcessing || eventParticipants.length === 0}
+                    disabled={isProcessing || isReadOnlyViewer || eventParticipants.length === 0}
                     onClick={() =>
                       handleBulkMarkAttendance(
                         eventParticipants.map(p => p.chestNo),
@@ -1274,7 +1324,7 @@ export function StageControllerResultView({
                         `Marked all ${eventParticipants.length} participants Present.`
                       )
                     }
-                    className="gap-1.5 font-heading font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-xl cursor-pointer"
+                    className="gap-1.5 font-heading font-semibold border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Mark All Present</span>
@@ -1284,9 +1334,9 @@ export function StageControllerResultView({
                     type="button"
                     size="xs"
                     variant="saffron"
-                    disabled={isProcessing || eventParticipants.length === 0}
+                    disabled={isProcessing || isReadOnlyViewer || eventParticipants.length === 0}
                     onClick={handleConfirmFullAttendance}
-                    className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shadow-sm"
+                    className="gap-1.5 font-heading font-bold rounded-xl cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Confirm Full Attendance →</span>
@@ -1444,7 +1494,7 @@ export function StageControllerResultView({
                 <div>
                   <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
                     <Dices className="w-4 h-4 text-[var(--f-saffron)]" />
-                    Step 2: Present Participants &amp; Code Letter Spin
+                    Step 2: Present Participants &amp; Code Letter Allotment
                   </CardTitle>
                   <CardDescription className="text-xs font-sans">
                     Showing {presentCount} confirmed Present participant(s). Letter Pool: {presentCount > 0 ? `A to ${formatLetterPoolEnd(presentCount)}` : 'None'}.
@@ -1516,25 +1566,6 @@ export function StageControllerResultView({
                                   {isScreeningEvent(selectedItem) && (
                                     <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
                                   )}
-                                  {requiresPreFestSubmission(selectedItem) && (
-                                    p.submissionEntry?.file_url ? (
-                                      <a
-                                        href={p.submissionEntry.file_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                                        title={p.submissionEntry.file_url}
-                                      >
-                                        <ExternalLink className="w-2.5 h-2.5" />
-                                        View Link
-                                      </a>
-                                    ) : (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                                        No link
-                                      </span>
-                                    )
-                                  )}
                                 </div>
                               </TableCell>
                               <TableCell>
@@ -1581,11 +1612,11 @@ export function StageControllerResultView({
                                       <Button
                                         size="xs"
                                         variant="outline"
-                                        disabled={isProcessing}
+                                        disabled={isProcessing || isReadOnlyViewer}
                                         onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
                                         title={`Reset code letter for Chest ${p.canonicalChestNo}`}
                                         aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
-                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer"
+                                        className="px-2 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                       >
                                         <RotateCcw className="w-3.5 h-3.5" />
                                       </Button>
@@ -1594,13 +1625,13 @@ export function StageControllerResultView({
                                     <Button
                                       size="xs"
                                       variant="saffron"
-                                      disabled={isProcessing}
+                                      disabled={isProcessing || isReadOnlyViewer}
                                       onClick={() => setVerifyingParticipant(p)}
-                                      title="Open Spin Wheel to draw random blind code letter"
-                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl"
+                                      title={isReadOnlyViewer ? 'Read-only mode for Result Entry' : 'Open Draw reel to pick random blind code letter'}
+                                      className="gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                       <Dices className="w-3.5 h-3.5" />
-                                      <span>Spin &amp; Draw</span>
+                                      <span>Draw</span>
                                     </Button>
                                   )}
                                 </div>
@@ -1684,17 +1715,6 @@ export function StageControllerResultView({
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {activeVerifyingParticipant.submissionEntry?.file_url && (
-                      <a
-                        href={activeVerifyingParticipant.submissionEntry.file_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        Open Pre-Fest Link
-                      </a>
-                    )}
                     <CategoryBadge category={selectedItem?.phase || selectedItem?.category || 'General'} />
                   </div>
                 </div>
@@ -1780,7 +1800,7 @@ export function StageControllerResultView({
                         Attendance Required
                       </span>
                       <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                        Mark this participant as <strong>Present</strong> above to unlock the Spin Wheel and draw their blind code letter.
+                        Mark this participant as <strong>Present</strong> above to unlock the draw reel and pick their blind code letter.
                       </p>
                     </div>
                   </div>
@@ -1800,6 +1820,45 @@ export function StageControllerResultView({
                     handleWheelRevealComplete(activeVerifyingParticipant.chestNo, letter)
                   }
                 />
+              )}
+
+              {/* Manual Code Letter Edit (available whenever participant is Present) */}
+              {activeVerifyingParticipant.attendanceStatus === 'present' && !isReadOnlyViewer && (
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-1.5">
+                  <label className="text-[11px] font-heading font-semibold text-[var(--text-secondary)] block">
+                    Manual Code Letter Edit
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={3}
+                      value={manualCodeInput}
+                      onChange={e => setManualCodeInput(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+                      placeholder="e.g. A"
+                      disabled={isProcessing}
+                      className="w-24 px-3 py-1.5 text-sm font-mono font-bold uppercase text-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        isProcessing ||
+                        !/^[A-Z]{1,3}$/.test(manualCodeInput.trim()) ||
+                        manualCodeInput.trim() === (activeVerifyingParticipant.codeLetter || '')
+                      }
+                      onClick={() =>
+                        handleManualCodeLetterSave(
+                          activeVerifyingParticipant.chestNo,
+                          activeVerifyingParticipant.registration.college_affl_no
+                        )
+                      }
+                      className="flex-1 text-xs font-heading font-bold cursor-pointer"
+                    >
+                      {activeVerifyingParticipant.codeLetter ? 'Update Code Letter' : 'Set Manually'}
+                    </Button>
+                  </div>
+                </div>
               )}
             </div>
 

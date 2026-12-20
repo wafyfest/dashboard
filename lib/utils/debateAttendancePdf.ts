@@ -54,7 +54,8 @@ async function getFestLogo(): Promise<{ dataUrl: string; aspectRatio: number }> 
 export function buildDebateAttendancePdfDoc(
   item: Pick<Item, 'item_id' | 'item_code' | 'code' | 'name_eng' | 'name' | 'phase'>,
   rows: DebateAttendancePdfRow[],
-  logo: { dataUrl: string; aspectRatio: number }
+  logo: { dataUrl: string; aspectRatio: number },
+  headerTitle: string = 'Onstage Screening'
 ): jsPDF {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -107,7 +108,7 @@ export function buildDebateAttendancePdfDoc(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(0, 0, 0);
-    doc.text('Onstage Screening', boxX + 3, boxY + 6.5);
+    doc.text(headerTitle, boxX + 3, boxY + 6.5);
     doc.text(
       roundLabel ? `Attendance Sheet - ${roundLabel}` : 'Attendance Sheet',
       boxX + 3,
@@ -272,6 +273,15 @@ export function buildDebateAttendancePdfDoc(
   });
 
   return doc;
+}
+
+export async function generateOnStageAttendancePdfDoc(
+  item: Pick<Item, 'item_id' | 'item_code' | 'code' | 'name_eng' | 'name' | 'phase'>,
+  rows: DebateAttendancePdfRow[],
+  headerTitle: string = 'Onstage Event'
+): Promise<jsPDF> {
+  const logo = await getFestLogo();
+  return buildDebateAttendancePdfDoc(item, rows, logo, headerTitle);
 }
 
 export async function downloadDebateAttendancePdf(

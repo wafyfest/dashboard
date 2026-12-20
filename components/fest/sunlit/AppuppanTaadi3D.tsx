@@ -479,6 +479,16 @@ export function AppuppanTaadi3D({
     observer.observe(container);
     document.addEventListener('visibilitychange', syncLoop);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      setWebglFailed(true);
+    };
+    cvs.addEventListener('webglcontextlost', onContextLost);
+
     placeCam();
     renderFrame();
     onReadyRef.current?.();
@@ -490,6 +500,7 @@ export function AppuppanTaadi3D({
       observer.disconnect();
       resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', syncLoop);
+      cvs.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('resize', onResize);
       if (interactive) {
         cvs.removeEventListener('pointerdown', onPointerDown);

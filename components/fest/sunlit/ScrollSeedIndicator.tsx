@@ -12,7 +12,36 @@ export function ScrollSeedIndicator() {
   const trackRef = useRef<HTMLDivElement>(null);
   const progressPathRef = useRef<SVGPathElement>(null);
   const podRef = useRef<HTMLDivElement>(null);
+  const podImgRef = useRef<HTMLImageElement>(null);
   const seedRef = useRef<HTMLDivElement>(null);
+
+  const handlePodClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const podEl = podRef.current;
+    if (!podEl) return;
+    const rect = podEl.getBoundingClientRect();
+    // Mouth of the Calotropis pod where the seeds emerge
+    const originX = rect.left + rect.width * 0.42;
+    const originY = rect.top + rect.height * 0.72;
+    window.dispatchEvent(
+      new CustomEvent('appuppan:burst', {
+        detail: { x: originX, y: originY, count: 7 },
+      })
+    );
+
+    const img = podImgRef.current;
+    if (img) {
+      img.animate(
+        [
+          { transform: 'scale(1) rotate(0deg)' },
+          { transform: 'scale(1.07) rotate(-4deg)' },
+          { transform: 'scale(0.97) rotate(2deg)' },
+          { transform: 'scale(1) rotate(0deg)' },
+        ],
+        { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    }
+  };
 
   useEffect(() => {
     const htmlEl = document.documentElement;
@@ -184,14 +213,26 @@ export function ScrollSeedIndicator() {
       {/* Top Calotropis branch, leaves & pod artwork anchored flush to the top-right corner */}
       <div
         ref={podRef}
-        className="relative z-20 shrink-0 flex items-center justify-end w-full -mt-1 -mr-2 sm:-mr-5 md:-mr-6 transition-transform duration-300 origin-top-right"
+        onClick={handlePodClick}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handlePodClick(e as unknown as React.MouseEvent<HTMLDivElement>);
+          }
+        }}
+        title="Click to release Appuppan Taadi seeds!"
+        aria-label="Release Appuppan Taadi seeds from pod"
+        className="relative z-20 shrink-0 flex items-center justify-end w-full -mt-1 -mr-2 sm:-mr-5 md:-mr-6 transition-transform duration-300 origin-top-right pointer-events-auto cursor-pointer group"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          ref={podImgRef}
           src="/images/calotropis-pod.png"
           alt=""
           draggable={false}
-          className="w-24 sm:w-52 md:w-64 max-w-none h-auto select-none pointer-events-none drop-shadow-[0_4px_12px_rgba(120,53,15,0.2)]"
+          className="w-24 sm:w-52 md:w-64 max-w-none h-auto select-none pointer-events-none drop-shadow-[0_4px_12px_rgba(120,53,15,0.2)] transition-transform duration-200 group-hover:scale-[1.03]"
         />
       </div>
 

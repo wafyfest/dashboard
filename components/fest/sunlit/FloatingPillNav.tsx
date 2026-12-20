@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { Menu, X, GraduationCap, LogIn, Sparkles, Camera, Zap } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
@@ -51,25 +50,14 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               }
               setMobileOpen(false);
             }}
-            className="flex items-center gap-2.5 shrink-0 group focus:outline-none cursor-pointer"
+            className="flex items-center shrink-0 group focus:outline-none cursor-pointer pl-1"
           >
-            <div className="relative w-8 h-8 rounded-full bg-[#FFFDF5] border border-[#FFB800]/40 flex items-center justify-center overflow-hidden shadow-sm">
-              <Image
-                src="/images/fest-emblem.png"
-                alt="14th State Wafy Wafiyya Arts Fest"
-                width={28}
-                height={28}
-                className="w-6 h-6 object-contain transition-transform duration-500 group-hover:scale-110"
-              />
-            </div>
-            <div className="flex flex-col leading-none">
-              <span className="font-display font-bold text-sm sm:text-base text-[#3D2409] tracking-tight whitespace-nowrap">
-                Wafy Wafiyya Fest
-              </span>
-              <span className="font-body text-[10px] font-semibold uppercase tracking-widest text-[#9A5B13]">
-                2026
-              </span>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/logo-landscape.svg"
+              alt="14th State Wafy Wafiyya Arts Fest"
+              className="h-6 sm:h-7 w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+            />
           </Link>
 
           {/* Center Pill Links (Desktop) */}

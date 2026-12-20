@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor' | 'supervisor';
+export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor' | 'supervisor' | 'food' | 'food_admin';
 
 export type CollegeType = 'wafy' | 'prof';
 
@@ -335,11 +335,12 @@ export function isScreeningEvent(item?: { is_screening?: boolean | null } | null
 }
 
 /**
- * Returns true for online screening events that do NOT require video/link submission
- * (Debate, Encounter, and Spot Translation A-M Aliya).
+ * Returns true for online/offline screening events that do NOT require video/link submission
+ * (Debate, Encounter, Spot Translation A-M Aliya, and Mock Interview).
  */
 export function isNoLinkScreeningEvent(
   item?: {
+    screening_no_link?: boolean | null;
     item_code?: string | null;
     code?: string | null;
     name_eng?: string | null;
@@ -349,15 +350,36 @@ export function isNoLinkScreeningEvent(
   } | null
 ): boolean {
   if (!item) return false;
+  if (item.screening_no_link === true) return true;
+  if (item.screening_no_link === false) return false;
   const code = String(item.item_code || item.code || '').trim().toUpperCase();
-  if (code === 'TN029' || code === 'AN058' || code === 'AN059' || code === 'AN060') {
+  if (code === 'TN029' || code === 'AN058' || code === 'AN059' || code === 'AN060' || code === 'AN061') {
     return true;
   }
   const name = String(item.name_eng || item.name || '').trim().toLowerCase();
   const phase = String(item.phase || item.category || '').trim().toLowerCase();
-  if (name.includes('debate') || name.includes('encounter')) return true;
+  if (name.includes('debate') || name.includes('encounter') || name.includes('mock interview')) return true;
   if (name.includes('spot translation') && phase.includes('aliya')) return true;
   return false;
+}
+
+/**
+ * Returns the display badge label for a no-link screening event.
+ */
+export function getNoLinkScreeningLabel(
+  item?: {
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+  } | null
+): string {
+  const code = String(item?.item_code || item?.code || '').trim().toUpperCase();
+  const name = String(item?.name_eng || item?.name || '').trim().toLowerCase();
+  if (code === 'AN061' || name.includes('mock interview')) {
+    return 'Offline Screening (No Link)';
+  }
+  return 'Online Screening (No Link)';
 }
 
 /**
@@ -368,6 +390,7 @@ export function requiresPreFestSubmission(
   item?: {
     is_submission?: boolean | null;
     is_screening?: boolean | null;
+    screening_no_link?: boolean | null;
     mode?: string | null;
     item_code?: string | null;
     code?: string | null;
@@ -659,6 +682,7 @@ export interface Item {
   mode: ItemMode;
   is_submission?: boolean;
   is_screening?: boolean;
+  screening_no_link?: boolean | null;
   tabulation: boolean;
   point_type: PointType;
   item_type?: 'Single' | 'Group'; // alias

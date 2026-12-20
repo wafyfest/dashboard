@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const affNo = String(body?.aff_no || '').trim();
-    const collegeName = String(body?.college_name || '').trim() || `Campus AFF-${affNo}`;
+    let collegeName = String(body?.college_name || '').trim();
     const rawDelta = Number(body?.delta ?? 1);
     const delta = Math.max(1, Math.min(50, Math.floor(Number.isFinite(rawDelta) ? rawDelta : 1)));
 
@@ -29,6 +29,19 @@ export async function POST(req: NextRequest) {
     const admin = getGameSupabaseAdmin();
     if (!admin) {
       return NextResponse.json({ ok: true, demoMode: true, cheer_count: delta });
+    }
+
+    if (!collegeName || /^Campus AFF-/i.test(collegeName)) {
+      const { data: col } = await admin
+        .from('college_fan_cup')
+        .select('college_name')
+        .eq('aff_no', affNo)
+        .maybeSingle();
+      if (col?.college_name) {
+        collegeName = String(col.college_name).trim();
+      } else {
+        collegeName = `Campus AFF-${affNo}`;
+      }
     }
 
     const { data, error } = await admin.rpc('increment_stage_cheer', {

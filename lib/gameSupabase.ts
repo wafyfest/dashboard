@@ -52,3 +52,30 @@ export const gameSupabaseAdmin = typeof window === 'undefined' ? getGameSupabase
 export function isGameSupabaseConfigured(): boolean {
   return Boolean(gameSupabaseUrl && gameSupabaseServiceKey);
 }
+
+let _primaryAdminInstance: SupabaseClient | null = null;
+
+/**
+ * Server-side Primary Supabase Admin instance (API routes ONLY).
+ * Used by Fest Mood routes that read official stages, schedules, events, and colleges.
+ */
+export function getPrimarySupabaseAdmin(): SupabaseClient | null {
+  if (typeof window !== 'undefined') {
+    throw new Error('getPrimarySupabaseAdmin must never be imported or used in browser code.');
+  }
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
+  const key =
+    serviceKey && serviceKey !== 'your-service-role-key' ? serviceKey : anonKey;
+  if (!url || !key) return null;
+  if (!_primaryAdminInstance) {
+    _primaryAdminInstance = createClient(url, key, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+  }
+  return _primaryAdminInstance;
+}

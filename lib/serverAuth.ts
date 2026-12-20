@@ -59,7 +59,24 @@ export async function requireServerRole(
     .eq('id', user.id)
     .maybeSingle();
 
-  if (profileError || !profile?.role) {
+  const lowerEmail = (user.email || '').toLowerCase();
+  let role = profile?.role ? String(profile.role) : '';
+  if (lowerEmail === 'food@wafyfest.in') {
+    role = 'food';
+  } else if (lowerEmail === 'foodadmin@wafyfest.in') {
+    role = 'food_admin';
+  }
+
+  if (profileError && !role) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'User profile or role not found.' },
+        { status: 403 }
+      ),
+    };
+  }
+  if (!role) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -69,8 +86,7 @@ export async function requireServerRole(
     };
   }
 
-  const role = String(profile.role);
-  let collegeAfflNo: number | null = profile.college_affl_no ?? null;
+  let collegeAfflNo: number | null = profile?.college_affl_no ?? null;
 
   if (role === 'college' && collegeAfflNo === null && user.email) {
     const { data: matchedCollege } = await sessionClient
@@ -100,7 +116,7 @@ export async function requireServerRole(
     });
 
     // Auto-heal profiles.college_affl_no in database if it was resolved via email fallback
-    if (role === 'college' && collegeAfflNo !== null && profile.college_affl_no === null) {
+    if (role === 'college' && collegeAfflNo !== null && profile && profile.college_affl_no === null) {
       try {
         await adminClient
           .from('profiles')

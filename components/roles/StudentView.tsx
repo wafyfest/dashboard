@@ -29,10 +29,12 @@ import {
   Sun,
   Moon,
   Palette,
+  QrCode,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
 import { Student, College, LeaderboardEntry, Registration, formatStudentCategory } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
+import { StudentQrPassCard } from '@/components/student/StudentQrPassCard';
 import { StudentBottomNav } from '@/components/student/StudentBottomNav';
 import {
   findStudentByIdentifier,
@@ -892,6 +894,17 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                       {copiedLink ? <Check className="w-3.5 h-3.5 text-[#FFD23F]" /> : <Share2 className="w-3.5 h-3.5" />}
                       <span>{copiedLink ? 'Copied' : 'Share'}</span>
                     </button>
+                    {cicIdentifier && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('pass')}
+                        title="View & Download QR Pass"
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[#FFD23F] text-xs font-heading font-semibold border border-[#FFD23F]/30 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#FFD23F] focus-visible:outline-none"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>QR</span>
+                      </button>
+                    )}
                   </>
                 ) : (
                   <div className="flex items-center gap-2 w-full">
@@ -1156,6 +1169,21 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                   </div>
                 </div>
               </section>
+
+              {cicIdentifier && (
+                <StudentQrPassCard
+                  cicNo={String(cicIdentifier)}
+                  name={displayName}
+                  collegeName={
+                    studentCollege?.name ||
+                    studentCollege?.short_name ||
+                    loggedInStudent?.college_name ||
+                    (userAfflNo ? `College #${userAfflNo}` : 'Wafy Arts Fest')
+                  }
+                  chestNo={canonicalChest}
+                  festName={festSettings?.fest_name}
+                />
+              )}
 
               {/* Grouped Action List */}
               <section className="rounded-3xl bg-[var(--sp-surface)] border border-[var(--sp-border)] divide-y divide-[var(--sp-border)] overflow-hidden shadow-sm">

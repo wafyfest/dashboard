@@ -101,21 +101,23 @@ export function SunlitWatercolorBackdrop() {
     let lastViewW = window.innerWidth;
     let lastViewH = window.innerHeight;
 
-    const paint = () => {
+    const paint = (): boolean => {
       // Cap backdrop at 1x DPR for fast paint & low GPU fill-rate
       D = 1;
       W = Math.floor(window.innerWidth * D);
       H = Math.floor(window.innerHeight * D);
+      if (W < 2 || H < 2) return false;
       bg.width = fg.width = W;
       bg.height = fg.height = H;
       HZ = Math.floor(H * 0.62);
+      if (HZ < 1) return false;
 
       const rnd = createPrng(2026);
       const S = document.createElement('canvas');
       S.width = W;
       S.height = H;
       const c = S.getContext('2d');
-      if (!c) return;
+      if (!c) return false;
 
       // Sunlit amber-gold watercolor sky & paper base
       c.fillStyle = '#FFE48F';
@@ -251,7 +253,7 @@ export function SunlitWatercolorBackdrop() {
 
       // Compose with sunlit golden water reflections
       const b = bg.getContext('2d');
-      if (!b) return;
+      if (!b) return false;
       const wg = b.createLinearGradient(0, HZ, 0, H);
       wg.addColorStop(0, '#FCE398');
       wg.addColorStop(0.5, '#F5BD42');
@@ -408,6 +410,7 @@ export function SunlitWatercolorBackdrop() {
           vx: (near ? 9 : 14 + rnd() * 10) * D,
         });
       }
+      return true;
     };
 
     const lowPower =
@@ -418,25 +421,25 @@ export function SunlitWatercolorBackdrop() {
 
     let lastFrameDraw = 0;
     const draw = (now: number) => {
-      if (!reduce && !lowPower && document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible') {
         rafId = requestAnimationFrame(draw);
       }
-      // Throttle foreground watercolor seed drift to ~30fps to save fill-rate
-      if (now - lastFrameDraw < 32) return;
+      // Throttle foreground watercolor seed drift to ~30fps (or ~20fps on lowPower) to save fill-rate
+      const minInterval = lowPower ? 48 : 32;
+      if (now - lastFrameDraw < minInterval) return;
       lastFrameDraw = now;
 
       const f = fg.getContext('2d');
       if (!f) return;
       const t = now / 1000;
-      const dt = last ? Math.min(t - last, 0.06) : 0;
+      const dt = last ? Math.min(t - last, 0.06) : 0.016;
       last = t;
 
       f.clearRect(0, 0, W, H);
+      const speedFactor = reduce ? 0.45 : 1;
       seeds.forEach((sd) => {
-        if (!reduce) {
-          sd.x += dt * sd.vx * sd.sp;
-          if (sd.x > W + 180 * D) sd.x = -180 * D;
-        }
+        sd.x += dt * sd.vx * sd.sp * speedFactor;
+        if (sd.x > W + 180 * D) sd.x = -180 * D;
         const py =
           sd.y + Math.sin(t * 0.4 * sd.sp + sd.ph) * H * 0.025 + Math.sin(t * 0.13 + sd.ph) * H * 0.035;
         const rot = Math.sin(t * 0.5 * sd.sp + sd.ph) * 0.26 + 0.1;
@@ -463,10 +466,24 @@ export function SunlitWatercolorBackdrop() {
       });
     };
 
+    let retryCount = 0;
     const start = () => {
       cancelAnimationFrame(rafId);
       last = 0;
-      paint();
+      let painted = false;
+      try {
+        painted = paint();
+      } catch {
+        painted = false;
+      }
+      if (!painted) {
+        if (retryCount < 10) {
+          retryCount += 1;
+          rafId = requestAnimationFrame(start);
+        }
+        return;
+      }
+      retryCount = 0;
       rafId = requestAnimationFrame(draw);
     };
 
@@ -484,7 +501,7 @@ export function SunlitWatercolorBackdrop() {
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') {
         cancelAnimationFrame(rafId);
-      } else if (!reduce && !lowPower) {
+      } else {
         last = 0;
         rafId = requestAnimationFrame(draw);
       }

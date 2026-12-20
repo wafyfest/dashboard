@@ -27,7 +27,9 @@ import {
   Copy,
   Check,
   Play,
-  Video
+  Video,
+  ClipboardList,
+  Loader2
 } from 'lucide-react';
 import {
   Item,
@@ -49,7 +51,9 @@ import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { formatPdfItemMode, generateParticipantsListPdf, ParticipantPdfRow } from '@/lib/utils/participantsListPdf';
-import { downloadCsv } from '@/lib/utils/csvExport';
+import { generateOnStageAttendancePdfDoc, DebateAttendancePdfRow } from '@/lib/utils/debateAttendancePdf';
+import { createZipArchive } from '@/lib/utils/zipExport';
+import { downloadCsv, getFilenameTimestamp } from '@/lib/utils/csvExport';
 import { ExportModal, ExportType } from '../ExportModal';
 import { formatIstDisplay, evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
 import { getEventKind } from '@/lib/types/fest';
@@ -465,7 +469,6 @@ export function EventRegistrationsTab() {
     return count;
   }, [itemRegistrationsMap]);
 
-  // Export single event PDF
   const handleExportEventPdf = (itm: Item, participants: EnrolledParticipantRow[]) => {
     if (participants.length === 0) {
       alert(`No registered students found for event "${itm.name || itm.code}".`);
@@ -497,6 +500,132 @@ export function EventRegistrationsTab() {
 
     const safeName = (itm.name || itm.code || 'Event').replace(/[^a-zA-Z0-9]/g, '_');
     doc.save(`Event_${itm.code}_${safeName}_Roster.pdf`);
+  };
+
+  const [isOnStageAttendanceMenuOpen, setIsOnStageAttendanceMenuOpen] = useState(false);
+  const [isGeneratingOnStageAttendance, setIsGeneratingOnStageAttendance] = useState(false);
+  const onStageAttendanceMenuRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOnStageAttendanceMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (onStageAttendanceMenuRef.current && !onStageAttendanceMenuRef.current.contains(e.target as Node)) {
+        setIsOnStageAttendanceMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isOnStageAttendanceMenuOpen]);
+
+  const filterAttendanceParticipants = (itm: Item, participants: EnrolledParticipantRow[]) =>
+    isScreeningEvent(itm)
+      ? participants.filter(p => p.registration.screening_status === 'qualified')
+      : participants;
+
+  const onStageEventsWithParticipants = useMemo(() => {
+    return items
+      .filter(itm => getEffectiveStageMode(itm) === 'onstage')
+      .map(itm => ({
+        item: itm,
+        participants: filterAttendanceParticipants(
+          itm,
+          itemRegistrationsMap.get(Number(itm.item_id)) || []
+        ),
+      }))
+      .filter(entry => entry.participants.length > 0)
+      .sort((a, b) => {
+        const codeA = String(a.item.item_code || a.item.code || '');
+        const codeB = String(b.item.item_code || b.item.code || '');
+        return codeA.localeCompare(codeB, undefined, { numeric: true });
+      });
+  }, [items, itemRegistrationsMap]);
+
+  const toEventAttendanceRows = (itm: Item, participants: EnrolledParticipantRow[]): DebateAttendancePdfRow[] => {
+    const eventName = String(itm.name_eng || itm.name || `Event #${itm.item_id}`);
+    const seen = new Set<string>();
+    const rows: DebateAttendancePdfRow[] = [];
+
+    for (const p of participants) {
+      const chestNo = String(p.registration.chest_no || getCanonicalChestNo(p.student) || '—').trim();
+      const studentName = String(p.student?.full_name || p.student?.name || 'Participant').trim().toUpperCase();
+      const dedupKey = `${chestNo}:${studentName}`;
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+
+      rows.push({
+        eventName,
+        chestNo,
+        studentName,
+        collegeName: String(
+          p.college?.short_name || p.college?.name || `College #${p.registration.college_affl_no}`
+        ),
+        roundLabel: '',
+        codeLetter: p.codeLetter || null,
+      });
+    }
+
+    return rows.sort((a, b) => {
+      const chestCmp = a.chestNo.localeCompare(b.chestNo, undefined, { numeric: true });
+      return chestCmp !== 0 ? chestCmp : a.studentName.localeCompare(b.studentName);
+    });
+  };
+
+  const handleDownloadSingleEventAttendance = async (itm: Item, participants: EnrolledParticipantRow[]) => {
+    setIsOnStageAttendanceMenuOpen(false);
+    const eligible = filterAttendanceParticipants(itm, participants);
+    if (eligible.length === 0) {
+      alert(
+        isScreeningEvent(itm)
+          ? `No qualified participants found for screening event "${itm.name || itm.code}".`
+          : `No participants found for event "${itm.name || itm.code}".`
+      );
+      return;
+    }
+    setIsGeneratingOnStageAttendance(true);
+    try {
+      const doc = await generateOnStageAttendancePdfDoc(itm, toEventAttendanceRows(itm, eligible));
+      const code = String(itm.item_code || itm.code || `ITM-${itm.item_id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeName = String(itm.name_eng || itm.name || 'Event').replace(/[^a-zA-Z0-9_-]/g, '_');
+      doc.save(`Attendance_Sheet_${code}_${safeName}_${getFilenameTimestamp()}.pdf`);
+    } catch (err) {
+      console.error('Failed to generate event attendance sheet:', err);
+    } finally {
+      setIsGeneratingOnStageAttendance(false);
+    }
+  };
+
+  const handleDownloadAllOnStageAttendanceZip = async () => {
+    setIsOnStageAttendanceMenuOpen(false);
+    if (onStageEventsWithParticipants.length === 0) return;
+    setIsGeneratingOnStageAttendance(true);
+    try {
+      const entries: Array<{ name: string; content: Uint8Array }> = [];
+      for (const { item: itm, participants } of onStageEventsWithParticipants) {
+        const doc = await generateOnStageAttendancePdfDoc(itm, toEventAttendanceRows(itm, participants));
+        const code = String(itm.item_code || itm.code || `ITM-${itm.item_id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+        const safeName = String(itm.name_eng || itm.name || 'Event').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const pdfBytes = new Uint8Array(doc.output('arraybuffer'));
+        entries.push({
+          name: `${code}_${safeName}_Attendance_Sheet.pdf`,
+          content: pdfBytes,
+        });
+      }
+
+      const zipBytes = createZipArchive(entries);
+      const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `OnStage_Attendance_Sheets_All_Events_${getFilenameTimestamp()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to generate all on-stage event attendance sheets ZIP:', err);
+    } finally {
+      setIsGeneratingOnStageAttendance(false);
+    }
   };
 
   const handleExportEventCsv = (itm: Item, participants: EnrolledParticipantRow[]) => {
@@ -789,6 +918,67 @@ export function EventRegistrationsTab() {
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Refresh</span>
             </Button>
+            <div className="relative" ref={onStageAttendanceMenuRef}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={isGeneratingOnStageAttendance || onStageEventsWithParticipants.length === 0}
+                onClick={() => setIsOnStageAttendanceMenuOpen(prev => !prev)}
+                className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs border-amber-500/40 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] hover:bg-amber-500/10"
+                title="Download On-Stage Event-Wise Attendance Sheet PDF for a single event or all events (ZIP)"
+              >
+                {isGeneratingOnStageAttendance ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ClipboardList className="w-3.5 h-3.5" />
+                )}
+                <span>{isGeneratingOnStageAttendance ? 'Generating...' : 'On-Stage Attendance'}</span>
+                <ChevronDown className="w-3.5 h-3.5" />
+              </Button>
+
+              {isOnStageAttendanceMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-80 max-h-80 overflow-y-auto rounded-xl bg-[var(--bg-surface)] border border-[var(--border-medium)] shadow-2xl z-[100] py-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadAllOnStageAttendanceZip}
+                    className="w-full text-left px-3 py-2 text-xs font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>All On-Stage Events (ZIP)</span>
+                    </span>
+                    <span className="text-[10px] font-mono opacity-80">{onStageEventsWithParticipants.length} PDFs</span>
+                  </button>
+
+                  <div className="py-1">
+                    {onStageEventsWithParticipants.map(({ item: itm, participants: evtParts }) => {
+                      const code = itm.item_code || itm.code || `ITM-${itm.item_id}`;
+                      const title = itm.name_eng || itm.name || `Event #${itm.item_id}`;
+                      return (
+                        <button
+                          key={itm.item_id}
+                          type="button"
+                          onClick={() => handleDownloadSingleEventAttendance(itm, evtParts)}
+                          className="w-full text-left px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 cursor-pointer"
+                          title={`${code} - ${title}`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono font-bold text-[11px] text-[var(--text-muted)] shrink-0">
+                              {code}
+                            </span>
+                            <span className="truncate">{title}</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                            {evtParts.length}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <Button
               size="xs"
               variant="saffron"
@@ -1038,6 +1228,21 @@ export function EventRegistrationsTab() {
                         </span>
                       )}
                     </div>
+
+                    {/* Per-event On-Stage Attendance PDF button */}
+                    {getEffectiveStageMode(item) === 'onstage' && participants.length > 0 && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={isGeneratingOnStageAttendance}
+                        onClick={() => handleDownloadSingleEventAttendance(item, participants)}
+                        className="h-7 text-xs gap-1 font-semibold whitespace-nowrap border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]"
+                        title={`Download On-Stage Attendance Sheet PDF for ${item.name}`}
+                      >
+                        <ClipboardList className="w-3.5 h-3.5 text-amber-500" />
+                        <span>Attendance</span>
+                      </Button>
+                    )}
 
                     {/* Unified Export Button */}
                     {participants.length > 0 && (

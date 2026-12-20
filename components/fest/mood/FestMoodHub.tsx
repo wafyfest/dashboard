@@ -1,43 +1,30 @@
 'use client';
 
-import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { motion } from 'framer-motion';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   Plus,
   Flame,
-  Heart,
-  Send,
-  Zap,
-  BarChart3,
-  Loader2,
-  CheckCircle2,
-  Share2,
-  Star,
+  Home,
   Trophy,
-  Radio,
+  FileText,
+  Loader2,
+  Sparkles,
+  Clock,
+  Crown,
 } from 'lucide-react';
 import {
-  CampusBuzzItem,
   CollegeStoryGroup,
   CollegeStoryItem,
-  FestPollItem,
   MAX_DAILY_STORIES,
-  StageCheerItem,
   StudentCacheRow,
   formatRelativeTime,
   getAffNoGradient,
 } from '@/lib/festMoodUtils';
-import { StudentAvatar } from './StudentAvatar';
 import { StoryViewerModal } from './StoryViewerModal';
 import { AddStoryModal } from './AddStoryModal';
-import { BadgePills } from './BadgePills';
-import { LiveStageStrip } from './LiveStageStrip';
-import {
-  FestiveHeaderVectorArt,
-  GeometricAlabasterBackdrop,
-} from './FestiveVectorAccents';
-import { FanCupLeaderboard } from '@/components/FanCupLeaderboard';
+import { GeometricAlabasterBackdrop } from './FestiveVectorAccents';
 import { ShareCardModal, ShareCardPayload } from '@/components/ShareCardModal';
 import {
   CheerCanvasOverlay,
@@ -49,1034 +36,810 @@ interface FestMoodHubProps {
   onExitFestMood: () => void;
 }
 
-const STORAGE_KEY = 'wafy_fest_mood_student';
+interface HighlightPost {
+  id: string;
+  image_url: string;
+  caption?: string | null;
+  created_at: string;
+}
+
+interface CompetitionParticipant {
+  item_id: number;
+  cic_no: string;
+  chest_no: string;
+  student_name: string;
+  college_affl_no: number;
+  college_name: string;
+  cheer_count: number;
+}
+
+interface CompetitionEvent {
+  item_id: number;
+  item_name: string;
+  item_code: string;
+  category: string;
+  stage_number: number | null;
+  starting: string;
+  ending: string | null;
+  fest_day: string;
+  status: 'ON_GOING' | 'ENDED';
+  participants: CompetitionParticipant[];
+}
+
+interface StandingRow extends CompetitionParticipant {
+  item_name: string;
+}
+
+type BottomTab = 'home' | 'competition' | 'results';
+
+const STUDENT_STORAGE_KEY = 'wafy_fest_mood_student';
+const SEEN_STORIES_KEY = 'wafy_fest_mood_seen_stories_v1';
 
 export function FestMoodHub({ active, onExitFestMood }: FestMoodHubProps) {
+  const [bottomTab, setBottomTab] = useState<BottomTab>('home');
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loadingHome, setLoadingHome] = useState(false);
+  const [loadingComp, setLoadingComp] = useState(false);
 
-  const [storyGroups, setStoryGroups] = useState<CollegeStoryGroup[]>([]);
-  const [topStory, setTopStory] = useState<CollegeStoryItem | null>(null);
-  const [buzzList, setBuzzList] = useState<CampusBuzzItem[]>([]);
-  const [polls, setPolls] = useState<FestPollItem[]>([]);
-  const [cheers, setCheers] = useState<StageCheerItem[]>([]);
-  const [pinnedPrompt, setPinnedPrompt] = useState<string>('');
-  const [votedPolls, setVotedPolls] = useState<Record<string, string>>({});
-
-  const [mobileTab, setMobileTab] = useState<'feed' | 'fan-cup' | 'stages'>('feed');
-  const [filter, setFilter] = useState<'all' | 'my-college' | 'top'>('all');
   const [festMoodEnabled, setFestMoodEnabled] = useState(true);
-  const [hasMoreBuzz, setHasMoreBuzz] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [networkToast, setNetworkToast] = useState<string | null>(null);
+  const [storyGroups, setStoryGroups] = useState<CollegeStoryGroup[]>([]);
+  const [highlights, setHighlights] = useState<HighlightPost[]>([]);
+  const [seenStoryIds, setSeenStoryIds] = useState<Set<string>>(new Set());
+
+  // Competition & Results state
+  const [ongoingEvents, setOngoingEvents] = useState<CompetitionEvent[]>([]);
+  const [finishedEvents, setFinishedEvents] = useState<CompetitionEvent[]>([]);
+  const [standing, setStanding] = useState<StandingRow[]>([]);
+  const [resultsDayFilter, setResultsDayFilter] = useState<'all' | '2026-12-21' | '2026-12-22'>('all');
+
+  // 5-second cheer cooldown & sprouting feedback
+  const [cheerCooldownSec, setCheerCooldownSec] = useState(0);
+  const [sproutingKey, setSproutingKey] = useState<string | null>(null);
+
+  // Student & Modals
   const [verifiedStudent, setVerifiedStudent] = useState<StudentCacheRow | null>(null);
   const [remainingQuota, setRemainingQuota] = useState(MAX_DAILY_STORIES);
-
-  // Modals
   const [viewerGroupIndex, setViewerGroupIndex] = useState<number | null>(null);
-  const [spotlightOpen, setSpotlightOpen] = useState(false);
   const [addStoryOpen, setAddStoryOpen] = useState(false);
   const [sharePayload, setSharePayload] = useState<ShareCardPayload | null>(null);
 
-  // Buzz composer
-  const [buzzText, setBuzzText] = useState('');
-  const [cicQuickInput, setCicQuickInput] = useState('');
-  const [isAnonymous, setIsAnonymous] = useState(false);
-  const [targetAffNo, setTargetAffNo] = useState('');
-  const [postingBuzz, setPostingBuzz] = useState(false);
-  const [buzzError, setBuzzError] = useState<string | null>(null);
-  const [buzzNotice, setBuzzNotice] = useState<string | null>(null);
-
-  const pendingCheersRef = useRef<Record<string, { college_name: string; delta: number }>>({});
-
+  // Load saved student & seen stories from browser localStorage
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STUDENT_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as StudentCacheRow;
         if (parsed?.cicno) setVerifiedStudent(parsed);
+      }
+      const seenRaw = localStorage.getItem(SEEN_STORIES_KEY);
+      if (seenRaw) {
+        const arr = JSON.parse(seenRaw) as string[];
+        if (Array.isArray(arr)) setSeenStoryIds(new Set(arr));
       }
     } catch {
       // Ignore malformed storage
     }
   }, []);
 
-  const notifyOffline = useCallback((msg: string) => {
-    setNetworkToast(msg);
-    setTimeout(() => setNetworkToast(null), 3000);
+  // 5-second cheer cooldown ticker
+  useEffect(() => {
+    if (cheerCooldownSec <= 0) return;
+    const id = setInterval(() => {
+      setCheerCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [cheerCooldownSec]);
+
+  const markStorySeen = useCallback((storyId: string) => {
+    setSeenStoryIds((prev) => {
+      if (prev.has(storyId)) return prev;
+      const next = new Set(prev);
+      next.add(storyId);
+      try {
+        localStorage.setItem(
+          SEEN_STORIES_KEY,
+          JSON.stringify(Array.from(next).slice(-500))
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
   }, []);
 
-  const fetchStories = useCallback(async () => {
+  const loadHomeData = useCallback(async () => {
+    setLoadingHome(true);
     try {
-      const res = await fetch('/api/stories');
+      const [storiesRes, highlightsRes] = await Promise.all([
+        fetch('/api/stories'),
+        fetch('/api/fest-mood/highlights'),
+      ]);
+      if (storiesRes.ok) {
+        const d = await storiesRes.json();
+        setStoryGroups(d.groups || []);
+        if (typeof d.festMoodEnabled === 'boolean') {
+          setFestMoodEnabled(d.festMoodEnabled);
+        }
+      }
+      if (highlightsRes.ok) {
+        const h = await highlightsRes.json();
+        setHighlights(h.highlights || []);
+      }
+    } finally {
+      setLoadingHome(false);
+    }
+  }, []);
+
+  const loadCompetitionData = useCallback(async () => {
+    setLoadingComp(true);
+    try {
+      const res = await fetch('/api/fest-mood/live-competition');
       if (res.ok) {
         const data = await res.json();
-        setStoryGroups(data.groups || []);
-        setTopStory(data.topStory || null);
-        if (typeof data.festMoodEnabled === 'boolean') {
-          setFestMoodEnabled(data.festMoodEnabled);
-        }
+        setOngoingEvents(data.ongoingEvents || []);
+        setFinishedEvents(data.finishedEvents || []);
+        setStanding(data.standing || []);
       }
-    } catch {
-      notifyOffline('Weak campus Wi-Fi — stories will refresh soon.');
+    } finally {
+      setLoadingComp(false);
     }
-  }, [notifyOffline]);
-
-  const fetchFeed = useCallback(
-    async (activeFilter: 'all' | 'my-college' | 'top', beforeCursor?: string) => {
-      try {
-        const params = new URLSearchParams({ filter: activeFilter });
-        if (activeFilter === 'my-college' && verifiedStudent?.aff_no) {
-          params.set('affNo', verifiedStudent.aff_no);
-        }
-        if (beforeCursor) {
-          params.set('before', beforeCursor);
-        }
-        const res = await fetch(`/api/fest-mood/feed?${params.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (typeof data.festMoodEnabled === 'boolean') {
-            setFestMoodEnabled(data.festMoodEnabled);
-          }
-          if (beforeCursor) {
-            setBuzzList((prev) => [...prev, ...(data.buzz || [])]);
-          } else {
-            setBuzzList(data.buzz || []);
-            setPolls(data.polls || []);
-            setCheers(data.cheers || []);
-          }
-          setHasMoreBuzz(Boolean(data.hasMore));
-          setNextCursor(data.nextCursor ?? null);
-          if (data.pinnedPrompt) setPinnedPrompt(data.pinnedPrompt);
-        }
-      } catch {
-        notifyOffline('Weak campus Wi-Fi — retrying silently...');
-      }
-    },
-    [verifiedStudent?.aff_no, notifyOffline]
-  );
-
-  useEffect(() => {
-    if (!active) return;
-    if (!hasLoadedOnce) {
-      setHasLoadedOnce(true);
-      setLoading(true);
-      Promise.all([fetchStories(), fetchFeed(filter)]).finally(() =>
-        setLoading(false)
-      );
-    } else {
-      fetchFeed(filter);
-    }
-  }, [active, filter, hasLoadedOnce, fetchStories, fetchFeed]);
-
-  const flushCheers = useCallback(async () => {
-    const entries = Object.entries(pendingCheersRef.current);
-    if (entries.length === 0) return;
-    pendingCheersRef.current = {};
-
-    await Promise.all(
-      entries.map(([aff_no, payload]) =>
-        fetch('/api/fest-mood/cheers', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            aff_no,
-            college_name: payload.college_name,
-            delta: payload.delta,
-          }),
-        }).catch(() => null)
-      )
-    );
   }, []);
 
   useEffect(() => {
-    if (!active) return;
-    const id = setInterval(flushCheers, 5000);
-    return () => {
-      clearInterval(id);
-      flushCheers();
-    };
-  }, [active, flushCheers]);
+    if (!active || hasLoadedOnce) return;
+    setHasLoadedOnce(true);
+    loadHomeData();
+    loadCompetitionData();
+  }, [active, hasLoadedOnce, loadHomeData, loadCompetitionData]);
 
-  const handleTapCheer = (
-    item: StageCheerItem,
-    e: React.MouseEvent<HTMLButtonElement>
-  ) => {
-    dispatchCheerBurst(e.clientX, e.clientY, 'cheer');
-    setCheers((prev) =>
-      prev.map((c) =>
-        c.aff_no === item.aff_no ? { ...c, cheer_count: c.cheer_count + 1 } : c
-      )
-    );
-    const existing = pendingCheersRef.current[item.aff_no];
-    pendingCheersRef.current[item.aff_no] = {
-      college_name: item.college_name,
-      delta: (existing?.delta ?? 0) + 1,
-    };
-  };
-
-  const handleStudentVerified = (student: StudentCacheRow, remaining: number) => {
-    setVerifiedStudent(student);
-    setRemainingQuota(remaining);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(student));
-    } catch {
-      // Ignore quota errors
+  // Refresh competition data when switching to Fan Standing or Cheer Results
+  useEffect(() => {
+    if (!active || !hasLoadedOnce) return;
+    if (bottomTab === 'competition' || bottomTab === 'results') {
+      loadCompetitionData();
     }
-  };
+  }, [bottomTab, active, hasLoadedOnce, loadCompetitionData]);
 
-  const handleStoryCreated = (story: CollegeStoryItem, remaining: number) => {
-    setRemainingQuota(remaining);
-    setStoryGroups((prev) => {
-      const idx = prev.findIndex((g) => g.aff_no === story.aff_no);
-      if (idx >= 0) {
-        const updated = [...prev];
-        const target = { ...updated[idx] };
-        target.hasActiveStories = true;
-        target.latestStoryAt = story.created_at;
-        target.stories = [...target.stories, story];
-        updated.splice(idx, 1);
-        return [target, ...updated];
-      }
-      return [
-        {
-          aff_no: story.aff_no,
-          college_name: story.college_name,
-          hasActiveStories: true,
-          latestStoryAt: story.created_at,
-          stories: [story],
-        },
-        ...prev,
-      ];
+  // Sort active story groups: unseen first, seen after
+  const activeStoryGroups = useMemo(() => {
+    const withStories = storyGroups.filter((g) => g.stories.length > 0);
+    return [...withStories].sort((a, b) => {
+      const aUnseen = a.stories.some((s) => !seenStoryIds.has(s.id));
+      const bUnseen = b.stories.some((s) => !seenStoryIds.has(s.id));
+      if (aUnseen === bUnseen) return 0;
+      return aUnseen ? -1 : 1;
     });
-  };
+  }, [storyGroups, seenStoryIds]);
 
-  const handlePostBuzz = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBuzzError(null);
-    setBuzzNotice(null);
-    const content = buzzText.trim();
-    if (!content) return;
-
-    let studentToUse = verifiedStudent;
-    if (!studentToUse) {
-      const cic = cicQuickInput.trim();
-      if (!cic) {
-        setBuzzError('Enter your CIC No. to post a Campus Buzz.');
-        return;
-      }
-      setPostingBuzz(true);
-      try {
-        const vRes = await fetch('/api/fest-mood/verify-student', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cicno: cic }),
-        });
-        const vData = await vRes.json();
-        if (!vRes.ok) {
-          setBuzzError(vData.error || 'Invalid CIC No.');
-          setPostingBuzz(false);
-          return;
-        }
-        studentToUse = vData.student;
-        handleStudentVerified(vData.student, vData.dailyStoriesRemaining);
-      } catch {
-        setBuzzError('Network error verifying CIC No.');
-        setPostingBuzz(false);
-        return;
-      }
-    }
-
-    setPostingBuzz(true);
-    try {
-      const res = await fetch('/api/fest-mood/buzz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cicno: studentToUse?.cicno,
-          content,
-          is_anonymous: isAnonymous,
-          target_aff_no: targetAffNo.trim() || null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setBuzzError(data.error || 'Could not post buzz.');
-      } else {
-        dispatchCheerBurst(undefined, undefined, 'story');
-        if (data.pendingApproval) {
-          setBuzzNotice('🎭 Anonymous shoutout sent to moderators for quick review!');
-        } else if (data.buzz) {
-          setBuzzList((prev) => [data.buzz, ...prev]);
-        }
-        setBuzzText('');
-        setTargetAffNo('');
-      }
-    } catch {
-      setBuzzError('Network error posting buzz.');
-    } finally {
-      setPostingBuzz(false);
-    }
-  };
-
-  const handleLikeBuzz = async (
-    buzzId: string,
+  const handleCheerParticipant = async (
+    participant: CompetitionParticipant,
     e: React.MouseEvent<HTMLButtonElement>
   ) => {
-    dispatchCheerBurst(e.clientX, e.clientY, 'cheer');
-    setBuzzList((prev) =>
-      prev.map((b) =>
-        b.id === buzzId ? { ...b, likes_count: b.likes_count + 1 } : b
-      )
-    );
-    try {
-      await fetch('/api/fest-mood/buzz', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ buzzId }),
-      });
-    } catch {
-      // Optimistic like preserved
-    }
-  };
+    if (cheerCooldownSec > 0) return;
 
-  const handleVotePoll = async (
-    pollId: string,
-    optionId: string,
-    e: React.MouseEvent<HTMLButtonElement>
-  ) => {
-    if (votedPolls[pollId]) return;
-    if (!verifiedStudent) {
-      setAddStoryOpen(true);
-      return;
-    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    dispatchCheerBurst(rect.left + rect.width / 2, rect.top + rect.height / 2);
 
-    dispatchCheerBurst(e.clientX, e.clientY, 'poll');
-    setVotedPolls((prev) => ({ ...prev, [pollId]: optionId }));
-    setPolls((prev) =>
-      prev.map((p) => {
-        if (p.id !== pollId) return p;
+    const key = `${participant.item_id}:${participant.cic_no}`;
+    setSproutingKey(key);
+    setTimeout(() => setSproutingKey(null), 900);
+
+    // Enforce 5-second cooldown
+    setCheerCooldownSec(5);
+
+    // Optimistic update in ongoingEvents and standing
+    setOngoingEvents((prev) =>
+      prev.map((ev) => {
+        if (ev.item_id !== participant.item_id) return ev;
         return {
-          ...p,
-          totalVotes: p.totalVotes + 1,
-          options: p.options.map((o) =>
-            o.id === optionId ? { ...o, votes: o.votes + 1 } : o
+          ...ev,
+          participants: ev.participants.map((p) =>
+            p.cic_no === participant.cic_no
+              ? { ...p, cheer_count: p.cheer_count + 1 }
+              : p
           ),
         };
       })
     );
 
+    setStanding((prev) => {
+      const exists = prev.some(
+        (s) => s.item_id === participant.item_id && s.cic_no === participant.cic_no
+      );
+      const updated = exists
+        ? prev.map((s) =>
+            s.item_id === participant.item_id && s.cic_no === participant.cic_no
+              ? { ...s, cheer_count: s.cheer_count + 1 }
+              : s
+          )
+        : prev;
+      return [...updated].sort((a, b) => b.cheer_count - a.cheer_count);
+    });
+
     try {
-      await fetch('/api/fest-mood/polls/vote', {
+      await fetch('/api/fest-mood/participant-cheer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          poll_id: pollId,
-          option_id: optionId,
-          cicno: verifiedStudent.cicno,
+          item_id: participant.item_id,
+          cic_no: participant.cic_no,
+          chest_no: participant.chest_no,
+          student_name: participant.student_name,
+          college_affl_no: participant.college_affl_no,
+          college_name: participant.college_name,
         }),
       });
     } catch {
-      // Ignore network errors
+      // Ignore transient offline error
     }
   };
 
-  const activeStoryGroups = storyGroups.filter((g) => g.stories.length > 0);
+  const filteredFinishedEvents = useMemo(() => {
+    if (resultsDayFilter === 'all') return finishedEvents;
+    return finishedEvents.filter((ev) => ev.fest_day === resultsDayFilter);
+  }, [finishedEvents, resultsDayFilter]);
+
+  const isFanMode = bottomTab === 'competition';
 
   return (
-    <div className="relative min-h-screen bg-[#FAFAFA] text-[#0F172A] font-body pb-28 lg:pb-16">
-      <GeometricAlabasterBackdrop />
+    <div
+      className={`min-h-screen relative overflow-x-hidden pb-24 transition-colors duration-500 ${
+        isFanMode
+          ? 'bg-slate-950 text-white'
+          : 'bg-slate-50 text-slate-900'
+      }`}
+    >
+      {!isFanMode && <GeometricAlabasterBackdrop />}
       <CheerCanvasOverlay />
 
-      {/* Pinned Top Light Header */}
-      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-slate-200/80 shadow-[0_4px_20px_rgb(0,0,0,0.03)]">
-        <FestiveHeaderVectorArt />
-        <div className="relative z-10 max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      {/* Top Sticky Bar — Identical on Mobile & Laptop */}
+      <header
+        className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors duration-300 ${
+          isFanMode
+            ? 'bg-slate-950/90 border-slate-800 text-white'
+            : 'bg-white/90 border-slate-200 text-slate-900'
+        }`}
+      >
+        <div className="max-w-lg mx-auto px-4 py-3 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onExitFestMood}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-800 transition-all active:scale-95 cursor-pointer"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold cursor-pointer ${
+              isFanMode
+                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Official Site</span>
           </button>
 
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center shadow-xs">
-              <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-            </span>
-            <span className="font-display font-extrabold text-xl tracking-tight text-slate-900">
-              FEST <span className="text-emerald-600">MOOD</span>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`font-display font-extrabold text-sm tracking-wide ${
+                isFanMode ? 'text-amber-400' : 'text-emerald-700'
+              }`}
+            >
+              {isFanMode ? 'FAN MOOD • LIVE' : 'FEST MOOD'}
             </span>
           </div>
 
-          {verifiedStudent ? (
-            <button
-              type="button"
-              onClick={() => {
-                localStorage.removeItem(STORAGE_KEY);
-                setVerifiedStudent(null);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 cursor-pointer active:scale-95 transition-transform"
-              title="Click to switch CIC No."
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{verifiedStudent.cicno}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAddStoryOpen(true)}
-              className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-[11px] font-bold text-white shadow-xs cursor-pointer active:scale-95 transition-transform"
-            >
-              Verify CIC
-            </button>
-          )}
+          <div className="w-20 flex justify-end">
+            {isFanMode && cheerCooldownSec > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold tabular-nums">
+                <Clock className="w-3 h-3" />
+                {cheerCooldownSec}s
+              </span>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="relative z-10 max-w-7xl mx-auto px-4 pt-5">
+      {/* Main Single-Column Instagram-Style Container (Same on Mobile & Laptop) */}
+      <main className="relative z-10 max-w-lg mx-auto px-4 pt-4">
         {!festMoodEnabled ? (
-          <div className="my-16 max-w-lg mx-auto rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-            <Zap className="w-10 h-10 text-amber-500 mx-auto" />
-            <h2 className="font-display font-bold text-2xl sm:text-3xl text-slate-900">
+          <div className="rounded-3xl bg-white border border-slate-200 p-8 text-center mt-8">
+            <p className="font-bold text-base text-slate-900">
               Fest Mood is taking a quick break
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Our tech team has paused Fest Mood momentarily—check back soon or return to the official site!
             </p>
-            <button
-              type="button"
-              onClick={onExitFestMood}
-              className="px-5 py-2.5 rounded-full bg-emerald-600 text-white text-xs font-extrabold cursor-pointer active:scale-95 transition-transform"
-            >
-              ← Back to Official Site
-            </button>
+            <p className="text-xs text-slate-500 mt-1">
+              Check back soon for live stories &amp; highlights!
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* LEFT SIDEBAR (Desktop): Live Stage Tracker + Quick Stats */}
-            <aside className="hidden lg:block lg:col-span-3 space-y-4 sticky top-20">
-              <div className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-                    <Radio className="w-3.5 h-3.5 text-rose-500" />
-                    Live Stage Tracker
-                  </span>
-                  <span className="text-[11px] text-slate-400">Auto-sync</span>
-                </div>
-                <LiveStageStrip variant="light" layout="vertical" />
-              </div>
-
-              <div className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] grid grid-cols-2 gap-3 text-center">
-                <div className="rounded-2xl bg-emerald-50/80 p-3">
-                  <p className="text-lg font-extrabold text-emerald-700 tabular-nums">
-                    {activeStoryGroups.length}
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-600">Active Campuses</p>
-                </div>
-                <div className="rounded-2xl bg-amber-50/80 p-3">
-                  <p className="text-lg font-extrabold text-amber-700 tabular-nums">
-                    {buzzList.length}
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-600">Live Shoutouts</p>
-                </div>
-              </div>
-            </aside>
-
-            {/* CENTER COLUMN: Story Tray + Cheer Strip + Campus Buzz Feed */}
-            <div className="lg:col-span-6 w-full max-w-xl mx-auto space-y-5">
-              {/* Horizontal College Story Tray */}
-              <section
-                aria-label="College Stories"
-                className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
+          <AnimatePresence mode="wait">
+            {/* TAB 1: HOME (Stories + Fest Committee Highlights) */}
+            {bottomTab === 'home' && (
+              <motion.div
+                key="tab-home"
+                initial={{ opacity: 0, rotateX: -10 }}
+                animate={{ opacity: 1, rotateX: 0 }}
+                exit={{ opacity: 0, rotateX: 10 }}
+                transition={{ duration: 0.3 }}
+                className="space-y-5"
               >
-                <div className="flex items-center gap-4 overflow-x-auto pb-1 snap-x snap-mandatory">
-                  {/* + Add Story Bubble */}
-                  <button
-                    type="button"
-                    onClick={() => setAddStoryOpen(true)}
-                    className="flex flex-col items-center gap-1.5 shrink-0 snap-start group cursor-pointer active:scale-95 transition-transform"
-                  >
-                    <div className="w-16 h-16 rounded-full p-[2.5px] bg-gradient-to-tr from-emerald-500 to-teal-400">
-                      <div className="w-full h-full rounded-full bg-white ring-2 ring-white flex items-center justify-center group-hover:bg-emerald-50 transition-colors">
-                        <Plus className="w-6 h-6 text-emerald-600" />
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-bold text-slate-700">
-                      Add Story
-                    </span>
-                  </button>
-
-                  {/* ⭐ Top Story Spotlight Ring */}
-                  {topStory && (
+                {/* Horizontal Story Tray */}
+                <section className="rounded-3xl bg-white border border-slate-200 p-3.5 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+                  <div className="flex items-center gap-3.5 overflow-x-auto pb-1 snap-x snap-mandatory">
+                    {/* + Add Story */}
                     <button
                       type="button"
-                      onClick={() => setSpotlightOpen(true)}
-                      className="flex flex-col items-center gap-1.5 shrink-0 snap-start group cursor-pointer hover:scale-105 active:scale-95 transition-transform"
+                      onClick={() => setAddStoryOpen(true)}
+                      className="flex flex-col items-center gap-1.5 shrink-0 snap-start cursor-pointer group"
                     >
-                      <div className="relative w-16 h-16 rounded-full p-[3px] bg-gradient-to-tr from-amber-400 via-orange-500 to-yellow-400 shadow-md">
-                        <div className="w-full h-full rounded-full ring-2 ring-white overflow-hidden">
-                          <div
-                            className="w-full h-full rounded-full flex flex-col items-center justify-center text-white font-extrabold"
-                            style={{
-                              background:
-                                'linear-gradient(135deg, #D97706 0%, #F59E0B 100%)',
-                            }}
-                          >
-                            <Star className="w-4 h-4 fill-white text-white mb-0.5" />
-                            <span className="text-[9px] leading-none">
-                              AFF-{topStory.aff_no}
-                            </span>
-                          </div>
-                        </div>
+                      <div className="w-16 h-16 rounded-full bg-emerald-50 border-2 border-dashed border-emerald-400 flex items-center justify-center group-active:scale-95 transition-transform">
+                        <Plus className="w-6 h-6 text-emerald-600" />
                       </div>
-                      <span className="text-[11px] font-bold text-amber-700">
-                        ⭐ Top Story
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Add Story
                       </span>
                     </button>
-                  )}
 
-                  {/* College aff_no Story Rings */}
-                  {storyGroups.map((group) => {
-                    const activeIdx = activeStoryGroups.findIndex(
-                      (ag) => ag.aff_no === group.aff_no
-                    );
-                    const streakDays = group.storyStreakDays ?? 0;
-                    return (
-                      <button
-                        key={group.aff_no}
-                        type="button"
-                        disabled={!group.hasActiveStories}
-                        onClick={() => {
-                          if (activeIdx >= 0) setViewerGroupIndex(activeIdx);
-                        }}
-                        className={`relative flex flex-col items-center gap-1.5 shrink-0 snap-start transition-transform ${
-                          group.hasActiveStories
-                            ? 'cursor-pointer hover:scale-105 active:scale-95'
-                            : 'opacity-50 cursor-default'
-                        }`}
-                      >
-                        <div
-                          className={`relative w-16 h-16 rounded-full p-[3px] ${
-                            group.hasActiveStories
-                              ? 'bg-gradient-to-tr from-amber-500 via-rose-500 to-emerald-500 shadow-sm'
-                              : 'bg-slate-200'
-                          }`}
-                        >
-                          <div className="w-full h-full rounded-full ring-2 ring-white overflow-hidden">
-                            <div
-                              className="w-full h-full rounded-full flex flex-col items-center justify-center text-white font-extrabold tracking-tight"
-                              style={{
-                                background: group.hasActiveStories
-                                  ? getAffNoGradient(group.aff_no)
-                                  : '#94A3B8',
-                              }}
-                            >
-                              <span className="text-[8px] uppercase opacity-90 leading-none">
-                                AFF
-                              </span>
-                              <span className="text-sm leading-tight">{group.aff_no}</span>
-                            </div>
-                          </div>
-                          {group.hasActiveStories && streakDays >= 2 && (
-                            <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-white border border-amber-300 text-[9px] font-extrabold text-amber-700 leading-none shadow-xs">
-                              🔥 {streakDays}d
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] font-semibold text-slate-700 max-w-[68px] truncate">
-                          {group.college_name.split(' ')[0]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Mobile View Switcher Views */}
-              {mobileTab === 'stages' && (
-                <div className="lg:hidden">
-                  <LiveStageStrip variant="light" layout="vertical" />
-                </div>
-              )}
-
-              {mobileTab === 'fan-cup' && (
-                <div className="lg:hidden">
-                  <FanCupLeaderboard
-                    studentCicno={verifiedStudent?.cicno}
-                    studentAffNo={verifiedStudent?.aff_no}
-                    variant="light"
-                  />
-                </div>
-              )}
-
-              {mobileTab === 'feed' && (
-                <>
-                  {/* Mobile Live Stage Strip */}
-                  <div className="lg:hidden">
-                    <LiveStageStrip variant="light" />
-                  </div>
-
-                  {/* Live Stage Cheer Strip (Batched every 5s) */}
-                  <section
-                    aria-label="Live Stage Cheers"
-                    className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
-                  >
-                    <div className="flex items-center justify-between mb-2.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-700">
-                        <Flame className="w-3.5 h-3.5 text-orange-500" />
-                        Live Stage Cheer Strip
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        Tap rapidly — synced every 5s
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                      {cheers.map((c) => (
-                        <button
-                          key={c.aff_no}
-                          type="button"
-                          onClick={(e) => handleTapCheer(c, e)}
-                          className="shrink-0 min-h-[44px] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 active:scale-95 transition-all cursor-pointer"
-                        >
-                          <div className="text-left">
-                            <div className="text-[11px] font-extrabold text-slate-900">
-                              AFF-{c.aff_no}
-                            </div>
-                            <div className="text-[10px] text-slate-500 tabular-nums">
-                              {c.cheer_count.toLocaleString()} cheers
-                            </div>
-                          </div>
-                          <span className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-[11px] font-bold text-white shadow-xs">
-                            🔥 Cheer
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-
-                  {/* Daily Hype Prompt */}
-                  {pinnedPrompt && (
-                    <div className="rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 border border-emerald-200 px-4 py-3 flex items-center gap-2.5 text-xs shadow-xs">
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold text-[10px] shrink-0">
-                        PROMPT
-                      </span>
-                      <span className="font-semibold text-slate-800">{pinnedPrompt}</span>
-                    </div>
-                  )}
-
-                  {/* Quick Campus Buzz Composer */}
-                  <form
-                    onSubmit={handlePostBuzz}
-                    className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] space-y-3"
-                  >
-                    <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-bold text-slate-900">Drop a Campus Buzz</span>
-                      <span className="tabular-nums">{buzzText.length}/180</span>
-                    </div>
-                    {!verifiedStudent && (
-                      <input
-                        type="text"
-                        value={cicQuickInput}
-                        onChange={(e) => setCicQuickInput(e.target.value)}
-                        placeholder="Your CIC No. (e.g. WF2401)"
-                        className="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      />
-                    )}
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={buzzText}
-                        onChange={(e) => setBuzzText(e.target.value)}
-                        maxLength={180}
-                        placeholder="Share stage hype, shoutouts, or festival vibes..."
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      />
-                      <button
-                        type="submit"
-                        disabled={postingBuzz}
-                        className="px-4 py-2.5 min-h-[44px] rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95 transition-transform shadow-xs"
-                      >
-                        {postingBuzz ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Send className="w-3.5 h-3.5" />
-                        )}
-                        <span>Post</span>
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={isAnonymous}
-                          onChange={(e) => setIsAnonymous(e.target.checked)}
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <span>🎭 Post Anonymously</span>
-                      </label>
-
-                      {isAnonymous && (
-                        <input
-                          type="text"
-                          value={targetAffNo}
-                          onChange={(e) => setTargetAffNo(e.target.value)}
-                          placeholder="Target AFF-No (optional)"
-                          maxLength={12}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                        />
-                      )}
-                    </div>
-                    {isAnonymous && (
-                      <p className="text-[11px] text-indigo-600">
-                        Your name &amp; cicno stay hidden publicly, reviewed by moderators before appearing.
-                      </p>
-                    )}
-                    {buzzNotice && (
-                      <p className="text-xs text-emerald-700 font-semibold">{buzzNotice}</p>
-                    )}
-                    {buzzError && <p className="text-xs text-rose-600 font-medium">{buzzError}</p>}
-                  </form>
-
-                  {/* Filter Pills */}
-                  <div className="flex items-center gap-2">
-                    {[
-                      { id: 'all', label: 'All Colleges' },
-                      { id: 'my-college', label: 'My College' },
-                      { id: 'top', label: 'Top Hyped 🔥' },
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setFilter(tab.id as 'all' | 'my-college' | 'top')}
-                        className={`px-4 py-2 rounded-full text-xs font-bold border transition-all active:scale-95 cursor-pointer ${
-                          filter === tab.id
-                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Campus Buzz & Live Polls Feed */}
-                  {loading ? (
-                    <div className="py-16 flex flex-col items-center gap-2 text-xs text-slate-500">
-                      <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
-                      <span>Loading Campus Hub...</span>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {buzzList.map((post, idx) => {
-                        const pollIndex = Math.floor(idx / 3);
-                        const showPollAfter =
-                          idx > 0 && (idx + 1) % 3 === 0 && polls[pollIndex];
-                        const poll = showPollAfter ? polls[pollIndex] : null;
-
-                        return (
-                          <React.Fragment key={post.id}>
-                            <motion.article
-                              initial={{ opacity: 0, y: 16 }}
-                              whileInView={{ opacity: 1, y: 0 }}
-                              viewport={{ once: true, amount: 0.15 }}
-                              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                              className={`rounded-3xl border p-4 sm:p-5 space-y-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)] ${
-                                post.is_anonymous
-                                  ? 'bg-gradient-to-br from-indigo-50 via-purple-50/70 to-white border-indigo-200'
-                                  : 'bg-white border-slate-200/80'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  {post.is_anonymous ? (
-                                    <div className="w-9 h-9 rounded-full bg-indigo-100 border border-indigo-200 flex items-center justify-center text-base shrink-0">
-                                      🎭
-                                    </div>
-                                  ) : (
-                                    <StudentAvatar
-                                      cicno={post.cicno}
-                                      studentName={post.student_name}
-                                      affNo={post.aff_no}
-                                      driveFileId={post.drive_file_id}
-                                    />
-                                  )}
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                                        {post.is_anonymous
-                                          ? '🎭 Anonymous Wafy Student'
-                                          : post.student_name}
-                                      </span>
-                                      {!post.is_anonymous && (
-                                        <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-extrabold text-amber-800">
-                                          AFF-{post.aff_no}
-                                        </span>
-                                      )}
-                                      {post.is_anonymous && post.target_aff_no && (
-                                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 border border-indigo-200 text-[10px] font-bold text-indigo-800">
-                                          Shoutout to AFF-{post.target_aff_no}
-                                        </span>
-                                      )}
-                                      {post.is_pinned && (
-                                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
-                                          📌 Pinned
-                                        </span>
-                                      )}
-                                      {!post.is_anonymous && (
-                                        <BadgePills badges={post.badges} compact />
-                                      )}
-                                    </div>
-                                    <p className="text-[11px] text-slate-500 truncate">
-                                      {post.is_anonymous ? 'Campus Whisper' : post.college_name} •{' '}
-                                      {formatRelativeTime(post.created_at)}
-                                    </p>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <p className="text-sm text-slate-800 leading-relaxed">
-                                {post.content}
-                              </p>
-
-                              <div className="flex items-center justify-between gap-4 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleLikeBuzz(post.id, e)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-rose-50 border border-slate-200/80 text-xs font-bold text-slate-600 hover:text-rose-600 transition-all active:scale-95 cursor-pointer"
-                                >
-                                  <Heart className="w-3.5 h-3.5" />
-                                  <span className="tabular-nums">{post.likes_count}</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setSharePayload({
-                                      cicno: post.cicno,
-                                      student_name: post.student_name,
-                                      college_name: post.college_name,
-                                      aff_no: post.aff_no,
-                                      drive_file_id: post.drive_file_id,
-                                      badges: post.badges,
-                                      quote: post.content,
-                                      kind: 'buzz',
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-emerald-50 border border-slate-200/80 text-[11px] font-bold text-slate-700 hover:text-emerald-700 transition-all active:scale-95 cursor-pointer"
-                                >
-                                  <Share2 className="w-3 h-3 text-emerald-600" />
-                                  <span>Share Card</span>
-                                </button>
-                              </div>
-                            </motion.article>
-
-                            {poll && (
-                              <motion.div
-                                initial={{ opacity: 0, y: 16 }}
-                                whileInView={{ opacity: 1, y: 0 }}
-                                viewport={{ once: true, amount: 0.15 }}
-                                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                                className="rounded-3xl bg-gradient-to-br from-indigo-50 via-white to-amber-50/70 border border-indigo-200 p-5 space-y-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
-                                    <BarChart3 className="w-3.5 h-3.5" />
-                                    Live Match Prediction Poll
-                                  </span>
-                                  <span className="text-[11px] font-semibold text-slate-500">
-                                    {poll.totalVotes} votes
-                                  </span>
-                                </div>
-                                <h4 className="font-display font-bold text-lg text-slate-900">
-                                  {poll.question}
-                                </h4>
-                                <div className="space-y-2">
-                                  {poll.options.map((opt) => {
-                                    const votedOption = votedPolls[poll.id];
-                                    const pct =
-                                      poll.totalVotes > 0
-                                        ? Math.round((opt.votes / poll.totalVotes) * 100)
-                                        : 0;
-                                    const isSelected = votedOption === opt.id;
-                                    return (
-                                      <button
-                                        key={opt.id}
-                                        type="button"
-                                        onClick={(e) => handleVotePoll(poll.id, opt.id, e)}
-                                        className={`relative w-full text-left px-3.5 py-2.5 rounded-xl border overflow-hidden transition-all active:scale-[0.99] cursor-pointer ${
-                                          isSelected
-                                            ? 'border-indigo-500 bg-indigo-50'
-                                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                                        }`}
-                                      >
-                                        {votedOption && (
-                                          <div
-                                            className="absolute inset-y-0 left-0 bg-indigo-500/15 transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                                            style={{ width: `${pct}%` }}
-                                          />
-                                        )}
-                                        <div className="relative z-10 flex items-center justify-between text-xs font-bold text-slate-800">
-                                          <span>{opt.label}</span>
-                                          {votedOption && (
-                                            <span className="tabular-nums text-indigo-700">
-                                              {pct}%
-                                            </span>
-                                          )}
-                                        </div>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </motion.div>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-
-                      {hasMoreBuzz && nextCursor && (
-                        <div className="pt-2 flex justify-center">
-                          <button
-                            type="button"
-                            disabled={loadingMore}
-                            onClick={async () => {
-                              setLoadingMore(true);
-                              await fetchFeed(filter, nextCursor);
-                              setLoadingMore(false);
-                            }}
-                            className="px-5 py-2.5 rounded-full bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-xs active:scale-95 transition-all"
-                          >
-                            {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>Load Older Buzz</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* RIGHT SIDEBAR (Desktop): College Fan Cup Top 10 + Active Poll */}
-            <aside className="hidden lg:block lg:col-span-3 space-y-5 sticky top-20">
-              <FanCupLeaderboard
-                studentCicno={verifiedStudent?.cicno}
-                studentAffNo={verifiedStudent?.aff_no}
-                variant="light"
-                limit={10}
-              />
-
-              {polls[0] && (
-                <div className="rounded-3xl bg-white border border-slate-200/80 p-5 space-y-3 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-700">
-                    <BarChart3 className="w-3.5 h-3.5" />
-                    Featured Poll
-                  </span>
-                  <h4 className="font-display font-bold text-base text-slate-900">
-                    {polls[0].question}
-                  </h4>
-                  <div className="space-y-1.5">
-                    {polls[0].options.map((opt) => {
-                      const votedOption = votedPolls[polls[0].id];
-                      const pct =
-                        polls[0].totalVotes > 0
-                          ? Math.round((opt.votes / polls[0].totalVotes) * 100)
-                          : 0;
+                    {activeStoryGroups.map((group, idx) => {
+                      const hasUnseen = group.stories.some(
+                        (s) => !seenStoryIds.has(s.id)
+                      );
                       return (
                         <button
-                          key={opt.id}
+                          key={group.aff_no}
                           type="button"
-                          onClick={(e) => handleVotePoll(polls[0].id, opt.id, e)}
-                          className="relative w-full text-left px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 overflow-hidden cursor-pointer"
+                          onClick={() => setViewerGroupIndex(idx)}
+                          className="flex flex-col items-center gap-1.5 shrink-0 snap-start cursor-pointer group"
                         >
-                          {votedOption && (
+                          <div
+                            className={`p-[3px] rounded-full transition-transform group-active:scale-95 ${
+                              hasUnseen
+                                ? 'bg-gradient-to-tr from-amber-500 via-rose-500 to-emerald-500'
+                                : 'bg-slate-200'
+                            }`}
+                          >
                             <div
-                              className="absolute inset-y-0 left-0 bg-indigo-500/15 transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                              style={{ width: `${pct}%` }}
-                            />
-                          )}
-                          <div className="relative z-10 flex justify-between text-[11px] font-bold text-slate-800">
-                            <span className="truncate pr-2">{opt.label}</span>
-                            {votedOption && <span className="text-indigo-700">{pct}%</span>}
+                              className={`w-[58px] h-[58px] rounded-full ring-2 ring-white bg-gradient-to-br ${getAffNoGradient(
+                                group.aff_no
+                              )} flex flex-col items-center justify-center text-white ${
+                                !hasUnseen ? 'opacity-70' : ''
+                              }`}
+                            >
+                              <span className="text-[9px] uppercase tracking-wider opacity-85">
+                                AFF
+                              </span>
+                              <span className="font-display text-sm font-extrabold leading-none">
+                                {group.aff_no}
+                              </span>
+                            </div>
                           </div>
+                          <span
+                            className={`text-[11px] max-w-[68px] truncate ${
+                              hasUnseen
+                                ? 'font-bold text-slate-900'
+                                : 'font-medium text-slate-400'
+                            }`}
+                          >
+                            {group.college_name}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
+                </section>
+
+                {/* Fest Committee Highlights Feed (Latest -> Oldest) */}
+                <section className="space-y-4">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="font-display font-bold text-base text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      <span>Fest Highlights</span>
+                    </h2>
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      Latest First
+                    </span>
+                  </div>
+
+                  {loadingHome ? (
+                    <div className="py-12 flex justify-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                    </div>
+                  ) : highlights.length === 0 ? (
+                    <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
+                      No fest highlights uploaded yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      {highlights.map((post) => (
+                        <article
+                          key={post.id}
+                          className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]"
+                        >
+                          <div className="px-4 py-3 flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-600 to-amber-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                                WF
+                              </div>
+                              <div>
+                                <p className="text-xs font-bold text-slate-900">
+                                  Wafy Fest Committee
+                                </p>
+                                <p className="text-[10px] text-slate-400">
+                                  Official Highlight
+                                </p>
+                              </div>
+                            </div>
+                            <span className="text-[11px] text-slate-400">
+                              {formatRelativeTime(post.created_at)}
+                            </span>
+                          </div>
+
+                          <img
+                            src={post.image_url}
+                            alt={post.caption || 'Fest highlight'}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full max-h-[520px] object-cover bg-slate-100"
+                          />
+
+                          {post.caption && (
+                            <div className="px-4 py-3 text-xs sm:text-sm text-slate-800 leading-relaxed">
+                              <span className="font-bold mr-1.5">Wafy Fest</span>
+                              {post.caption}
+                            </div>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </motion.div>
+            )}
+
+            {/* TAB 2: FAN COMPETITION MODE (Upside-Down Flip -> Ongoing Programmes & Standing at Bottom) */}
+            {bottomTab === 'competition' && (
+              <motion.div
+                key="tab-competition"
+                initial={{ opacity: 0, rotateX: 180, scale: 0.96 }}
+                animate={{ opacity: 1, rotateX: 0, scale: 1 }}
+                exit={{ opacity: 0, rotateX: -180, scale: 0.96 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="space-y-6"
+              >
+                {loadingComp ? (
+                  <div className="py-16 flex justify-center">
+                    <Loader2 className="w-7 h-7 animate-spin text-amber-400" />
+                  </div>
+                ) : ongoingEvents.length === 0 ? (
+                  <div className="rounded-3xl bg-slate-900 border border-slate-800 p-10 text-center space-y-2">
+                    <Trophy className="w-8 h-8 text-slate-600 mx-auto" />
+                    <p className="text-sm font-bold text-slate-200">
+                      No programme is currently ongoing
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Live participant cheering appears here as soon as a stage programme starts.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Ongoing Programmes & Participants */}
+                    <div className="space-y-4">
+                      {ongoingEvents.map((ev) => (
+                        <section
+                          key={ev.item_id}
+                          className="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-extrabold">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
+                                  LIVE ON STAGE
+                                </span>
+                                {ev.stage_number && (
+                                  <span className="text-[11px] font-bold text-amber-400">
+                                    Stage {ev.stage_number}
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="font-display font-bold text-base text-white mt-1">
+                                {ev.item_name}
+                              </h3>
+                              {ev.category && (
+                                <p className="text-[11px] text-slate-400">
+                                  {ev.category}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {ev.participants.length === 0 ? (
+                            <p className="text-xs text-slate-400 py-2">
+                              No registered participants found for this event.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {ev.participants.map((p) => {
+                                const pKey = `${p.item_id}:${p.cic_no}`;
+                                const isSprouting = sproutingKey === pKey;
+                                return (
+                                  <div
+                                    key={pKey}
+                                    className="relative rounded-2xl bg-slate-800/80 border border-slate-700/80 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2">
+                                        <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[11px] font-extrabold shrink-0">
+                                          #{p.chest_no}
+                                        </span>
+                                        <p className="text-xs sm:text-sm font-bold text-white truncate">
+                                          {p.student_name}
+                                        </p>
+                                      </div>
+                                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                                        {p.college_name}
+                                      </p>
+                                    </div>
+
+                                    <div className="relative shrink-0">
+                                      {isSprouting && (
+                                        <motion.span
+                                          initial={{ opacity: 1, y: 0, scale: 0.8 }}
+                                          animate={{ opacity: 0, y: -36, scale: 1.4 }}
+                                          transition={{ duration: 0.75 }}
+                                          className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 text-base font-extrabold text-amber-400"
+                                        >
+                                          🔥+1
+                                        </motion.span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={cheerCooldownSec > 0}
+                                        onClick={(e) => handleCheerParticipant(p, e)}
+                                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 cursor-pointer ${
+                                          cheerCooldownSec > 0
+                                            ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                                            : 'bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-md hover:brightness-110'
+                                        }`}
+                                      >
+                                        <Flame className="w-3.5 h-3.5" />
+                                        <span className="tabular-nums">
+                                          {cheerCooldownSec > 0
+                                            ? `${cheerCooldownSec}s`
+                                            : p.cheer_count}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+
+                    {/* Fan Competition Standing (Shown at Bottom) */}
+                    <section className="rounded-3xl bg-slate-900 border border-amber-500/30 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-display font-bold text-sm text-amber-400 flex items-center gap-1.5">
+                          <Trophy className="w-4 h-4" />
+                          <span>Fan Competition Standing</span>
+                        </h3>
+                        <span className="text-[11px] text-slate-400">Live Cheers</span>
+                      </div>
+
+                      {standing.length === 0 ? (
+                        <p className="text-xs text-slate-400">No cheers yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {standing.slice(0, 10).map((row, idx) => (
+                            <div
+                              key={`${row.item_id}:${row.cic_no}`}
+                              className="flex items-center justify-between gap-2 rounded-2xl bg-slate-800/60 px-3 py-2 text-xs"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
+                                    idx === 0
+                                      ? 'bg-amber-400 text-black'
+                                      : idx === 1
+                                      ? 'bg-slate-300 text-black'
+                                      : idx === 2
+                                      ? 'bg-amber-700 text-white'
+                                      : 'bg-slate-700 text-slate-300'
+                                  }`}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white truncate">
+                                    #{row.chest_no} • {row.student_name}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400 truncate">
+                                    {row.college_name} • {row.item_name}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="font-extrabold text-amber-400 tabular-nums shrink-0">
+                                🔥 {row.cheer_count}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
+              </motion.div>
+            )}
+
+            {/* TAB 3: CHEER RESULTS OF FINISHED EVENTS (DAY 21 & DAY 22) */}
+            {bottomTab === 'results' && (
+              <motion.div
+                key="tab-results"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.25 }}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display font-bold text-base text-slate-900">
+                    Finished Event Cheer Results
+                  </h2>
+                  <div className="flex gap-1.5">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: '2026-12-21', label: '21 Dec' },
+                      { id: '2026-12-22', label: '22 Dec' },
+                    ].map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() =>
+                          setResultsDayFilter(
+                            d.id as 'all' | '2026-12-21' | '2026-12-22'
+                          )
+                        }
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                          resultsDayFilter === d.id
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </aside>
-          </div>
+
+                {loadingComp ? (
+                  <div className="py-14 flex justify-center">
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
+                  </div>
+                ) : filteredFinishedEvents.length === 0 ? (
+                  <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
+                    No finished events with cheer results yet.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {filteredFinishedEvents.map((ev) => {
+                      const topCheered = ev.participants.slice(0, 5);
+                      return (
+                        <section
+                          key={ev.item_id}
+                          className="rounded-3xl bg-white border border-slate-200 p-4 shadow-[0_8px_30px_rgb(0,0,0,0.04)] space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
+                                {ev.fest_day === '2026-12-21' ? 'Day 1 • 21 Dec' : 'Day 2 • 22 Dec'}
+                              </span>
+                              <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 mt-1">
+                                {ev.item_name}
+                              </h3>
+                            </div>
+                          </div>
+
+                          {topCheered.length === 0 ? (
+                            <p className="text-xs text-slate-400">No participants.</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {topCheered.map((p, idx) => (
+                                <div
+                                  key={`${ev.item_id}:${p.cic_no}`}
+                                  className={`rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs border ${
+                                    idx === 0 && p.cheer_count > 0
+                                      ? 'bg-amber-50 border-amber-200'
+                                      : 'bg-slate-50 border-slate-100'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {idx === 0 && p.cheer_count > 0 ? (
+                                      <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+                                    ) : (
+                                      <span className="w-4 text-center font-bold text-slate-400 shrink-0">
+                                        {idx + 1}
+                                      </span>
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-slate-900 truncate">
+                                        #{p.chest_no} • {p.student_name}
+                                      </p>
+                                      <p className="text-[10px] text-slate-500 truncate">
+                                        {p.college_name}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="font-extrabold text-amber-600 tabular-nums shrink-0">
+                                    🔥 {p.cheer_count}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
       </main>
 
-      {/* Mobile Floating Glassmorphic Bottom Action Pill */}
-      {festMoodEnabled && (
-        <nav
-          aria-label="Mobile Fest Mood navigation"
-          className="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-2 py-1.5 rounded-full bg-white/90 backdrop-blur-md shadow-lg border border-slate-200 flex items-center gap-1"
+      {/* Instagram-Style Fixed 3-Tab Bottom Navbar (Shown on Both Mobile & Laptop) */}
+      <nav
+        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm rounded-full backdrop-blur-md border px-4 py-2 flex items-center justify-around shadow-xl transition-colors ${
+          isFanMode
+            ? 'bg-slate-900/95 border-slate-700 text-slate-300'
+            : 'bg-white/95 border-slate-200 text-slate-600'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setBottomTab('home')}
+          aria-label="Home"
+          className={`flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-full cursor-pointer transition-all ${
+            bottomTab === 'home'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'hover:opacity-80'
+          }`}
         >
-          {[
-            { id: 'feed', label: 'Feed', icon: Flame },
-            { id: 'fan-cup', label: 'Fan Cup', icon: Trophy },
-            { id: 'stages', label: 'Stages', icon: Radio },
-          ].map((item) => {
-            const Icon = item.icon;
-            const activeItem = mobileTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setMobileTab(item.id as 'feed' | 'fan-cup' | 'stages')}
-                className={`px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                  activeItem
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setAddStoryOpen(true)}
-            className="px-3.5 py-2 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-xs active:scale-95 transition-transform cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Post</span>
-          </button>
-        </nav>
-      )}
+          <Home className="w-5 h-5" />
+        </button>
 
-      {networkToast && (
-        <div className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-semibold shadow-xl">
-          {networkToast}
-        </div>
-      )}
+        <button
+          type="button"
+          onClick={() => setBottomTab('competition')}
+          aria-label="Fan Competition Standing"
+          className={`flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-full cursor-pointer transition-all ${
+            bottomTab === 'competition'
+              ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-xs'
+              : 'hover:opacity-80'
+          }`}
+        >
+          <Trophy className="w-5 h-5" />
+        </button>
 
-      {/* Full-Screen Story Viewer */}
-      {viewerGroupIndex !== null && (
+        <button
+          type="button"
+          onClick={() => setBottomTab('results')}
+          aria-label="Finished Event Cheer Results"
+          className={`flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-full cursor-pointer transition-all ${
+            bottomTab === 'results'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'hover:opacity-80'
+          }`}
+        >
+          <FileText className="w-5 h-5" />
+        </button>
+      </nav>
+
+      {/* Story Viewer Modal */}
+      {viewerGroupIndex !== null && activeStoryGroups.length > 0 && (
         <StoryViewerModal
           groups={activeStoryGroups}
           initialGroupIndex={viewerGroupIndex}
           onClose={() => setViewerGroupIndex(null)}
-          onShareStory={(story) => {
-            setViewerGroupIndex(null);
-            setSharePayload({
-              cicno: story.cicno,
-              student_name: story.student_name,
-              college_name: story.college_name,
-              aff_no: story.aff_no,
-              drive_file_id: story.drive_file_id,
-              badges: story.badges,
-              quote: story.caption_or_text || 'Live at Wafy State Arts Fest 2026!',
-              kind: 'story',
-            });
-          }}
+          onStoryView={markStorySeen}
           onReactionIncrement={(storyId, type) => {
             setStoryGroups((prev) =>
               prev.map((g) => ({
@@ -1095,57 +858,19 @@ export function FestMoodHub({ active, onExitFestMood }: FestMoodHubProps) {
               }))
             );
           }}
-        />
-      )}
-
-      {/* Spotlight Top Story Viewer */}
-      {spotlightOpen && topStory && (
-        <StoryViewerModal
-          groups={[
-            {
-              aff_no: topStory.aff_no,
-              college_name: topStory.college_name,
-              hasActiveStories: true,
-              latestStoryAt: topStory.created_at,
-              stories: [topStory],
-            },
-          ]}
-          initialGroupIndex={0}
-          onClose={() => setSpotlightOpen(false)}
-          onShareStory={(story) => {
-            setSpotlightOpen(false);
+          onShareStory={(story: CollegeStoryItem) => {
+            setViewerGroupIndex(null);
             setSharePayload({
-              cicno: story.cicno,
-              student_name: story.student_name,
-              college_name: story.college_name,
-              aff_no: story.aff_no,
-              drive_file_id: story.drive_file_id,
-              badges: story.badges,
-              quote: story.caption_or_text || 'Top Trending Story at Wafy Arts Fest 2026!',
               kind: 'story',
+              student_name: story.student_name,
+              aff_no: story.aff_no,
+              college_name: story.college_name,
+              cicno: story.cicno,
+              drive_file_id: story.drive_file_id,
+              quote: story.caption_or_text || 'Live from Wafy State Arts Fest 2026!',
+              badges: story.badges,
             });
           }}
-          onReactionIncrement={(storyId, type) => {
-            setTopStory((prev) =>
-              prev && prev.id === storyId
-                ? {
-                    ...prev,
-                    reactions_fire:
-                      type === 'fire' ? prev.reactions_fire + 1 : prev.reactions_fire,
-                    reactions_clap:
-                      type === 'clap' ? prev.reactions_clap + 1 : prev.reactions_clap,
-                  }
-                : prev
-            );
-          }}
-        />
-      )}
-
-      {/* WhatsApp Share Card Generator */}
-      {sharePayload && (
-        <ShareCardModal
-          payload={sharePayload}
-          onClose={() => setSharePayload(null)}
         />
       )}
 
@@ -1154,9 +879,43 @@ export function FestMoodHub({ active, onExitFestMood }: FestMoodHubProps) {
         <AddStoryModal
           verifiedStudent={verifiedStudent}
           remainingQuota={remainingQuota}
-          onVerified={handleStudentVerified}
-          onStoryCreated={handleStoryCreated}
+          onVerified={(student, quotaLeft) => {
+            setVerifiedStudent(student);
+            setRemainingQuota(quotaLeft);
+          }}
           onClose={() => setAddStoryOpen(false)}
+          onStoryCreated={(newStory, quotaLeft) => {
+            setRemainingQuota(quotaLeft);
+            setAddStoryOpen(false);
+            setStoryGroups((prev) => {
+              const existingIdx = prev.findIndex((g) => g.aff_no === newStory.aff_no);
+              if (existingIdx >= 0) {
+                const updated = [...prev];
+                updated[existingIdx] = {
+                  ...updated[existingIdx],
+                  stories: [newStory, ...updated[existingIdx].stories],
+                };
+                return updated;
+              }
+              return [
+                {
+                  aff_no: newStory.aff_no,
+                  college_name: newStory.college_name,
+                  stories: [newStory],
+                  hasActiveStories: true,
+                  latestStoryAt: newStory.created_at,
+                },
+                ...prev,
+              ];
+            });
+          }}
+        />
+      )}
+
+      {sharePayload && (
+        <ShareCardModal
+          payload={sharePayload}
+          onClose={() => setSharePayload(null)}
         />
       )}
     </div>

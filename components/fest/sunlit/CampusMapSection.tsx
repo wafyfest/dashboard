@@ -1,114 +1,121 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   MapPin,
   Navigation,
   Calendar,
-  Info,
-  Coffee,
   Sparkles,
   ExternalLink,
   Globe,
-  Box,
 } from 'lucide-react';
-import type { CampusMapNode } from './CampusMap3D';
 
-const CampusMap3D = dynamic(
-  () => import('./CampusMap3D').then((m) => m.CampusMap3D),
-  { ssr: false }
-);
+interface CampusMapNode {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  kind: 'stage' | 'facility';
+  x: number;
+  y: number;
+  walkInfo: string;
+  description: string;
+  accent: string;
+  stageNumber?: number;
+}
 
 const CAMPUS_NODES: CampusMapNode[] = [
   {
     id: 'stage-1',
     code: 'S1',
-    title: 'Main Stage (Al-Bayan)',
-    subtitle: 'Stage 1 • Oratory & Debates',
+    title: 'Stage 1',
+    subtitle: 'Stage 1 • Main Stage',
     kind: 'stage',
     x: 52,
     y: 34,
-    walkInfo: '60m from Main Gate • 1 min walk',
-    description: 'Central sunlit auditorium hosting Arabic/Malayalam elocution, debates, and main ceremonies.',
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Primary festival stage hosting flagship competitions and main ceremonies.',
     accent: '#E62E2D',
     stageNumber: 1,
   },
   {
     id: 'stage-2',
     code: 'S2',
-    title: 'Dune Amphitheatre (Al-Noor)',
-    subtitle: 'Stage 2 • Nasheed & Media',
+    title: 'Stage 2',
+    subtitle: 'Stage 2 • Competition Venue',
     kind: 'stage',
     x: 76,
     y: 44,
-    walkInfo: '110m from Main Gate • 2 min walk',
-    description: 'Open-air amphitheatre for Group Nasheed, Duff Muttu, and Mappila Pattu performances.',
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 2 events.',
     accent: '#D97706',
     stageNumber: 2,
   },
   {
     id: 'stage-3',
     code: 'S3',
-    title: 'Vine Courtyard (Al-Qalam)',
-    subtitle: 'Stage 3 • Calligraphy & Arts',
+    title: 'Stage 3',
+    subtitle: 'Stage 3 • Competition Venue',
     kind: 'stage',
     x: 28,
     y: 52,
-    walkInfo: '95m from Main Gate • 2 min walk',
-    description: 'Shaded garden gallery for Thuluth/Naskh calligraphy, watercolor, and visual arts.',
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 3 events.',
     accent: '#569E26',
     stageNumber: 3,
   },
   {
     id: 'stage-4',
     code: 'S4',
-    title: 'Sunlit Hall (Al-Funoon)',
-    subtitle: 'Stage 4 • Literature & Qira’at',
+    title: 'Stage 4',
+    subtitle: 'Stage 4 • Competition Venue',
     kind: 'stage',
     x: 42,
     y: 72,
-    walkInfo: '140m from Main Gate • 2.5 min walk',
-    description: 'Quiet acoustic sanctuary dedicated to Holy Quran Qira’at, Hifz, and literary writing.',
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 4 events.',
     accent: '#9A5B13',
     stageNumber: 4,
   },
   {
-    id: 'help-desk',
-    code: 'H',
-    title: 'Main Gate & Help Desk',
-    subtitle: 'Check-In • Hall Tickets • Volunteers',
-    kind: 'facility',
-    x: 20,
+    id: 'stage-5',
+    code: 'S5',
+    title: 'Stage 5',
+    subtitle: 'Stage 5 • Competition Venue',
+    kind: 'stage',
+    x: 60,
+    y: 58,
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 5 events.',
+    accent: '#E62E2D',
+    stageNumber: 5,
+  },
+  {
+    id: 'stage-6',
+    code: 'S6',
+    title: 'Stage 6',
+    subtitle: 'Stage 6 • Competition Venue',
+    kind: 'stage',
+    x: 70,
     y: 26,
-    walkInfo: 'Campus Entrance • Athavanad Road',
-    description: 'Participant reporting, instant hall-ticket assistance, lost & found, and campus orientation.',
-    accent: '#3F7D18',
-  },
-  {
-    id: 'masjid',
-    code: 'M',
-    title: 'Markaz Masjid & Wudu Area',
-    subtitle: 'Prayer Hall • Quiet Retreat',
-    kind: 'facility',
-    x: 74,
-    y: 74,
-    walkInfo: '150m from Main Gate • 3 min walk',
-    description: 'Central prayer hall with dedicated wudu facilities and shaded rest verandas.',
-    accent: '#569E26',
-  },
-  {
-    id: 'food-court',
-    code: 'F',
-    title: 'Refreshment & Tea Pavilion',
-    subtitle: 'Dining • Snacks • Drinking Water',
-    kind: 'facility',
-    x: 68,
-    y: 20,
-    walkInfo: '80m from Main Gate • 1.5 min walk',
-    description: 'Chilled water stations, traditional Malabar refreshments, and participant meal counter.',
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 6 events.',
     accent: '#D97706',
+    stageNumber: 6,
+  },
+  {
+    id: 'stage-7',
+    code: 'S7',
+    title: 'Stage 7',
+    subtitle: 'Stage 7 • Competition Venue',
+    kind: 'stage',
+    x: 34,
+    y: 28,
+    walkInfo: 'Markaz Campus • Athavanad',
+    description: 'Dedicated competition venue for scheduled Stage 7 events.',
+    accent: '#569E26',
+    stageNumber: 7,
   },
 ];
 
@@ -118,25 +125,6 @@ const GOOGLE_MAPS_EMBED_URL =
 
 export function CampusMapSection() {
   const [selectedId, setSelectedId] = useState<string>('stage-1');
-  const [mapMode, setMapMode] = useState<'3d' | 'satellite'>('3d');
-  const [mapReady, setMapReady] = useState(false);
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = mapContainerRef.current;
-    if (!el || mapReady) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setMapReady(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '350px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [mapReady]);
 
   const selectedNode = CAMPUS_NODES.find((n) => n.id === selectedId) ?? CAMPUS_NODES[0];
 
@@ -161,7 +149,7 @@ export function CampusMapSection() {
               Markaz Campus Map
             </h2>
             <p className="mt-2 font-body text-sm sm:text-base text-[#4A2C0A]/90 max-w-xl">
-              Markazu Tharbiyyathil Islamiyya, Athavanad, Malappuram — explore the 3D campus layout or switch to live satellite view.
+              Markazu Tharbiyyathil Islamiyya, Athavanad, Malappuram — explore the campus stages and facilities in live satellite view.
             </p>
           </div>
 
@@ -182,64 +170,28 @@ export function CampusMapSection() {
 
         {/* Map + Inspector Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Interactive 3D Campus / Satellite Map */}
-          <div
-            ref={mapContainerRef}
-            className="lg:col-span-7 rounded-[2rem] bg-[#FFF8E7]/85 backdrop-blur-md border border-[#FFFDF5]/90 p-4 sm:p-6 shadow-[0_16px_42px_rgba(146,64,14,0.10)] flex flex-col justify-between"
-          >
-            {/* 3D / Satellite Mode Switcher */}
+          {/* Interactive Satellite Map */}
+          <div className="lg:col-span-7 rounded-[2rem] bg-[#FFF8E7]/85 backdrop-blur-md border border-[#FFFDF5]/90 p-4 sm:p-6 shadow-[0_16px_42px_rgba(146,64,14,0.10)] flex flex-col justify-between">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="inline-flex items-center rounded-full bg-[#F3E2A9]/75 p-1 border border-[#F59E0B]/25">
-                <button
-                  type="button"
-                  onClick={() => setMapMode('3d')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold transition-all cursor-pointer ${
-                    mapMode === '3d'
-                      ? 'bg-[#2D1B06] text-[#FFFDF5] shadow-sm'
-                      : 'text-[#4A2C0A] hover:text-[#2D1B06]'
-                  }`}
-                >
-                  <Box className="w-3 h-3" />
-                  <span>3D Campus</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMapMode('satellite')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold transition-all cursor-pointer ${
-                    mapMode === 'satellite'
-                      ? 'bg-[#2D1B06] text-[#FFFDF5] shadow-sm'
-                      : 'text-[#4A2C0A] hover:text-[#2D1B06]'
-                  }`}
-                >
-                  <Globe className="w-3 h-3" />
-                  <span>Satellite Map</span>
-                </button>
-              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2D1B06] text-[#FFFDF5] text-[11px] font-body font-bold shadow-sm">
+                <Globe className="w-3 h-3" />
+                <span>Satellite Map</span>
+              </span>
               <span className="text-[11px] font-body font-semibold text-[#78440E]">
                 10.8832° N, 76.0413° E
               </span>
             </div>
 
-            {mapMode === 'satellite' ? (
-              <div className="relative w-full aspect-[16/11] rounded-3xl overflow-hidden border border-[#F59E0B]/30 shadow-inner bg-[#F3E2A9]/60">
-                <iframe
-                  title="Markazu Tharbiyyathil Islamiyya, Athavanad Satellite Map"
-                  src={GOOGLE_MAPS_EMBED_URL}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  className="w-full h-full border-0"
-                  allowFullScreen
-                />
-              </div>
-            ) : mapReady ? (
-              <CampusMap3D
-                nodes={CAMPUS_NODES}
-                selectedId={selectedNode.id}
-                onSelect={setSelectedId}
+            <div className="relative w-full aspect-[16/11] rounded-3xl overflow-hidden border border-[#F59E0B]/30 shadow-inner bg-[#F3E2A9]/60">
+              <iframe
+                title="Markazu Tharbiyyathil Islamiyya, Athavanad Satellite Map"
+                src={GOOGLE_MAPS_EMBED_URL}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="w-full h-full border-0"
+                allowFullScreen
               />
-            ) : (
-              <div className="w-full aspect-[16/11] rounded-3xl bg-[#F3E2A9]/60 border border-[#F59E0B]/25 animate-pulse" />
-            )}
+            </div>
 
             {/* Quick Pin Selector Bar */}
             <div className="mt-4 flex flex-wrap gap-1.5">
@@ -270,13 +222,7 @@ export function CampusMapSection() {
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold text-[#FFFDF5]"
                   style={{ backgroundColor: selectedNode.accent }}
                 >
-                  {selectedNode.kind === 'stage' ? (
-                    <Sparkles className="w-3 h-3" />
-                  ) : selectedNode.id === 'food-court' ? (
-                    <Coffee className="w-3 h-3" />
-                  ) : (
-                    <Info className="w-3 h-3" />
-                  )}
+                  <Sparkles className="w-3 h-3" />
                   <span>{selectedNode.subtitle}</span>
                 </span>
               </div>

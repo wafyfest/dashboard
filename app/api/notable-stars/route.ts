@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireServerRole } from '@/lib/serverAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,59 @@ interface NotableStarEntry {
 }
 
 export async function GET(req: NextRequest) {
+  const scope = req.nextUrl.searchParams.get('scope');
+  const includeTitles = req.nextUrl.searchParams.get('includeTitles') === '1';
+
+  // Festival-wide Notable Stars (Public: published-only without titles; Result Entry/Admin: full with titles)
+  if (scope === 'festival') {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceRoleKey || serviceRoleKey === 'your-service-role-key') {
+      return NextResponse.json({ notableStars: [] }, { status: 200 });
+    }
+
+    try {
+      if (includeTitles) {
+        const auth = await requireServerRole(['admin', 'result_entry']);
+        if (!auth.ok) return auth.response;
+
+        const { data, error } = await auth.db
+          .from('notable_stars')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (error) {
+          return NextResponse.json({ error: error.message, notableStars: [] }, { status: 500 });
+        }
+        return NextResponse.json({ notableStars: data || [] }, { status: 200 });
+      }
+
+      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+      const { data, error } = await adminClient
+        .from('notable_stars')
+        .select('id, category, chest_no, student_name, college_affl_no, college_name')
+        .eq('published', true)
+        .not('student_name', 'is', null);
+
+      if (error) {
+        return NextResponse.json({ notableStars: [] }, { status: 200 });
+      }
+
+      return NextResponse.json(
+        { notableStars: data || [] },
+        {
+          status: 200,
+          headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' },
+        }
+      );
+    } catch {
+      return NextResponse.json({ notableStars: [] }, { status: 200 });
+    }
+  }
+
   const rawAffl = req.nextUrl.searchParams.get('college_affl_no');
   const afflNo = rawAffl ? Number(rawAffl) : NaN;
 
@@ -161,5 +215,71 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     console.error('[API /api/notable-stars] Error:', err);
     return NextResponse.json({ stars: [] }, { status: 200 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireServerRole(['admin', 'result_entry']);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const body = await req.json();
+    const action = String(body?.action || 'save');
+
+    if (action === 'save') {
+      const awardKey = String(body?.award_key || '').trim();
+      const title = String(body?.title || '').trim();
+      const category = String(body?.category || 'Special').trim();
+      const mode = body?.mode === 'manual' ? 'manual' : 'auto';
+      if (!awardKey || !title) {
+        return NextResponse.json({ error: 'award_key and title are required.' }, { status: 400 });
+      }
+
+      const payload = {
+        award_key: awardKey,
+        title,
+        category,
+        mode,
+        chest_no: body?.chest_no ? String(body.chest_no).trim().toUpperCase() : null,
+        cic_no: body?.cic_no ? String(body.cic_no).trim() : null,
+        student_name: body?.student_name ? String(body.student_name).trim() : null,
+        college_affl_no: body?.college_affl_no != null ? Number(body.college_affl_no) : null,
+        college_name: body?.college_name ? String(body.college_name).trim() : null,
+        points: Number(body?.points) || 0,
+        published: Boolean(body?.published),
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data, error } = await auth.db
+        .from('notable_stars')
+        .upsert(payload, { onConflict: 'award_key' })
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, record: data });
+    }
+
+    if (action === 'toggle_publish') {
+      const awardKey = String(body?.award_key || '').trim();
+      const published = Boolean(body?.published);
+      if (!awardKey) {
+        return NextResponse.json({ error: 'award_key is required.' }, { status: 400 });
+      }
+
+      const { data, error } = await auth.db
+        .from('notable_stars')
+        .update({ published, updated_at: new Date().toISOString() })
+        .eq('award_key', awardKey)
+        .select()
+        .single();
+
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ success: true, record: data });
+    }
+
+    return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Failed to save notable star.' }, { status: 500 });
   }
 }

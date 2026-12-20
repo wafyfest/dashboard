@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { PHILOSOPHY_PILLARS } from './festData';
@@ -23,110 +23,107 @@ const MILESTONE_PROGRESS = [0.16, 0.5, 0.84];
 
 export function PhilosophyStream() {
   const sectionRef = useRef<HTMLElement>(null);
+  const trailWrapRef = useRef<HTMLDivElement>(null);
   const trailPathRef = useRef<SVGPathElement>(null);
   const wispPathRef = useRef<SVGPathElement>(null);
   const seedFollowerRef = useRef<HTMLDivElement>(null);
   const moteRefs = useRef<(HTMLDivElement | null)[]>([]);
   const podRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [mount3D, setMount3D] = useState(false);
-
-  // Defer WebGL 3D contexts until PhilosophyStream nears the viewport
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el || mount3D) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setMount3D(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '320px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [mount3D]);
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const ctx = gsap.context(() => {
-      const path = trailPathRef.current;
-      const wispPath = wispPathRef.current;
-      const seedEl = seedFollowerRef.current;
+    // 1. Direct scroll + rAF driver for the curved wind-trail, milestone motes, and drifting Appuppan Taadi seed
+    const path = trailPathRef.current;
+    const wispPath = wispPathRef.current;
+    const seedEl = seedFollowerRef.current;
+    const trailWrap = trailWrapRef.current;
 
-      if (path) {
-        const length = path.getTotalLength();
+    let rafId = 0;
+    let currentP = 0;
+    let targetP = 0;
+    let initialized = false;
 
-        // Position milestone fluff motes along the S-curve
-        MILESTONE_PROGRESS.forEach((mp, idx) => {
-          const moteEl = moteRefs.current[idx];
-          if (!moteEl) return;
-          const pt = path.getPointAtLength(mp * length);
-          moteEl.style.left = `${(pt.x / 600) * 100}%`;
-          moteEl.style.top = `${(pt.y / 880) * 100}%`;
-        });
+    const getTargetProgress = () => {
+      if (!trailWrap) return 0;
+      const rect = trailWrap.getBoundingClientRect();
+      const anchorY = window.innerHeight * 0.55;
+      return Math.max(0, Math.min(1, (anchorY - rect.top) / Math.max(1, rect.height)));
+    };
 
-        if (prefersReducedMotion) {
-          gsap.set(path, { strokeDasharray: length, strokeDashoffset: 0 });
-          if (wispPath) gsap.set(wispPath, { opacity: 0.55 });
-          moteRefs.current.forEach((m) => m && gsap.set(m, { opacity: 1, scale: 1 }));
-          if (seedEl) {
-            const endPt = path.getPointAtLength(length);
-            seedEl.style.left = `${(endPt.x / 600) * 100}%`;
-            seedEl.style.top = `${(endPt.y / 880) * 100}%`;
-          }
-        } else {
-          gsap.set(path, { strokeDasharray: length, strokeDashoffset: length });
-          if (wispPath) gsap.set(wispPath, { strokeDasharray: '4 10', opacity: 0.45 });
-          moteRefs.current.forEach((m) => m && gsap.set(m, { opacity: 0, scale: 0.3 }));
+    const updateCurveVisuals = (p: number) => {
+      if (!path) return;
+      const length = path.getTotalLength();
+      if (!length) return;
 
-          const scrollCfg = {
-            trigger: sectionRef.current,
-            start: 'top 75%',
-            end: 'bottom 70%',
-            scrub: 1.2,
-          };
+      // Position milestone fluff motes along the S-curve
+      MILESTONE_PROGRESS.forEach((mp, idx) => {
+        const moteEl = moteRefs.current[idx];
+        if (!moteEl) return;
+        const pt = path.getPointAtLength(mp * length);
+        moteEl.style.left = `${(pt.x / 600) * 100}%`;
+        moteEl.style.top = `${(pt.y / 880) * 100}%`;
+        const passed = Math.max(0, Math.min(1, (p - (mp - 0.06)) / 0.1));
+        moteEl.style.opacity = passed.toFixed(2);
+        moteEl.style.transform = `translate(-50%, -50%) scale(${(0.35 + passed * 0.65).toFixed(2)})`;
+      });
 
-          gsap.to(path, {
-            strokeDashoffset: 0,
-            ease: 'none',
-            scrollTrigger: { ...scrollCfg },
-          });
-
-          if (seedEl) {
-            const tracker = { progress: 0 };
-            const updateSeedPos = (p: number) => {
-              const dist = Math.max(0, Math.min(length, p * length));
-              const pt = path.getPointAtLength(dist);
-              const nextPt = path.getPointAtLength(Math.min(length, dist + 4));
-              const tangentTilt = Math.max(-20, Math.min(20, (nextPt.x - pt.x) * 3.2));
-              const gentleSway = Math.sin(p * Math.PI * 4) * 5;
-              seedEl.style.left = `${(pt.x / 600) * 100}%`;
-              seedEl.style.top = `${(pt.y / 880) * 100}%`;
-              seedEl.style.transform = `translate(-50%, -58%) rotate(${(tangentTilt + gentleSway).toFixed(1)}deg)`;
-
-              // Reveal trailing fluff motes as the seed drifts past each milestone
-              MILESTONE_PROGRESS.forEach((mp, idx) => {
-                const moteEl = moteRefs.current[idx];
-                if (!moteEl) return;
-                const passed = Math.max(0, Math.min(1, (p - (mp - 0.06)) / 0.1));
-                moteEl.style.opacity = passed.toFixed(2);
-                moteEl.style.transform = `translate(-50%, -50%) scale(${(0.35 + passed * 0.65).toFixed(2)})`;
-              });
-            };
-            updateSeedPos(0);
-
-            gsap.to(tracker, {
-              progress: 1,
-              ease: 'none',
-              scrollTrigger: { ...scrollCfg },
-              onUpdate: () => updateSeedPos(tracker.progress),
-            });
-          }
-        }
+      path.style.strokeDasharray = `${length}`;
+      path.style.strokeDashoffset = `${(length * (1 - p)).toFixed(2)}`;
+      if (wispPath) {
+        wispPath.style.strokeDasharray = '4 10';
+        wispPath.style.opacity = '0.45';
       }
 
+      if (seedEl) {
+        const dist = Math.max(0, Math.min(length, p * length));
+        const pt = path.getPointAtLength(dist);
+        const nextPt = path.getPointAtLength(Math.min(length, dist + 4));
+        const tangentTilt = Math.max(-22, Math.min(22, (nextPt.x - pt.x) * 3.2));
+        const gentleSway = prefersReducedMotion ? 0 : Math.sin(p * Math.PI * 4) * 5;
+        seedEl.style.left = `${(pt.x / 600) * 100}%`;
+        seedEl.style.top = `${(pt.y / 880) * 100}%`;
+        seedEl.style.transform = `translate(-50%, -58%) rotate(${(tangentTilt + gentleSway).toFixed(1)}deg)`;
+      }
+    };
+
+    const tick = () => {
+      rafId = 0;
+      targetP = getTargetProgress();
+
+      if (!initialized || prefersReducedMotion) {
+        currentP = targetP;
+        initialized = true;
+        updateCurveVisuals(currentP);
+        return;
+      }
+
+      const diff = targetP - currentP;
+      if (Math.abs(diff) < 0.0008) {
+        currentP = targetP;
+        updateCurveVisuals(currentP);
+        return;
+      }
+
+      currentP += diff * 0.16;
+      updateCurveVisuals(currentP);
+      if (document.visibilityState === 'visible') {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const scheduleTick = () => {
+      if (!rafId) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener('scroll', scheduleTick, { passive: true });
+    window.addEventListener('resize', scheduleTick, { passive: true });
+    tick();
+
+    // 2. GSAP ScrollTrigger for the three Seed Pod card entrance animations
+    const ctx = gsap.context(() => {
       podRefs.current.forEach((pod, index) => {
         if (!pod) return;
         if (prefersReducedMotion) {
@@ -158,7 +155,35 @@ export function PhilosophyStream() {
       });
     }, sectionRef);
 
-    return () => ctx.revert();
+    // Keep ScrollTrigger aligned as fonts, images, or dynamic sections below settle
+    let refreshRaf = 0;
+    const scheduleRefresh = () => {
+      scheduleTick();
+      if (refreshRaf) cancelAnimationFrame(refreshRaf);
+      refreshRaf = requestAnimationFrame(() => {
+        ScrollTrigger.refresh();
+      });
+    };
+    const ro = typeof ResizeObserver !== 'undefined' && sectionRef.current
+      ? new ResizeObserver(scheduleRefresh)
+      : null;
+    if (ro && sectionRef.current) {
+      ro.observe(sectionRef.current);
+    }
+    const lateRefreshTimer = setTimeout(() => {
+      scheduleTick();
+      ScrollTrigger.refresh();
+    }, 500);
+
+    return () => {
+      window.removeEventListener('scroll', scheduleTick);
+      window.removeEventListener('resize', scheduleTick);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (refreshRaf) cancelAnimationFrame(refreshRaf);
+      clearTimeout(lateRefreshTimer);
+      ro?.disconnect();
+      ctx.revert();
+    };
   }, []);
 
   return (
@@ -203,18 +228,16 @@ export function PhilosophyStream() {
             <h2 className="font-malayalam font-bold text-2xl sm:text-4xl text-[#2D1B06] leading-snug">
               ഇസ്‌ലാം: ലളിതം സുന്ദരം
             </h2>
-            <p className="font-malayalam text-base sm:text-lg font-medium text-[#5C3811] mt-2">
-              ലാളിത്യം • സൗഹാർദ്ദം • സൗന്ദര്യം
-            </p>
             <p className="mt-3 font-body text-sm sm:text-base text-[#4A2C0A]/90">
               Follow the drifting Appuppan Taadi across the sunlit sky as three seed pods unfurl the gentle essence of Islam&apos;s artistic worldview.
             </p>
           </div>
 
-          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop & Tablet) */}
+          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop/Tablet only) */}
           <div
+            ref={trailWrapRef}
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-52 bottom-8 w-full max-w-3xl z-10 hidden md:block"
+            className="hidden md:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-52 bottom-8 w-full max-w-3xl z-30"
           >
             <svg
               viewBox="0 0 600 880"
@@ -257,17 +280,16 @@ export function PhilosophyStream() {
             {/* Leading 3D Appuppan Taadi seed gliding along the scroll path */}
             <div
               ref={seedFollowerRef}
-              className="absolute will-change-transform"
+              className="absolute z-30 will-change-transform flex items-center justify-center"
               style={{ left: '50%', top: '0%', transform: 'translate(-50%, -58%)' }}
             >
-              {mount3D && (
-                <AppuppanTaadi3D
-                  hairCount={700}
-                  cameraDistance={26}
-                  autoRotateSpeed={0.008}
-                  className="w-44 h-48"
-                />
-              )}
+              <div className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#FFFDF5]/35 blur-md pointer-events-none" />
+              <AppuppanTaadi3D
+                hairCount={700}
+                cameraDistance={26}
+                autoRotateSpeed={0.008}
+                className="w-32 h-36 sm:w-44 sm:h-48"
+              />
             </div>
           </div>
 
@@ -301,20 +323,11 @@ export function PhilosophyStream() {
                         </p>
                       </div>
                       <div className="shrink-0 w-14 h-16 sm:w-16 sm:h-18 rounded-2xl bg-[#FFB800]/25 border border-[#FFFDF5]/70 overflow-hidden flex items-center justify-center p-1 group-hover:scale-110 transition-transform duration-500">
-                        {mount3D ? (
-                          <AppuppanTaadi3D
-                            hairCount={320}
-                            cameraDistance={24}
-                            autoRotateSpeed={0.012}
-                            className="w-full h-full"
-                          />
-                        ) : (
-                          <AppuppanTaadiSeedSVG
-                            className="w-full h-full drop-shadow-[0_2px_8px_rgba(255,253,240,0.8)]"
-                            glow
-                            idSuffix={`pillar-${pillar.id}`}
-                          />
-                        )}
+                        <AppuppanTaadiSeedSVG
+                          className="w-full h-full drop-shadow-[0_2px_8px_rgba(255,253,240,0.8)]"
+                          glow
+                          idSuffix={`pillar-${pillar.id}`}
+                        />
                       </div>
                     </div>
 

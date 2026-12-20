@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { getGameSupabaseAdmin } from '@/lib/gameSupabase';
 import { computeStudentBadgesBatch } from '@/lib/festMoodBadges';
-import { CampusBuzzItem, CollegeStoryItem, StageCheerItem } from '@/lib/festMoodUtils';
+import {
+  CampusBuzzItem,
+  CollegeStoryItem,
+  mergeStageCheersWithColleges,
+} from '@/lib/festMoodUtils';
 import { DEMO_BUZZ, DEMO_CHEERS, DEMO_STORY_GROUPS } from '@/lib/festMoodDemo';
 
 export const runtime = 'nodejs';
@@ -23,12 +27,17 @@ const getCachedScreenData = unstable_cache(
 
     const nowIso = new Date().toISOString();
 
-    const [cheersRes, storiesRes, buzzRes] = await Promise.all([
+    const [cheersRes, fanCupRes, storiesRes, buzzRes] = await Promise.all([
       admin
         .from('stage_cheers')
         .select('aff_no, college_name, cheer_count')
         .order('cheer_count', { ascending: false })
-        .limit(6),
+        .limit(50),
+      admin
+        .from('college_fan_cup')
+        .select('aff_no, college_name, fan_points')
+        .order('fan_points', { ascending: false })
+        .limit(50),
       admin
         .from('college_stories')
         .select(
@@ -108,11 +117,11 @@ const getCachedScreenData = unstable_cache(
       };
     });
 
-    const cheers: StageCheerItem[] = (cheersRes.data || []).map((c) => ({
-      aff_no: c.aff_no,
-      college_name: c.college_name,
-      cheer_count: Number(c.cheer_count || 0),
-    }));
+    const cheers = mergeStageCheersWithColleges(
+      cheersRes.data || [],
+      fanCupRes.data || [],
+      6
+    );
 
     return {
       cheers,
@@ -122,7 +131,7 @@ const getCachedScreenData = unstable_cache(
       demoMode: false,
     };
   },
-  ['fest-mood-screen-data-v1'],
+  ['fest-mood-screen-data-v2'],
   { revalidate: 15, tags: ['fest-mood-stories', 'fest-mood-feed'] }
 );
 

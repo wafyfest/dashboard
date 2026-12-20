@@ -1,11 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomInt } from 'crypto';
 import { requireServerRole } from '@/lib/serverAuth';
+import { assertStageControllerAccess } from '@/lib/stageSession';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ALLOWED_ROLES = ['admin', 'stage_controller'];
+
+async function syncRegistrationCodeLetter(
+  db: any,
+  itemId: number,
+  chestNo: string,
+  codeField: 'code_letter' | 'round2_code_letter',
+  codeLetter: string | null
+): Promise<string | null> {
+  const { error: regErr } = await db
+    .from('registrations')
+    .update({ [codeField]: codeLetter })
+    .match({ item_id: itemId, chest_no: chestNo });
+
+  if (regErr) return regErr.message;
+
+  const { error: lateErr } = await db
+    .from('late_registrations')
+    .update({ [codeField]: codeLetter })
+    .match({ item_id: itemId, chest_no: chestNo });
+
+  // Ignore missing optional column on late_registrations
+  if (lateErr && !lateErr.message?.includes(codeField)) {
+    return lateErr.message;
+  }
+
+  return null;
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireServerRole(ALLOWED_ROLES);
@@ -20,10 +48,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Valid itemId is required.' }, { status: 400 });
     }
 
+    const stageGuard = await assertStageControllerAccess(req, auth, itemId);
+    if (stageGuard) return stageGuard;
+
     if (action === 'assign') {
       const chestNo = String(body?.chestNo ?? '').trim().toUpperCase();
       const collegeAfflNo = Number(body?.collegeAfflNo);
       const round = Number(body?.round) === 2 ? 2 : 1;
+      const isManual = Boolean(body?.manual);
       let codeLetter = String(body?.codeLetter ?? '').trim().toUpperCase();
 
       if (!chestNo || Number.isNaN(collegeAfflNo)) {
@@ -67,7 +99,7 @@ export async function POST(req: NextRequest) {
         (r: any) => String(r.chest_no ?? '').trim().toUpperCase() === chestNo && r[codeField]
       );
 
-      if (existingForChest) {
+      if (existingForChest && !isManual) {
         const lockedLetter = String(existingForChest.code_letter || existingForChest[codeField]).trim().toUpperCase();
         return NextResponse.json({ success: true, codeLetter: lockedLetter });
       }
@@ -91,10 +123,16 @@ export async function POST(req: NextRequest) {
 
       const usedLetters = new Set<string>();
       for (const c of existingCodes || []) {
-        if (c.code_letter) usedLetters.add(String(c.code_letter).trim().toUpperCase());
+        const cChest = String(c.chest_no ?? '').trim().toUpperCase();
+        if (c.code_letter && (!isManual || cChest !== chestNo)) {
+          usedLetters.add(String(c.code_letter).trim().toUpperCase());
+        }
       }
       for (const r of (itemRegs || []) as any[]) {
-        if (r[codeField]) usedLetters.add(String(r[codeField]).trim().toUpperCase());
+        const rChest = String(r.chest_no ?? '').trim().toUpperCase();
+        if (r[codeField] && (!isManual || rChest !== chestNo)) {
+          usedLetters.add(String(r[codeField]).trim().toUpperCase());
+        }
       }
 
       // Compute pool strictly from Present participants count in this round to avoid letter wastage
@@ -113,8 +151,20 @@ export async function POST(req: NextRequest) {
         validPoolLetters.push(toLetter(i));
       }
 
-      // Pick an unused letter from the Present pool using cryptographic randomness (no pattern)
-      if (!codeLetter || codeLetter === 'AUTO' || usedLetters.has(codeLetter) || !validPoolLetters.includes(codeLetter)) {
+      if (isManual) {
+        if (!/^[A-Z]{1,3}$/.test(codeLetter)) {
+          return NextResponse.json(
+            { error: 'Manual code letter must be 1 to 3 letters (A-Z).' },
+            { status: 400 }
+          );
+        }
+        if (usedLetters.has(codeLetter)) {
+          return NextResponse.json(
+            { error: `Code letter "${codeLetter}" is already assigned to another participant.` },
+            { status: 400 }
+          );
+        }
+      } else if (!codeLetter || codeLetter === 'AUTO' || usedLetters.has(codeLetter) || !validPoolLetters.includes(codeLetter)) {
         const available = validPoolLetters.filter(l => !usedLetters.has(l));
         if (available.length === 0) {
           let extraIdx = poolSize;
@@ -150,13 +200,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: insErr.message }, { status: 500 });
       }
 
-      const { error: updErr } = await auth.db
-        .from('registrations')
-        .update({ [codeField]: codeLetter })
-        .match({ item_id: itemId, chest_no: chestNo });
-
-      if (updErr) {
-        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      const syncErr = await syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, codeLetter);
+      if (syncErr) {
+        return NextResponse.json({ error: syncErr }, { status: 500 });
       }
 
       return NextResponse.json({ success: true, codeLetter });
@@ -187,17 +233,14 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: insErr.message }, { status: 500 });
         }
 
-        const updResults = await Promise.all(
+        const updErrors = await Promise.all(
           cleanEntries.map((ins: { chest_no: string; code_letter: string }) =>
-            auth.db
-              .from('registrations')
-              .update({ code_letter: ins.code_letter })
-              .match({ item_id: itemId, chest_no: ins.chest_no })
+            syncRegistrationCodeLetter(auth.db, itemId, ins.chest_no, 'code_letter', ins.code_letter)
           )
         );
-        const updErr = updResults.find(r => r.error)?.error;
+        const updErr = updErrors.find(Boolean);
         if (updErr) {
-          return NextResponse.json({ error: updErr.message }, { status: 500 });
+          return NextResponse.json({ error: updErr }, { status: 500 });
         }
       }
 
@@ -237,13 +280,9 @@ export async function POST(req: NextRequest) {
       }
 
       const codeField = round === 2 ? 'round2_code_letter' : 'code_letter';
-      const { error: updErr } = await auth.db
-        .from('registrations')
-        .update({ [codeField]: null })
-        .match({ item_id: itemId, chest_no: chestNo });
-
-      if (updErr) {
-        return NextResponse.json({ error: updErr.message }, { status: 500 });
+      const syncErr = await syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, null);
+      if (syncErr) {
+        return NextResponse.json({ error: syncErr }, { status: 500 });
       }
 
       return NextResponse.json({ success: true });

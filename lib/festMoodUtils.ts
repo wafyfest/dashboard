@@ -257,3 +257,57 @@ export function formatRelativeTime(isoString: string): string {
   if (hrs < 24) return `${hrs}h`;
   return `${Math.floor(hrs / 24)}d`;
 }
+
+/**
+ * Merges `stage_cheers` rows with real colleges from `college_fan_cup` (or `colleges`)
+ * so every entry has its real college name and all active campuses are available to cheer.
+ */
+export function mergeStageCheersWithColleges(
+  cheerRows: Array<{ aff_no: string; college_name?: string | null; cheer_count?: number | null }>,
+  collegeRows: Array<{ aff_no: string; college_name?: string | null; fan_points?: number | null }>,
+  limit = 12
+): StageCheerItem[] {
+  const map = new Map<string, StageCheerItem & { fan_points: number }>();
+
+  for (const col of collegeRows) {
+    const aff = String(col.aff_no || '').trim();
+    if (!aff) continue;
+    const name = String(col.college_name || '').trim() || `Campus AFF-${aff}`;
+    map.set(aff, {
+      aff_no: aff,
+      college_name: name,
+      cheer_count: 0,
+      fan_points: Number(col.fan_points || 0),
+    });
+  }
+
+  for (const ch of cheerRows) {
+    const aff = String(ch.aff_no || '').trim();
+    if (!aff) continue;
+    const existing = map.get(aff);
+    const rawName = String(ch.college_name || '').trim();
+    const resolvedName =
+      existing?.college_name ||
+      (rawName && !/^Campus AFF-/i.test(rawName) ? rawName : `Campus AFF-${aff}`);
+
+    map.set(aff, {
+      aff_no: aff,
+      college_name: resolvedName,
+      cheer_count: Number(ch.cheer_count || 0),
+      fan_points: existing?.fan_points ?? 0,
+    });
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => {
+      if (b.cheer_count !== a.cheer_count) return b.cheer_count - a.cheer_count;
+      if (b.fan_points !== a.fan_points) return b.fan_points - a.fan_points;
+      return a.aff_no.localeCompare(b.aff_no, undefined, { numeric: true });
+    })
+    .slice(0, limit)
+    .map(({ aff_no, college_name, cheer_count }) => ({
+      aff_no,
+      college_name,
+      cheer_count,
+    }));
+}

@@ -14,6 +14,7 @@ interface StoryViewerModalProps {
   onClose: () => void;
   onReactionIncrement?: (storyId: string, type: 'fire' | 'clap') => void;
   onShareStory?: (story: CollegeStoryItem) => void;
+  onStoryView?: (storyId: string) => void;
 }
 
 const STORY_DURATION_MS = 5000;
@@ -24,6 +25,7 @@ export function StoryViewerModal({
   onClose,
   onReactionIncrement,
   onShareStory,
+  onStoryView,
 }: StoryViewerModalProps) {
   const activeGroups = groups.filter((g) => g.stories.length > 0);
   const safeInitialGroup = Math.min(
@@ -84,6 +86,12 @@ export function StoryViewerModal({
       goNext();
     }
   }, [progress, goNext]);
+
+  useEffect(() => {
+    if (currentStory?.id && onStoryView) {
+      onStoryView(currentStory.id);
+    }
+  }, [currentStory?.id, onStoryView]);
 
   // Preload the next story's image_url while watching the current slide
   useEffect(() => {
