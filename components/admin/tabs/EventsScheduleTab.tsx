@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge, StageStatusBadge, ScreeningBadge } from '@/components/ui/badge';
@@ -24,7 +24,10 @@ import {
   Sparkles,
   CalendarClock,
   Printer,
-  RotateCcw
+  RotateCcw,
+  KeyRound,
+  Copy,
+  Check
 } from 'lucide-react';
 import { PrintScheduleModal } from '../PrintScheduleModal';
 
@@ -36,8 +39,58 @@ interface EventsScheduleTabProps {
 }
 
 export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: EventsScheduleTabProps) {
-  const { triggerRefresh } = useFest();
+  const { triggerRefresh, currentRole } = useFest();
   const nowMs = useCurrentTimeMs();
+
+  const [stageCodes, setStageCodes] = useState<Array<{ id: string; stage_number: number; name: string; access_code: string }>>([]);
+  const [hasAccessCodeColumn, setHasAccessCodeColumn] = useState(true);
+  const [editingStageCode, setEditingStageCode] = useState<Record<number, string>>({});
+  const [copiedStage, setCopiedStage] = useState<number | null>(null);
+  const [savingStageCode, setSavingStageCode] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (currentRole !== 'admin') return;
+    fetch('/api/stage-controller/verify?includeCodes=1', { credentials: 'include' })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.stageCodes) {
+          setStageCodes(data.stageCodes);
+          setHasAccessCodeColumn(Boolean(data.hasAccessCodeColumn));
+        }
+      })
+      .catch(() => {});
+  }, [currentRole, stages.length]);
+
+  const handleSaveStageCode = async (stageNumber: number) => {
+    const code = (editingStageCode[stageNumber] ?? '').trim().toUpperCase();
+    if (code.length < 4) {
+      showToast('Access code must be at least 4 characters');
+      return;
+    }
+    setSavingStageCode(stageNumber);
+    try {
+      const res = await fetch('/api/stage-controller/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ action: 'update_code', stageNumber, accessCode: code }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json?.error || 'Failed to update stage code');
+        return;
+      }
+      setStageCodes(prev => prev.map(s => s.stage_number === stageNumber ? { ...s, access_code: code } : s));
+      setEditingStageCode(prev => {
+        const next = { ...prev };
+        delete next[stageNumber];
+        return next;
+      });
+      showToast(`Updated Stage #${stageNumber} access code`);
+    } finally {
+      setSavingStageCode(null);
+    }
+  };
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<string>('all');
@@ -750,6 +803,92 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
           </form>
         )}
       </Modal>
+
+      {/* Stage Controller Access Codes (Admin Only) */}
+      {currentRole === 'admin' && stageCodes.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-heading font-bold flex items-center gap-2 text-[var(--text-primary)]">
+              <KeyRound className="w-4 h-4 text-[var(--f-saffron-text)]" />
+              Stage Controller Verification Codes
+            </CardTitle>
+            <CardDescription className="text-xs text-[var(--text-secondary)]">
+              Share each stage&apos;s access code only with that stage&apos;s controller. Controllers must verify this code before accessing or modifying their stage.
+              {!hasAccessCodeColumn && ' (Using deterministic codes — run migration 20261219010000_stage_controller_verification.sql to customize codes.)'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {stageCodes.map(sc => {
+              const draft = editingStageCode[sc.stage_number];
+              const isEditing = draft !== undefined;
+              return (
+                <div
+                  key={sc.stage_number}
+                  className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                      {sc.name}
+                    </span>
+                    <Badge variant="outline" size="sm" className="font-mono text-[10px]">
+                      #{sc.stage_number}
+                    </Badge>
+                  </div>
+                  {isEditing ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={draft}
+                        onChange={e => setEditingStageCode(prev => ({ ...prev, [sc.stage_number]: e.target.value.toUpperCase() }))}
+                        className="w-full px-2 py-1 text-xs font-mono uppercase rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                      />
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="saffron"
+                        disabled={savingStageCode === sc.stage_number}
+                        onClick={() => handleSaveStageCode(sc.stage_number)}
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1.5">
+                      <code className="text-xs font-mono font-bold text-[var(--f-saffron-text)] bg-[var(--bg-page)] px-2 py-1 rounded-lg border border-[var(--border-subtle)]">
+                        {sc.access_code}
+                      </code>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(sc.access_code);
+                            setCopiedStage(sc.stage_number);
+                            setTimeout(() => setCopiedStage(null), 1500);
+                          }}
+                          title="Copy access code"
+                          className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          {copiedStage === sc.stage_number ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                        {hasAccessCodeColumn && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingStageCode(prev => ({ ...prev, [sc.stage_number]: sc.access_code }))}
+                            title="Edit access code"
+                            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Print Schedule Filter & Export Modal */}
       <PrintScheduleModal

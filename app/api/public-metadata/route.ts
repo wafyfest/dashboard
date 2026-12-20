@@ -31,7 +31,7 @@ const getCachedPublicMetadata = unstable_cache(
         .order('affl_no', { ascending: true }),
       supabase
         .from('events')
-        .select('item_id, item_code, name_eng, category, phase, mode, is_screening, is_submission')
+        .select('item_id, item_code, name_eng, category, phase, mode, is_screening, is_submission, screening_no_link')
         .order('item_code', { ascending: true }),
     ]);
 

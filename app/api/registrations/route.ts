@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
+import { assertStageControllerAccess } from '@/lib/stageSession';
 import { evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
 import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent, getEventKind } from '@/lib/types/fest';
 
@@ -86,6 +87,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Invalid attendanceStatus. Must be present, absent, or pending.' }, { status: 400 });
       }
 
+      const stageGuard = await assertStageControllerAccess(req, auth, itemId);
+      if (stageGuard) return stageGuard;
+
       if (attendanceStatus === 'absent') {
         const { data: existingCode } = await auth.db
           .from('code_letters')
@@ -165,6 +169,9 @@ export async function POST(req: NextRequest) {
       if (!['present', 'absent', 'pending'].includes(attendanceStatus)) {
         return NextResponse.json({ error: 'Invalid attendanceStatus.' }, { status: 400 });
       }
+
+      const stageGuard = await assertStageControllerAccess(req, auth, itemId);
+      if (stageGuard) return stageGuard;
 
       if (attendanceStatus === 'absent') {
         const { data: existingCodes } = await auth.db
@@ -396,7 +403,7 @@ export async function POST(req: NextRequest) {
           const itemIds = Array.from(new Set(targetRegs.map(r => Number(r.item_id)).filter(n => !Number.isNaN(n))));
           const { data: evRows } = await auth.db
             .from('events')
-            .select('id, item_id, item_code, name_eng, phase, category')
+            .select('id, item_id, item_code, name_eng, phase, category, screening_no_link')
             .in('item_id', itemIds);
 
           const evByItemId = new Map<number, any>();

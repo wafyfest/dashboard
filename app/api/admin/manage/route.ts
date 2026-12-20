@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
+import { assertStageControllerAccess } from '@/lib/stageSession';
 import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
@@ -85,6 +86,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Valid itemId is required.' }, { status: 400 });
       }
 
+      const stageGuard = await assertStageControllerAccess(req, auth, itemId);
+      if (stageGuard) return stageGuard;
+
       const statusVal = body?.status || 'Upcoming';
       const statusOverride = body?.status_override !== undefined ? Boolean(body.status_override) : true;
       const nowIso = new Date().toISOString();
@@ -142,6 +146,9 @@ export async function POST(req: NextRequest) {
       if (!itemId || Number.isNaN(itemId)) {
         return NextResponse.json({ error: 'Valid itemId is required.' }, { status: 400 });
       }
+
+      const stageGuard = await assertStageControllerAccess(req, auth, itemId);
+      if (stageGuard) return stageGuard;
 
       const schedulePayload = body?.payload;
       if (!schedulePayload || typeof schedulePayload !== 'object') {

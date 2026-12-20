@@ -36,6 +36,7 @@ import {
   isSubmissionEvent,
   isScreeningEvent,
   isNoLinkScreeningEvent,
+  getNoLinkScreeningLabel,
   isItemEligibleForCollege,
   getItemParticipantBounds,
   isSpecialGroupEvent
@@ -901,7 +902,7 @@ export function PreFestEventsCollegeTab({
                           </div>
                         ) : isNoLinkScreeningEvent(item) ? (
                           <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400">
-                            Online Screening (No Link)
+                            {getNoLinkScreeningLabel(item)}
                           </span>
                         ) : isLinkLocked ? (
                           <span className="px-2 py-0.5 rounded text-[10.5px] font-medium border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400">

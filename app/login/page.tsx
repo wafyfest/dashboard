@@ -220,11 +220,10 @@ export default function LoginPage() {
         {error && (
           <div
             role="alert"
-            className={`flex items-start gap-2.5 p-3.5 rounded-xl text-xs font-sans animate-in fade-in duration-200 [box-shadow:var(--glass-highlight)] ${
-              rateLimitRetryAt
+            className={`flex items-start gap-2.5 p-3.5 rounded-xl text-xs font-sans animate-in fade-in duration-200 [box-shadow:var(--glass-highlight)] ${rateLimitRetryAt
                 ? 'bg-orange-500/10 border border-orange-500/30 text-orange-700 dark:text-orange-400'
                 : 'bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-400'
-            }`}
+              }`}
           >
             <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${rateLimitRetryAt ? 'text-orange-500' : 'text-rose-500'}`} />
             <div className="font-medium leading-relaxed">
@@ -254,7 +253,7 @@ export default function LoginPage() {
                 type="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="college@example.com or admin@wsfartsfest.in"
+                placeholder="college@example.com"
                 autoComplete="email"
                 className="w-full pl-10 pr-3.5 py-2.5 text-xs sm:text-sm bg-[var(--bg-elevated)] border border-[var(--border-medium)] hover:border-[var(--border-strong)] text-[var(--text-primary)] rounded-xl font-sans placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus-visible:ring-2 focus-visible:ring-amber-500/30 [box-shadow:var(--glass-highlight)] transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
                 required

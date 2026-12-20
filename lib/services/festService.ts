@@ -447,7 +447,7 @@ class FestService {
             }
             this.setStorage('festSettings', festData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 1.1 Universal Event Deadlines & Fines Settings
@@ -459,7 +459,7 @@ class FestService {
           if (!dlErr && dlData && dlData.length > 0) {
             this.setStorage('event_deadline_settings', dlData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 2. Colleges
@@ -475,7 +475,7 @@ class FestService {
           } else if (colData) {
             this.setStorage('colleges', colData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 3. Events catalog
@@ -491,7 +491,7 @@ class FestService {
           } else if (itemData && itemData.length > 0) {
             this.setStorage('items', itemData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 3.5 Chest Nos mapping table
@@ -574,19 +574,19 @@ class FestService {
               this.setStorage('students', allStudents);
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 5. Stages & Schedules
       const syncStagesAndSchedules = async () => {
         try {
           const [stgRes, schRes] = await Promise.all([
-            client.from('stages').select('*'),
+            client.from('stages').select('id, stage_number, name, location'),
             client.from('schedules').select('*')
           ]);
           if (stgRes.data) this.setStorage('stages', stgRes.data);
           if (schRes.data) this.setStorage('schedules', schRes.data);
-        } catch {}
+        } catch { }
       };
 
       // 6. Registrations
@@ -640,7 +640,7 @@ class FestService {
                   regErr = null;
                 }
               }
-            } catch {}
+            } catch { }
           }
 
           if (regErr) {
@@ -668,7 +668,7 @@ class FestService {
             }
             this.repairLegacyRegistrations();
           }
-        } catch {}
+        } catch { }
       };
 
       // 6.1 Late Registrations
@@ -760,7 +760,7 @@ class FestService {
             }
             this.setStorage('results', Array.from(dedupedMap.values()));
           }
-        } catch {}
+        } catch { }
       };
 
       // 7.1 Points Matrix
@@ -770,7 +770,7 @@ class FestService {
           if (!pmErr && pmData) {
             this.setStorage('points_matrix', pmData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 7.2 Entry Locks
@@ -835,7 +835,7 @@ class FestService {
               this.setStorage('entryLocks', normalizedLocks);
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 8. Appeals
@@ -862,7 +862,7 @@ class FestService {
               this.setStorage('appeals', appealData);
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 10. Max Participation
@@ -872,7 +872,7 @@ class FestService {
           if (!quotaErr && quotaData) {
             this.setStorage('maxParticipation', quotaData);
           }
-        } catch {}
+        } catch { }
       };
 
       // 11. Volunteers
@@ -907,7 +907,7 @@ class FestService {
               }
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 11b. Blocked Students
@@ -944,7 +944,7 @@ class FestService {
               this.setStorage('blocked_students', blockItems);
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 12. Announcements
@@ -963,7 +963,7 @@ class FestService {
               } catch (e) { }
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 12.5 Topics
@@ -977,7 +977,7 @@ class FestService {
               this.setStorage('topics', json.topics);
             }
           }
-        } catch {}
+        } catch { }
       };
 
       // 13. System Audit Logs — fetched on demand in SystemLogsTab via fetchSystemAuditLogs()
@@ -2149,6 +2149,10 @@ class FestService {
           item.no_of_participants !== undefined
             ? item.no_of_participants
             : (item.max_participants ?? items[idx].no_of_participants);
+        const nextScreening = item.is_screening !== undefined ? item.is_screening : isScreeningEvent(items[idx]);
+        const nextScreeningNoLink = nextScreening
+          ? (item.screening_no_link !== undefined ? Boolean(item.screening_no_link) : Boolean(items[idx].screening_no_link))
+          : false;
         const dbPayload = {
           item_code: item.item_code || item.code || items[idx].item_code,
           name_eng: item.name_eng || item.name || items[idx].name_eng,
@@ -2156,7 +2160,8 @@ class FestService {
           phase: item.phase || items[idx].phase,
           mode: getEffectiveStageMode(item.mode ? item : items[idx]),
           is_submission: item.is_submission !== undefined ? item.is_submission : isSubmissionEvent(items[idx]),
-          is_screening: item.is_screening !== undefined ? item.is_screening : isScreeningEvent(items[idx]),
+          is_screening: nextScreening,
+          screening_no_link: nextScreeningNoLink,
           category: nextCategory,
           tabulation: item.tabulation !== undefined ? item.tabulation : (nextCategory === 'D' ? false : items[idx].tabulation),
           point_type: item.point_type || (item.item_type === 'Group' ? 'group' : 'individual'),
@@ -2203,6 +2208,7 @@ class FestService {
       mode: getEffectiveStageMode(item),
       is_submission: isSubmissionEvent(item),
       is_screening: isScreeningEvent(item),
+      screening_no_link: isScreeningEvent(item) ? Boolean(item.screening_no_link) : false,
       category: createCategory,
       tabulation: item.tabulation !== undefined ? item.tabulation : createCategory !== 'D',
       point_type: item.point_type || (item.item_type === 'Group' ? 'group' : 'individual'),
@@ -2811,81 +2817,81 @@ class FestService {
   public async fetchRegistrationsForCollege(afflNo?: number): Promise<Registration[]> {
     return this.dedupeInFlight(`regs:${afflNo ?? 'all'}`, async () => {
       if (typeof window !== 'undefined') {
-      try {
-        const url = afflNo ? `/api/registrations?collegeAfflNo=${afflNo}` : '/api/registrations';
-        const res = await fetch(url);
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json.registrations)) {
+        try {
+          const url = afflNo ? `/api/registrations?collegeAfflNo=${afflNo}` : '/api/registrations';
+          const res = await fetch(url);
+          if (res.ok) {
+            const json = await res.json();
+            if (Array.isArray(json.registrations)) {
+              const allStored = this.getStorage<Registration[]>('registrations', []);
+              const numAffl = afflNo ? Number(afflNo) : undefined;
+              const otherRegs = numAffl ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
+              const normalizedData = json.registrations.map((r: Record<string, any>) => ({
+                ...r,
+                college_affl_no: Number(r.college_affl_no),
+                item_id: r.item_id != null ? Number(r.item_id) : null,
+                cic_no: r.cic_no ? Number(r.cic_no) : undefined,
+              }));
+              this.setStorage('registrations', numAffl ? [...otherRegs, ...normalizedData] : normalizedData);
+              this.repairLegacyRegistrations();
+              return this.getRegistrations(afflNo);
+            }
+          }
+        } catch (err) {
+          console.warn('API fetch registrations error, falling back to direct Supabase client:', err);
+        }
+      }
+
+      if (supabase) {
+        try {
+          const pageSize = 1000;
+          let allData: any[] = [];
+          let page = 0;
+          let hasMore = true;
+
+          while (hasMore) {
+            let query = supabase
+              .from('registrations')
+              .select('*')
+              .order('created_at', { ascending: true })
+              .range(page * pageSize, (page + 1) * pageSize - 1);
+
+            if (afflNo) {
+              query = query.eq('college_affl_no', afflNo);
+            }
+            const { data, error } = await query;
+            if (error) break;
+            if (data && data.length > 0) {
+              allData = allData.concat(data);
+              if (data.length < pageSize) {
+                hasMore = false;
+              } else {
+                page++;
+              }
+            } else {
+              hasMore = false;
+            }
+          }
+
+          if (allData.length > 0) {
             const allStored = this.getStorage<Registration[]>('registrations', []);
-            const numAffl = afflNo ? Number(afflNo) : undefined;
-            const otherRegs = numAffl ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
-            const normalizedData = json.registrations.map((r: Record<string, any>) => ({
+            const numAffl = Number(afflNo);
+            const otherRegs = afflNo ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
+            const normalizedData = allData.map((r: Record<string, any>) => ({
               ...r,
               college_affl_no: Number(r.college_affl_no),
-              item_id: r.item_id != null ? Number(r.item_id) : null,
+              item_id: Number(r.item_id),
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
             }));
-            this.setStorage('registrations', numAffl ? [...otherRegs, ...normalizedData] : normalizedData);
+            this.setStorage('registrations', afflNo ? [...otherRegs, ...normalizedData] : normalizedData);
             this.repairLegacyRegistrations();
             return this.getRegistrations(afflNo);
           }
+        } catch (err) {
+          console.warn('Error fetching registrations from Supabase:', err);
         }
-      } catch (err) {
-        console.warn('API fetch registrations error, falling back to direct Supabase client:', err);
       }
-    }
-
-    if (supabase) {
-      try {
-        const pageSize = 1000;
-        let allData: any[] = [];
-        let page = 0;
-        let hasMore = true;
-
-        while (hasMore) {
-          let query = supabase
-            .from('registrations')
-            .select('*')
-            .order('created_at', { ascending: true })
-            .range(page * pageSize, (page + 1) * pageSize - 1);
-
-          if (afflNo) {
-            query = query.eq('college_affl_no', afflNo);
-          }
-          const { data, error } = await query;
-          if (error) break;
-          if (data && data.length > 0) {
-            allData = allData.concat(data);
-            if (data.length < pageSize) {
-              hasMore = false;
-            } else {
-              page++;
-            }
-          } else {
-            hasMore = false;
-          }
-        }
-
-        if (allData.length > 0) {
-          const allStored = this.getStorage<Registration[]>('registrations', []);
-          const numAffl = Number(afflNo);
-          const otherRegs = afflNo ? allStored.filter(r => Number(r.college_affl_no) !== numAffl) : [];
-          const normalizedData = allData.map((r: Record<string, any>) => ({
-            ...r,
-            college_affl_no: Number(r.college_affl_no),
-            item_id: Number(r.item_id),
-            cic_no: r.cic_no ? Number(r.cic_no) : undefined,
-          }));
-          this.setStorage('registrations', afflNo ? [...otherRegs, ...normalizedData] : normalizedData);
-          this.repairLegacyRegistrations();
-          return this.getRegistrations(afflNo);
-        }
-      } catch (err) {
-        console.warn('Error fetching registrations from Supabase:', err);
-      }
-    }
-    return this.getRegistrations(afflNo);
+      return this.getRegistrations(afflNo);
     });
   }
 
@@ -5032,9 +5038,9 @@ class FestService {
         if (a.rank && b.rank) return Number(a.rank) - Number(b.rank);
         return (Number(b.mark_percentage) || 0) - (Number(a.mark_percentage) || 0);
       });
-      const first = sorted.find(r => Number(r.rank) === 1) || sorted[0];
-      const second = sorted.find(r => Number(r.rank) === 2) || sorted[1];
-      const third = sorted.find(r => Number(r.rank) === 3) || sorted[2];
+      const first = sorted.find(r => Number(r.rank) === 1);
+      const second = sorted.find(r => Number(r.rank) === 2);
+      const third = sorted.find(r => Number(r.rank) === 3);
       const isPublished = sorted.some(r => Boolean(r.published));
 
       aggregated.push({
@@ -5443,7 +5449,7 @@ class FestService {
 
       const numAffl = Number(p.college_affl_no);
       const itmId = p.item_id ? Number(p.item_id) : undefined;
-      
+
       let resolvedEventCode = p.event_code;
       if (!resolvedEventCode && p.notes) {
         const match = p.notes.match(/\b([A-Z]{2}\d{3})\b/);
@@ -6095,75 +6101,75 @@ class FestService {
 
   public async fetchServerLeaderboard(force = false): Promise<LeaderboardEntry[]> {
     return this.dedupeInFlight('leaderboard', async () => {
-    try {
-      if (this.isClient) {
-        const res = await fetch('/api/leaderboard', {
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-            this.setStorage('leaderboard', json.data);
-            return json.data;
+      try {
+        if (this.isClient) {
+          const res = await fetch('/api/leaderboard', {
+            headers: { 'Content-Type': 'application/json' },
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+              this.setStorage('leaderboard', json.data);
+              return json.data;
+            }
           }
         }
+      } catch (err) {
+        console.warn('[festService] fetchServerLeaderboard API fallback:', err);
       }
-    } catch (err) {
-      console.warn('[festService] fetchServerLeaderboard API fallback:', err);
-    }
 
-    if (supabase) {
-      try {
-        let data: any = null;
-        let error: any = null;
+      if (supabase) {
+        try {
+          let data: any = null;
+          let error: any = null;
 
-        const rpcRes = await supabase.rpc('get_fest_leaderboard');
-        if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
-          data = rpcRes.data;
-        } else {
-          const viewRes = await supabase
-            .from('fest_leaderboard')
-            .select('*')
-            .order('rank', { ascending: true });
-          data = viewRes.data;
-          error = viewRes.error;
+          const rpcRes = await supabase.rpc('get_fest_leaderboard');
+          if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+            data = rpcRes.data;
+          } else {
+            const viewRes = await supabase
+              .from('fest_leaderboard')
+              .select('*')
+              .order('rank', { ascending: true });
+            data = viewRes.data;
+            error = viewRes.error;
+          }
+
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const colleges = this.getColleges();
+            const formatted: LeaderboardEntry[] = data.map(row => {
+              const matchedCol = colleges.find(c => Number(c.affl_no) === Number(row.affl_no));
+              return {
+                rank: Number(row.rank),
+                college: matchedCol || ({
+                  id: row.college_id || `col-${row.affl_no}`,
+                  affl_no: Number(row.affl_no),
+                  affiliation_no: String(row.affl_no),
+                  name: row.college_name || '',
+                  short_name: row.college_short_name || '',
+                  code: row.college_short_name || '',
+                  type: row.college_type || 'wafy',
+                  st_foundation: 0,
+                  st_thamheediya: 0,
+                  st_aliya: 0,
+                  manual_lock_override: false,
+                } as College),
+                points: Number(row.points) || 0,
+                gold: Number(row.gold) || 0,
+                silver: Number(row.silver) || 0,
+                bronze: Number(row.bronze) || 0,
+                total_medals: Number(row.total_medals) || 0,
+              };
+            });
+            this.setStorage('leaderboard', formatted);
+            return formatted;
+          }
+        } catch (e) {
+          console.warn('[festService] fetchServerLeaderboard View fallback:', e);
         }
-
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const colleges = this.getColleges();
-          const formatted: LeaderboardEntry[] = data.map(row => {
-            const matchedCol = colleges.find(c => Number(c.affl_no) === Number(row.affl_no));
-            return {
-              rank: Number(row.rank),
-              college: matchedCol || ({
-                id: row.college_id || `col-${row.affl_no}`,
-                affl_no: Number(row.affl_no),
-                affiliation_no: String(row.affl_no),
-                name: row.college_name || '',
-                short_name: row.college_short_name || '',
-                code: row.college_short_name || '',
-                type: row.college_type || 'wafy',
-                st_foundation: 0,
-                st_thamheediya: 0,
-                st_aliya: 0,
-                manual_lock_override: false,
-              } as College),
-              points: Number(row.points) || 0,
-              gold: Number(row.gold) || 0,
-              silver: Number(row.silver) || 0,
-              bronze: Number(row.bronze) || 0,
-              total_medals: Number(row.total_medals) || 0,
-            };
-          });
-          this.setStorage('leaderboard', formatted);
-          return formatted;
-        }
-      } catch (e) {
-        console.warn('[festService] fetchServerLeaderboard View fallback:', e);
       }
-    }
 
-    return this.getLeaderboard();
+      return this.getLeaderboard();
     }, force, 45_000);
   }
 
