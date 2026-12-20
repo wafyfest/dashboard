@@ -162,7 +162,8 @@ export default function FoodLeaderPage() {
   );
 
   const toggleServedStatus = async (student: FoodParticipant) => {
-    const nextServed = !student.served;
+    if (student.served) return;
+    const nextServed = true;
 
     // Optimistic UI update across matchedStudent, colleges, and summary
     setMatchedStudent((prev) =>
@@ -212,8 +213,8 @@ export default function FoodLeaderPage() {
   };
 
   const toggleCoordinatorServedStatus = async (coord: FoodCoordinator) => {
-    if (coord.name === 'Not assigned') return;
-    const nextServed = !coord.served;
+    if (coord.name === 'Not assigned' || coord.served) return;
+    const nextServed = true;
 
     setColleges((prev) =>
       prev.map((c) => {
@@ -493,11 +494,12 @@ export default function FoodLeaderPage() {
 
               <button
                 type="button"
+                disabled={student.served}
                 onClick={() => toggleServedStatus(student)}
-                className={`w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-2xl text-sm font-extrabold text-white inline-flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer shadow-sm ${
+                className={`w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-2xl text-sm font-extrabold text-white inline-flex items-center justify-center gap-2 transition-all shadow-sm ${
                   student.served
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
+                    ? 'bg-emerald-600 opacity-95 cursor-not-allowed'
+                    : 'bg-rose-600 hover:bg-rose-700 active:scale-95 cursor-pointer'
                 }`}
               >
                 {student.served ? (
@@ -632,20 +634,10 @@ export default function FoodLeaderPage() {
                                 </span>
                               </button>
                             ) : (
-                              <>
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-extrabold">
-                                  <CheckCircle2 className="w-4 h-4" />
-                                  <span>All Served</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={bulkServingAffl === college.affl_no}
-                                  onClick={() => serveAllForCollege(college, false)}
-                                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
-                                >
-                                  Reset All
-                                </button>
-                              </>
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>All Served</span>
+                              </span>
                             )}
                           </div>
                         </div>
@@ -683,11 +675,12 @@ export default function FoodLeaderPage() {
                                 {coord.name !== 'Not assigned' && (
                                   <button
                                     type="button"
+                                    disabled={coord.served}
                                     onClick={() => toggleCoordinatorServedStatus(coord)}
-                                    className={`w-full px-3 py-1.5 rounded-xl text-[11px] font-extrabold text-white transition-all active:scale-95 cursor-pointer ${
+                                    className={`w-full px-3 py-1.5 rounded-xl text-[11px] font-extrabold text-white transition-all ${
                                       coord.served
-                                        ? 'bg-emerald-600 hover:bg-emerald-700'
-                                        : 'bg-rose-600 hover:bg-rose-700'
+                                        ? 'bg-emerald-600 opacity-95 cursor-not-allowed'
+                                        : 'bg-rose-600 hover:bg-rose-700 active:scale-95 cursor-pointer'
                                     }`}
                                   >
                                     {coord.served ? 'Served' : 'Not Served'}
@@ -721,11 +714,12 @@ export default function FoodLeaderPage() {
                                 </div>
                                 <button
                                   type="button"
+                                  disabled={p.served}
                                   onClick={() => toggleServedStatus(p)}
-                                  className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold text-white transition-all active:scale-95 cursor-pointer ${
+                                  className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-extrabold text-white transition-all ${
                                     p.served
-                                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                                      : 'bg-rose-600 hover:bg-rose-700'
+                                      ? 'bg-emerald-600 opacity-95 cursor-not-allowed'
+                                      : 'bg-rose-600 hover:bg-rose-700 active:scale-95 cursor-pointer'
                                   }`}
                                 >
                                   {p.served ? 'Served' : 'Not Served'}

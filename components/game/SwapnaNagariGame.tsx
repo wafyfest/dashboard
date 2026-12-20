@@ -16,6 +16,9 @@ import {
   Target,
   ShieldAlert,
   X,
+  Volume2,
+  VolumeX,
+  Home,
 } from 'lucide-react';
 
 interface LeaderboardRow {
@@ -225,6 +228,11 @@ export function SwapnaNagariGame() {
   // Quit Confirmation & 3-2-1 Resume Countdown
   const [quitModalOpen, setQuitModalOpen] = useState(false);
   const [resumeCountdown, setResumeCountdown] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const songUrlsRef = useRef<string[]>([]);
+  const songIdxRef = useRef(0);
 
   // Mutable refs for 60fps loop
   const phaseRef = useRef<GamePhase>('loading');
@@ -261,22 +269,55 @@ export function SwapnaNagariGame() {
     highScoreRef.current = highScore;
   }, [highScore]);
 
-  // Preload initial leaderboard & saved CIC
+  // Preload initial leaderboard, saved CIC, and pre-download 3 game music tracks into browser memory
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        setLoadProgress(45);
+        setLoadProgress(25);
         const savedCic = localStorage.getItem(LOCAL_CIC_KEY) || '';
         if (savedCic) setCicInput(savedCic);
 
-        const res = await fetch('/api/game/profile');
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          setLeaderboard(data.leaderboard || []);
-          setNextTarget(Number(data.nextTarget || 500));
-          setNextTargetHolder(data.nextTargetHolder || null);
+        const profilePromise = fetch('/api/game/profile').then(async (res) => {
+          if (!cancelled && res.ok) {
+            const data = await res.json();
+            setLeaderboard(data.leaderboard || []);
+            setNextTarget(Number(data.nextTarget || 500));
+            setNextTargetHolder(data.nextTargetHolder || null);
+          }
+        });
+
+        const tracks = [
+          '/game-music/song1.mp3',
+          '/game-music/song2.mp3',
+          '/game-music/song3.mp3',
+        ];
+        const downloadedUrls: string[] = [];
+        for (let i = 0; i < tracks.length; i++) {
+          try {
+            const r = await fetch(tracks[i]);
+            if (r.ok) {
+              const blob = await r.blob();
+              downloadedUrls.push(URL.createObjectURL(blob));
+            } else {
+              downloadedUrls.push(tracks[i]);
+            }
+          } catch {
+            downloadedUrls.push(tracks[i]);
+          }
+          if (!cancelled) {
+            setLoadProgress(35 + (i + 1) * 20);
+          }
         }
+        if (!cancelled) {
+          songUrlsRef.current = downloadedUrls;
+        } else {
+          downloadedUrls.forEach((u) => {
+            if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+          });
+        }
+
+        await profilePromise;
       } catch {
         // Offline fallback
       } finally {
@@ -288,8 +329,54 @@ export function SwapnaNagariGame() {
     })();
     return () => {
       cancelled = true;
+      songUrlsRef.current.forEach((u) => {
+        if (u.startsWith('blob:')) URL.revokeObjectURL(u);
+      });
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
     };
   }, []);
+
+  // Manage looping 3-track soundtrack during gameplay
+  useEffect(() => {
+    const urls = songUrlsRef.current;
+    if (!audioRef.current && typeof Audio !== 'undefined') {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.onended = () => {
+        const list = songUrlsRef.current;
+        if (list.length === 0 || phaseRef.current !== 'playing') return;
+        songIdxRef.current = (songIdxRef.current + 1) % list.length;
+        audio.src = list[songIdxRef.current];
+        audio.play().catch(() => {});
+      };
+      audioRef.current = audio;
+    }
+
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.muted = muted;
+
+    if (phase === 'playing' && !quitModalOpen && resumeCountdown === null) {
+      if (urls.length > 0) {
+        if (!audio.src) {
+          songIdxRef.current = 0;
+          audio.src = urls[0];
+        }
+        audio.play().catch(() => {});
+      }
+    } else if (phase === 'playing' && (quitModalOpen || resumeCountdown !== null)) {
+      audio.pause();
+    } else {
+      audio.pause();
+      audio.currentTime = 0;
+      songIdxRef.current = 0;
+      if (urls.length > 0) {
+        audio.src = urls[0];
+      }
+    }
+  }, [phase, quitModalOpen, resumeCountdown, muted]);
 
   // 3-2-1 Countdown effect when resuming from Quit modal
   useEffect(() => {
@@ -1161,15 +1248,29 @@ export function SwapnaNagariGame() {
         {/* Live HUD During Gameplay */}
         {phase === 'playing' && (
           <>
-            {/* Quit Button */}
-            <button
-              type="button"
-              onClick={() => setQuitModalOpen(true)}
-              className="absolute top-3 left-3 z-30 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFF8E7]/90 backdrop-blur-md border border-[#E62E2D]/30 text-[11px] font-extrabold text-[#B91C1C] shadow-sm cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span>Quit</span>
-            </button>
+            {/* Quit & Mute Buttons */}
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setQuitModalOpen(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFF8E7]/90 backdrop-blur-md border border-[#E62E2D]/30 text-[11px] font-extrabold text-[#B91C1C] shadow-sm cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Quit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? 'Unmute music' : 'Mute music'}
+                className="p-1.5 rounded-full bg-[#FFF8E7]/90 backdrop-blur-md border border-[#FFB800]/40 text-[#2D1B06] shadow-sm cursor-pointer"
+              >
+                {muted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-[#E62E2D]" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-[#569E26]" />
+                )}
+              </button>
+            </div>
 
             {/* Top-Left Score */}
             <div className="absolute top-12 left-3 z-20 rounded-2xl bg-[#FFF8E7]/90 backdrop-blur-md border border-[#FFB800]/50 px-3 py-1.5 text-[#2D1B06] shadow-sm">
@@ -1508,9 +1609,17 @@ export function SwapnaNagariGame() {
                 <button
                   type="button"
                   onClick={() => setPhase('auth')}
-                  className="px-4 py-3 rounded-2xl bg-white border border-[#FFB800]/40 font-bold text-xs text-[#2D1B06] cursor-pointer"
+                  className="px-3.5 py-3 rounded-2xl bg-white border border-[#FFB800]/40 font-bold text-xs text-[#2D1B06] cursor-pointer"
                 >
                   Switch CIC
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/')}
+                  className="px-3.5 py-3 rounded-2xl bg-[#FFFDF5] border border-[#FFB800]/50 font-bold text-xs text-[#B45309] cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Fest</span>
                 </button>
               </div>
 

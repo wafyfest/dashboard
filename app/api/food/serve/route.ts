@@ -35,6 +35,13 @@ export async function POST(req: NextRequest) {
     const collegeAfflNo = Number(body?.college_affl_no || 0);
     const served = Boolean(body?.served);
 
+    if (auth.role === 'food' && !served) {
+      return NextResponse.json(
+        { error: 'Once marked as served, volunteers cannot revert to not served.' },
+        { status: 403 }
+      );
+    }
+
     if (!cicNo) {
       return NextResponse.json({ error: 'cic_no is required.' }, { status: 400 });
     }
