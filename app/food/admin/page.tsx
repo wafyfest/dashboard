@@ -113,6 +113,24 @@ export default function FoodAdminPage() {
       ['Date', 'Meal', 'AFF_No', 'College', 'CIC_No', 'Student_Name', 'Stay_Over', 'Status'].join(','),
     ];
     for (const c of colleges) {
+      if (c.totalCount === 0 && !c.isStayOverEnabled) continue;
+      for (const coord of c.coordinators) {
+        if (coord.name === 'Not assigned') continue;
+        if (statusFilter === 'served' && !coord.served) continue;
+        if (statusFilter === 'not_served' && coord.served) continue;
+        rows.push(
+          [
+            selectedDate,
+            selectedMeal,
+            c.affl_no,
+            `"${c.name.replace(/"/g, '""')}"`,
+            coord.staff_key,
+            `"${coord.name.replace(/"/g, '""')} (${coord.role})"`,
+            'STAFF',
+            coord.served ? 'SERVED' : 'NOT_SERVED',
+          ].join(',')
+        );
+      }
       for (const p of c.participants) {
         if (statusFilter === 'served' && !p.served) continue;
         if (statusFilter === 'not_served' && p.served) continue;
@@ -378,24 +396,26 @@ export default function FoodAdminPage() {
                       )}
                     </button>
 
-                    {/* Day-2 Stay-Over Inclusion Toggle */}
-                    <button
-                      type="button"
-                      disabled={togglingStayover === c.affl_no}
-                      onClick={() => handleToggleStayover(c)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
-                        c.isStayOverEnabled
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <BedDouble className="w-3.5 h-3.5" />
-                      <span>
-                        {c.isStayOverEnabled
-                          ? 'Day-2 Stay-Over ON'
-                          : 'Add Day-1 Students to Day 2'}
-                      </span>
-                    </button>
+                    {/* Day-2 Stay-Over Inclusion Toggle (Only shown on Day 2) */}
+                    {selectedDate === FEST_DAY_2 && (
+                      <button
+                        type="button"
+                        disabled={togglingStayover === c.affl_no}
+                        onClick={() => handleToggleStayover(c)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-bold transition-colors cursor-pointer ${
+                          c.isStayOverEnabled
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <BedDouble className="w-3.5 h-3.5" />
+                        <span>
+                          {c.isStayOverEnabled
+                            ? 'Day-2 Stay-Over ON'
+                            : 'Add Day-1 Students to Day 2'}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   {isExpanded && (
@@ -403,15 +423,28 @@ export default function FoodAdminPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                         {c.coordinators.map((coord) => (
                           <div
-                            key={coord.role}
-                            className="rounded-xl bg-white border border-slate-200 p-2.5"
+                            key={coord.staff_key}
+                            className="rounded-xl bg-white border border-slate-200 p-2.5 flex items-center justify-between gap-2"
                           >
-                            <span className="text-[10px] font-bold uppercase text-amber-700">
-                              {coord.role}
-                            </span>
-                            <p className="font-bold text-slate-900">{coord.name}</p>
-                            {coord.phone && (
-                              <p className="text-[11px] text-emerald-700">{coord.phone}</p>
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-bold uppercase text-amber-700">
+                                {coord.role}
+                              </span>
+                              <p className="font-bold text-slate-900 truncate">{coord.name}</p>
+                              {coord.phone && (
+                                <p className="text-[11px] text-emerald-700">{coord.phone}</p>
+                              )}
+                            </div>
+                            {coord.name !== 'Not assigned' && (
+                              <span
+                                className={`shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                                  coord.served
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-rose-100 text-rose-800'
+                                }`}
+                              >
+                                {coord.served ? 'Served' : 'Not Served'}
+                              </span>
                             )}
                           </div>
                         ))}

@@ -209,37 +209,65 @@ export async function getFoodDayRoster(
 
   for (const c of collegesRes.data || []) {
     const affl = Number(c.affl_no);
+    const collegeName = String(c.name || `Campus ${affl}`);
     const participants = (studentsByAffl.get(affl) ?? []).sort((a, b) =>
       a.name.localeCompare(b.name)
     );
-    const servedCount = participants.filter((p) => p.served).length;
 
-    totalParticipants += participants.length;
+    const rawCoords = [
+      {
+        code: 'SC',
+        role: 'Staff Coordinator',
+        name: c.staff_coordinator_name ? String(c.staff_coordinator_name).trim() : '',
+        phone: c.staff_coordinator_phone ? String(c.staff_coordinator_phone) : null,
+      },
+      {
+        code: 'TM',
+        role: 'Team Manager',
+        name: c.team_manager_name ? String(c.team_manager_name).trim() : '',
+        phone: c.team_manager_phone ? String(c.team_manager_phone) : null,
+      },
+      {
+        code: 'ATM',
+        role: 'Asst. Team Manager',
+        name: c.asst_team_manager_name ? String(c.asst_team_manager_name).trim() : '',
+        phone: c.asst_team_manager_phone ? String(c.asst_team_manager_phone) : null,
+      },
+    ];
+
+    const coordinators = rawCoords.map((rc) => {
+      const staffKey = `STAFF-${affl}-${rc.code}`;
+      const servInfo = servedMap.get(staffKey);
+      return {
+        staff_key: staffKey,
+        role: rc.role,
+        name: rc.name || 'Not assigned',
+        phone: rc.phone,
+        college_affl_no: affl,
+        college_name: collegeName,
+        served: servInfo?.served ?? false,
+        served_at: servInfo?.served_at ?? null,
+      };
+    });
+
+    const activeCoords = coordinators.filter((coord) => coord.name !== 'Not assigned');
+    const servedParticipants = participants.filter((p) => p.served).length;
+    const servedCoords = activeCoords.filter((coord) => coord.served).length;
+
+    const hasDayParticipants = participants.length > 0;
+    const totalCount = hasDayParticipants ? participants.length + activeCoords.length : 0;
+    const servedCount = hasDayParticipants ? servedParticipants + servedCoords : 0;
+
+    totalParticipants += totalCount;
     totalServed += servedCount;
 
     colleges.push({
       affl_no: affl,
-      name: String(c.name || `Campus ${affl}`),
+      name: collegeName,
       short_name: String(c.short_name || `AFF-${affl}`),
-      coordinators: [
-        {
-          role: 'Staff Coordinator',
-          name: String(c.staff_coordinator_name || 'Not assigned'),
-          phone: c.staff_coordinator_phone ? String(c.staff_coordinator_phone) : null,
-        },
-        {
-          role: 'Team Manager',
-          name: String(c.team_manager_name || 'Not assigned'),
-          phone: c.team_manager_phone ? String(c.team_manager_phone) : null,
-        },
-        {
-          role: 'Asst. Team Manager',
-          name: String(c.asst_team_manager_name || 'Not assigned'),
-          phone: c.asst_team_manager_phone ? String(c.asst_team_manager_phone) : null,
-        },
-      ],
+      coordinators,
       participants,
-      totalCount: participants.length,
+      totalCount,
       servedCount,
       isStayOverEnabled: stayoverAffls.has(affl),
     });

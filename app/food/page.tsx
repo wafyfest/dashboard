@@ -21,6 +21,7 @@ import {
   FEST_DAY_2,
   FestFoodDate,
   FoodCollegeCard,
+  FoodCoordinator,
   FoodParticipant,
   MEAL_LABELS,
   MealType,
@@ -110,6 +111,31 @@ export default function FoodLeaderPage() {
     return map;
   }, [colleges]);
 
+  // Live auto-filtered matches as user types CIC No, Chest No, or Name
+  const liveMatchedStudents = useMemo(() => {
+    const raw = cicInput.trim();
+    if (!raw) return [];
+    const clean = extractCicFromScan(raw);
+    const exact = participantIndex.get(clean);
+    if (exact) return [exact];
+
+    const q = raw.toLowerCase();
+    const matches: FoodParticipant[] = [];
+    for (const c of colleges) {
+      for (const p of c.participants) {
+        if (
+          p.cic_no.toLowerCase().includes(q) ||
+          (p.chest_no && p.chest_no.toLowerCase().includes(q)) ||
+          p.name.toLowerCase().includes(q)
+        ) {
+          matches.push(p);
+          if (matches.length >= 8) return matches;
+        }
+      }
+    }
+    return matches;
+  }, [cicInput, colleges, participantIndex]);
+
   const lookupByCic = useCallback(
     (rawCic: string) => {
       const clean = extractCicFromScan(rawCic);
@@ -147,10 +173,14 @@ export default function FoodLeaderPage() {
         const updatedParts = c.participants.map((p) =>
           p.cic_no === student.cic_no ? { ...p, served: nextServed } : p
         );
+        const servedParts = updatedParts.filter((p) => p.served).length;
+        const servedCoords = c.coordinators.filter(
+          (coord) => coord.name !== 'Not assigned' && coord.served
+        ).length;
         return {
           ...c,
           participants: updatedParts,
-          servedCount: updatedParts.filter((p) => p.served).length,
+          servedCount: servedParts + servedCoords,
         };
       })
     );
@@ -176,6 +206,52 @@ export default function FoodLeaderPage() {
       });
     } catch {
       // Revert if network fails
+      loadRoster();
+    }
+  };
+
+  const toggleCoordinatorServedStatus = async (coord: FoodCoordinator) => {
+    if (coord.name === 'Not assigned') return;
+    const nextServed = !coord.served;
+
+    setColleges((prev) =>
+      prev.map((c) => {
+        if (c.affl_no !== coord.college_affl_no) return c;
+        const updatedCoords = c.coordinators.map((item) =>
+          item.staff_key === coord.staff_key ? { ...item, served: nextServed } : item
+        );
+        const servedParts = c.participants.filter((p) => p.served).length;
+        const servedCoords = updatedCoords.filter(
+          (item) => item.name !== 'Not assigned' && item.served
+        ).length;
+        return {
+          ...c,
+          coordinators: updatedCoords,
+          servedCount: servedParts + servedCoords,
+        };
+      })
+    );
+    setSummary((prev) => ({
+      ...prev,
+      totalServed: Math.max(0, prev.totalServed + (nextServed ? 1 : -1)),
+      totalNotServed: Math.max(0, prev.totalNotServed + (nextServed ? -1 : 1)),
+    }));
+
+    try {
+      await fetch('/api/food/serve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fest_date: selectedDate,
+          meal_type: selectedMeal,
+          cic_no: coord.staff_key,
+          student_id: null,
+          student_name: `${coord.name} (${coord.role})`,
+          college_affl_no: coord.college_affl_no,
+          served: nextServed,
+        }),
+      });
+    } catch {
       loadRoster();
     }
   };
@@ -284,15 +360,9 @@ export default function FoodLeaderPage() {
           </div>
         </section>
 
-        {/* Quick Scan / CIC No. Lookup */}
+        {/* Quick Scan / Auto-Filter CIC No. Lookup */}
         <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              lookupByCic(cicInput);
-            }}
-            className="flex flex-col sm:flex-row gap-2.5"
-          >
+          <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -300,33 +370,23 @@ export default function FoodLeaderPage() {
                 value={cicInput}
                 onChange={(e) => {
                   setCicInput(e.target.value);
-                  if (!e.target.value.trim()) {
-                    setMatchedStudent(null);
-                    setLookupError(null);
-                  }
+                  setMatchedStudent(null);
+                  setLookupError(null);
                 }}
-                placeholder="Enter CIC No. or Chest No. (e.g. WF2401)"
+                placeholder="Type CIC No., Chest No., or Student Name (auto-filters)..."
                 className="w-full pl-10 pr-4 py-3 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
 
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="flex-1 sm:flex-none px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-              >
-                Find Student
-              </button>
-              <button
-                type="button"
-                onClick={() => setScannerOpen(true)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
-              >
-                <QrCode className="w-4 h-4" />
-                <span>Scan QR</span>
-              </button>
-            </div>
-          </form>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>Scan QR</span>
+            </button>
+          </div>
 
           {lookupError && (
             <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-700">
@@ -334,37 +394,47 @@ export default function FoodLeaderPage() {
             </div>
           )}
 
-          {matchedStudent && (
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {cicInput.trim() && !lookupError && liveMatchedStudents.length === 0 && (
+            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-700">
+              No matching student found for &ldquo;{cicInput.trim()}&rdquo; in{' '}
+              {selectedDate === FEST_DAY_1 ? 'Day 1 (21 Dec)' : 'Day 2 (22 Dec)'} meal list.
+            </div>
+          )}
+
+          {(matchedStudent ? [matchedStudent] : liveMatchedStudents).map((student) => (
+            <div
+              key={student.cic_no}
+              className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base font-extrabold text-slate-900">
-                    {matchedStudent.name}
+                    {student.name}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-slate-200 text-[11px] font-bold text-slate-800">
-                    {matchedStudent.cic_no}
+                    {student.cic_no}
                   </span>
-                  {matchedStudent.is_stayover && (
+                  {student.is_stayover && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-100 text-[10px] font-bold text-amber-800">
                       Stay-Over
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  AFF-{matchedStudent.college_affl_no} • {matchedStudent.college_name}
+                  AFF-{student.college_affl_no} • {student.college_name}
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() => toggleServedStatus(matchedStudent)}
+                onClick={() => toggleServedStatus(student)}
                 className={`w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-2xl text-sm font-extrabold text-white inline-flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer shadow-sm ${
-                  matchedStudent.served
+                  student.served
                     ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
-                {matchedStudent.served ? (
+                {student.served ? (
                   <>
                     <CheckCircle2 className="w-5 h-5" />
                     <span>Served</span>
@@ -377,7 +447,7 @@ export default function FoodLeaderPage() {
                 )}
               </button>
             </div>
-          )}
+          ))}
         </section>
 
         {/* Summary Counters */}
@@ -484,23 +554,39 @@ export default function FoodLeaderPage() {
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             {college.coordinators.map((coord) => (
                               <div
-                                key={coord.role}
-                                className="rounded-2xl bg-white border border-slate-200 p-3 text-xs"
+                                key={coord.staff_key}
+                                className="rounded-2xl bg-white border border-slate-200 p-3 text-xs flex flex-col justify-between gap-2.5"
                               >
-                                <p className="text-[10px] font-bold uppercase text-amber-700">
-                                  {coord.role}
-                                </p>
-                                <p className="font-bold text-slate-900 mt-0.5 truncate">
-                                  {coord.name}
-                                </p>
-                                {coord.phone && (
-                                  <a
-                                    href={`tel:${coord.phone}`}
-                                    className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold mt-1 hover:underline"
+                                <div>
+                                  <p className="text-[10px] font-bold uppercase text-amber-700">
+                                    {coord.role}
+                                  </p>
+                                  <p className="font-bold text-slate-900 mt-0.5 truncate">
+                                    {coord.name}
+                                  </p>
+                                  {coord.phone && (
+                                    <a
+                                      href={`tel:${coord.phone}`}
+                                      className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold mt-1 hover:underline"
+                                    >
+                                      <Phone className="w-3 h-3" />
+                                      {coord.phone}
+                                    </a>
+                                  )}
+                                </div>
+
+                                {coord.name !== 'Not assigned' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCoordinatorServedStatus(coord)}
+                                    className={`w-full px-3 py-1.5 rounded-xl text-[11px] font-extrabold text-white transition-all active:scale-95 cursor-pointer ${
+                                      coord.served
+                                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                                        : 'bg-rose-600 hover:bg-rose-700'
+                                    }`}
                                   >
-                                    <Phone className="w-3 h-3" />
-                                    {coord.phone}
-                                  </a>
+                                    {coord.served ? 'Served' : 'Not Served'}
+                                  </button>
                                 )}
                               </div>
                             ))}

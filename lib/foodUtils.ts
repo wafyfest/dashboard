@@ -76,9 +76,14 @@ export function extractCicFromScan(raw: string): string {
 }
 
 export interface FoodCoordinator {
+  staff_key: string;
   role: string;
   name: string;
   phone: string | null;
+  college_affl_no: number;
+  college_name: string;
+  served: boolean;
+  served_at: string | null;
 }
 
 export interface FoodParticipant {
