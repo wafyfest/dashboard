@@ -51,7 +51,11 @@ import { useFest } from '@/lib/context/FestContext';
 import { festService } from '@/lib/services/festService';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { formatPdfItemMode, generateParticipantsListPdf, ParticipantPdfRow } from '@/lib/utils/participantsListPdf';
-import { generateOnStageAttendancePdfDoc, DebateAttendancePdfRow } from '@/lib/utils/debateAttendancePdf';
+import {
+  generateOnStageAttendancePdfDoc,
+  generateCombinedOnStageAttendancePdfDoc,
+  DebateAttendancePdfRow,
+} from '@/lib/utils/debateAttendancePdf';
 import { createZipArchive } from '@/lib/utils/zipExport';
 import { downloadCsv, getFilenameTimestamp } from '@/lib/utils/csvExport';
 import { ExportModal, ExportType } from '../ExportModal';
@@ -594,6 +598,24 @@ export function EventRegistrationsTab() {
     }
   };
 
+  const handleDownloadAllOnStageAttendanceSinglePdf = async () => {
+    setIsOnStageAttendanceMenuOpen(false);
+    if (onStageEventsWithParticipants.length === 0) return;
+    setIsGeneratingOnStageAttendance(true);
+    try {
+      const sections = onStageEventsWithParticipants.map(({ item: itm, participants }) => ({
+        item: itm,
+        rows: toEventAttendanceRows(itm, participants),
+      }));
+      const doc = await generateCombinedOnStageAttendancePdfDoc(sections);
+      doc.save(`OnStage_Attendance_Sheets_All_Events_${getFilenameTimestamp()}.pdf`);
+    } catch (err) {
+      console.error('Failed to generate combined on-stage event attendance sheet PDF:', err);
+    } finally {
+      setIsGeneratingOnStageAttendance(false);
+    }
+  };
+
   const handleDownloadAllOnStageAttendanceZip = async () => {
     setIsOnStageAttendanceMenuOpen(false);
     if (onStageEventsWithParticipants.length === 0) return;
@@ -925,7 +947,7 @@ export function EventRegistrationsTab() {
                 disabled={isGeneratingOnStageAttendance || onStageEventsWithParticipants.length === 0}
                 onClick={() => setIsOnStageAttendanceMenuOpen(prev => !prev)}
                 className="h-8 text-xs font-bold gap-1.5 whitespace-nowrap shadow-xs border-amber-500/40 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] hover:bg-amber-500/10"
-                title="Download On-Stage Event-Wise Attendance Sheet PDF for a single event or all events (ZIP)"
+                title="Download On-Stage Event-Wise Attendance Sheet PDF for a single event or all events (Single PDF or ZIP)"
               >
                 {isGeneratingOnStageAttendance ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -938,6 +960,18 @@ export function EventRegistrationsTab() {
 
               {isOnStageAttendanceMenuOpen && (
                 <div className="absolute right-0 mt-1.5 w-80 max-h-80 overflow-y-auto rounded-xl bg-[var(--bg-surface)] border border-[var(--border-medium)] shadow-2xl z-[100] py-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadAllOnStageAttendanceSinglePdf}
+                    className="w-full text-left px-3 py-2 text-xs font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>All On-Stage Events (Single PDF)</span>
+                    </span>
+                    <span className="text-[10px] font-mono opacity-80">{onStageEventsWithParticipants.length} Events</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleDownloadAllOnStageAttendanceZip}

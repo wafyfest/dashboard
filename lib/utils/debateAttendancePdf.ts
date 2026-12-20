@@ -51,18 +51,13 @@ async function getFestLogo(): Promise<{ dataUrl: string; aspectRatio: number }> 
   return { dataUrl: '', aspectRatio: cachedFestLogoRatio };
 }
 
-export function buildDebateAttendancePdfDoc(
+function renderDebateAttendanceIntoDoc(
+  doc: jsPDF,
   item: Pick<Item, 'item_id' | 'item_code' | 'code' | 'name_eng' | 'name' | 'phase'>,
   rows: DebateAttendancePdfRow[],
   logo: { dataUrl: string; aspectRatio: number },
   headerTitle: string = 'Onstage Screening'
-): jsPDF {
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4',
-  });
-
+): void {
   const pageW = 210;
   const pageH = 297;
   const marginX = 10;
@@ -181,7 +176,7 @@ export function buildDebateAttendancePdfDoc(
     doc.setFontSize(9.5);
     doc.setTextColor(120, 120, 120);
     doc.text('No participants found for this event.', marginX + contentW / 2, y + 7.2, { align: 'center' });
-    return doc;
+    return;
   }
 
   const rowH = 10.5;
@@ -271,7 +266,20 @@ export function buildDebateAttendancePdfDoc(
       y += dynRowH;
     });
   });
+}
 
+export function buildDebateAttendancePdfDoc(
+  item: Pick<Item, 'item_id' | 'item_code' | 'code' | 'name_eng' | 'name' | 'phase'>,
+  rows: DebateAttendancePdfRow[],
+  logo: { dataUrl: string; aspectRatio: number },
+  headerTitle: string = 'Onstage Screening'
+): jsPDF {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+  renderDebateAttendanceIntoDoc(doc, item, rows, logo, headerTitle);
   return doc;
 }
 
@@ -282,6 +290,26 @@ export async function generateOnStageAttendancePdfDoc(
 ): Promise<jsPDF> {
   const logo = await getFestLogo();
   return buildDebateAttendancePdfDoc(item, rows, logo, headerTitle);
+}
+
+export async function generateCombinedOnStageAttendancePdfDoc(
+  sections: Array<{
+    item: Pick<Item, 'item_id' | 'item_code' | 'code' | 'name_eng' | 'name' | 'phase'>;
+    rows: DebateAttendancePdfRow[];
+  }>,
+  headerTitle: string = 'Onstage Event'
+): Promise<jsPDF> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+  const logo = await getFestLogo();
+  sections.forEach((section, idx) => {
+    if (idx > 0) doc.addPage();
+    renderDebateAttendanceIntoDoc(doc, section.item, section.rows, logo, headerTitle);
+  });
+  return doc;
 }
 
 export async function downloadDebateAttendancePdf(
