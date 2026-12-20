@@ -233,11 +233,11 @@ export function PhilosophyStream() {
             </p>
           </div>
 
-          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower */}
+          {/* Drifting Appuppan Taadi Wind-Trail & Seed Follower (Desktop/Tablet only) */}
           <div
             ref={trailWrapRef}
             aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-52 bottom-8 w-full max-w-3xl z-30"
+            className="hidden md:block pointer-events-none absolute left-1/2 -translate-x-1/2 top-52 bottom-8 w-full max-w-3xl z-30"
           >
             <svg
               viewBox="0 0 600 880"

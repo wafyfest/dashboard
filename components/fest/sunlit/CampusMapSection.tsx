@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   MapPin,
@@ -12,14 +11,21 @@ import {
   Sparkles,
   ExternalLink,
   Globe,
-  Box,
 } from 'lucide-react';
-import type { CampusMapNode } from './CampusMap3D';
 
-const CampusMap3D = dynamic(
-  () => import('./CampusMap3D').then((m) => m.CampusMap3D),
-  { ssr: false }
-);
+interface CampusMapNode {
+  id: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  kind: 'stage' | 'facility';
+  x: number;
+  y: number;
+  walkInfo: string;
+  description: string;
+  accent: string;
+  stageNumber?: number;
+}
 
 const CAMPUS_NODES: CampusMapNode[] = [
   {
@@ -118,25 +124,6 @@ const GOOGLE_MAPS_EMBED_URL =
 
 export function CampusMapSection() {
   const [selectedId, setSelectedId] = useState<string>('stage-1');
-  const [mapMode, setMapMode] = useState<'3d' | 'satellite'>('3d');
-  const [mapReady, setMapReady] = useState(false);
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = mapContainerRef.current;
-    if (!el || mapReady) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setMapReady(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '350px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [mapReady]);
 
   const selectedNode = CAMPUS_NODES.find((n) => n.id === selectedId) ?? CAMPUS_NODES[0];
 
@@ -161,7 +148,7 @@ export function CampusMapSection() {
               Markaz Campus Map
             </h2>
             <p className="mt-2 font-body text-sm sm:text-base text-[#4A2C0A]/90 max-w-xl">
-              Markazu Tharbiyyathil Islamiyya, Athavanad, Malappuram — explore the 3D campus layout or switch to live satellite view.
+              Markazu Tharbiyyathil Islamiyya, Athavanad, Malappuram — explore the campus stages and facilities in live satellite view.
             </p>
           </div>
 
@@ -182,64 +169,28 @@ export function CampusMapSection() {
 
         {/* Map + Inspector Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Interactive 3D Campus / Satellite Map */}
-          <div
-            ref={mapContainerRef}
-            className="lg:col-span-7 rounded-[2rem] bg-[#FFF8E7]/85 backdrop-blur-md border border-[#FFFDF5]/90 p-4 sm:p-6 shadow-[0_16px_42px_rgba(146,64,14,0.10)] flex flex-col justify-between"
-          >
-            {/* 3D / Satellite Mode Switcher */}
+          {/* Interactive Satellite Map */}
+          <div className="lg:col-span-7 rounded-[2rem] bg-[#FFF8E7]/85 backdrop-blur-md border border-[#FFFDF5]/90 p-4 sm:p-6 shadow-[0_16px_42px_rgba(146,64,14,0.10)] flex flex-col justify-between">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="inline-flex items-center rounded-full bg-[#F3E2A9]/75 p-1 border border-[#F59E0B]/25">
-                <button
-                  type="button"
-                  onClick={() => setMapMode('3d')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold transition-all cursor-pointer ${
-                    mapMode === '3d'
-                      ? 'bg-[#2D1B06] text-[#FFFDF5] shadow-sm'
-                      : 'text-[#4A2C0A] hover:text-[#2D1B06]'
-                  }`}
-                >
-                  <Box className="w-3 h-3" />
-                  <span>3D Campus</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMapMode('satellite')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold transition-all cursor-pointer ${
-                    mapMode === 'satellite'
-                      ? 'bg-[#2D1B06] text-[#FFFDF5] shadow-sm'
-                      : 'text-[#4A2C0A] hover:text-[#2D1B06]'
-                  }`}
-                >
-                  <Globe className="w-3 h-3" />
-                  <span>Satellite Map</span>
-                </button>
-              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2D1B06] text-[#FFFDF5] text-[11px] font-body font-bold shadow-sm">
+                <Globe className="w-3 h-3" />
+                <span>Satellite Map</span>
+              </span>
               <span className="text-[11px] font-body font-semibold text-[#78440E]">
                 10.8832° N, 76.0413° E
               </span>
             </div>
 
-            {mapMode === 'satellite' ? (
-              <div className="relative w-full aspect-[16/11] rounded-3xl overflow-hidden border border-[#F59E0B]/30 shadow-inner bg-[#F3E2A9]/60">
-                <iframe
-                  title="Markazu Tharbiyyathil Islamiyya, Athavanad Satellite Map"
-                  src={GOOGLE_MAPS_EMBED_URL}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  className="w-full h-full border-0"
-                  allowFullScreen
-                />
-              </div>
-            ) : mapReady ? (
-              <CampusMap3D
-                nodes={CAMPUS_NODES}
-                selectedId={selectedNode.id}
-                onSelect={setSelectedId}
+            <div className="relative w-full aspect-[16/11] rounded-3xl overflow-hidden border border-[#F59E0B]/30 shadow-inner bg-[#F3E2A9]/60">
+              <iframe
+                title="Markazu Tharbiyyathil Islamiyya, Athavanad Satellite Map"
+                src={GOOGLE_MAPS_EMBED_URL}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="w-full h-full border-0"
+                allowFullScreen
               />
-            ) : (
-              <div className="w-full aspect-[16/11] rounded-3xl bg-[#F3E2A9]/60 border border-[#F59E0B]/25 animate-pulse" />
-            )}
+            </div>
 
             {/* Quick Pin Selector Bar */}
             <div className="mt-4 flex flex-wrap gap-1.5">

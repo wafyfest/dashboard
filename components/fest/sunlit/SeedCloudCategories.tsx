@@ -81,7 +81,7 @@ export function SeedCloudCategories({
                 className={`${verticalOffset} relative cursor-pointer`}
               >
                 <div
-                  className={`${cloud.blobShape} relative p-7 sm:p-8 bg-[#FFF8E7]/72 backdrop-blur-md border border-[#FFFDF5]/85 shadow-[0_18px_40px_rgba(146,64,14,0.11)] hover:shadow-[0_26px_55px_rgba(230,46,45,0.16)] transition-all duration-500`}
+                  className="rounded-[2rem_2.75rem_2.25rem_2.75rem] overflow-hidden relative px-6 py-7 sm:px-7 sm:py-8 bg-[#FFF8E7]/78 backdrop-blur-md border border-[#FFFDF5]/90 shadow-[0_18px_40px_rgba(146,64,14,0.11)] hover:shadow-[0_26px_55px_rgba(230,46,45,0.16)] transition-all duration-500"
                 >
                   {/* Event count capsule */}
                   <div className="flex items-center justify-between gap-2 mb-4">
