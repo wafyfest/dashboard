@@ -44,3 +44,21 @@ export function getSupervisorDb(): SupabaseClient | null {
 
   return null;
 }
+
+/**
+ * Mirrors a write operation to the dedicated Supervisor DB without failing
+ * the primary Main DB request if the Supervisor DB is temporarily unreachable.
+ */
+export async function mirrorToSupervisorDb(
+  label: string,
+  task: (supDb: SupabaseClient) => Promise<void>
+): Promise<void> {
+  if (!isSupervisorDbConfigured()) return;
+  const supDb = getSupervisorDb();
+  if (!supDb) return;
+  try {
+    await task(supDb);
+  } catch (err) {
+    console.warn(`[SupervisorDB mirror:${label}] failed:`, err instanceof Error ? err.message : err);
+  }
+}

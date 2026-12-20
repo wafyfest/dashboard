@@ -140,10 +140,11 @@ async function run() {
     'item_id'
   );
 
-  const students = await fetchAllFromMain(
+  const validAfflNos = new Set(colleges.map(c => c.affl_no));
+  const students = (await fetchAllFromMain(
     'students',
-    'id,name,cic_no,college_affl_no,class,phase,created_at'
-  );
+    'id,name,cic_no,college_affl_no,class,phase,password,created_at'
+  )).filter(s => validAfflNos.has(s.college_affl_no));
   await upsertBatched(
     'students',
     students.map(s => ({
@@ -154,7 +155,24 @@ async function run() {
       class: s.class ?? null,
       phase: s.phase ?? null,
       chest_no: s.chest_no ?? null,
+      password: s.password ?? null,
       created_at: s.created_at ?? new Date().toISOString(),
+    })),
+    'id'
+  );
+
+  const chestNos = await fetchAllFromMain(
+    'chest_no',
+    'id,chest_no,cic_no,college_affl_no,created_at'
+  );
+  await upsertBatched(
+    'chest_no',
+    chestNos.map(c => ({
+      id: c.id,
+      chest_no: c.chest_no ?? null,
+      cic_no: c.cic_no ?? null,
+      college_affl_no: c.college_affl_no ?? null,
+      created_at: c.created_at ?? new Date().toISOString(),
     })),
     'id'
   );
@@ -264,6 +282,68 @@ const DEFAULT_SUPERVISOR_CODES = [
 
   if (!seededCodes) {
     await upsertBatched('supervisor_codes', DEFAULT_SUPERVISOR_CODES, 'code');
+  }
+
+  // Student Portal Read-Replica tables
+  try {
+    const festSettings = await fetchAllFromMain(
+      'fest_settings',
+      'id,fest_name,reg_deadline,fine_deadline,rulebook_url,volunteer_reg_locked,hall_ticket_download_enabled,hall_ticket_mode,schedule_locked,replacement_fee,replacement_locked,fine_payment_blocked,appeal_locked'
+    );
+    await upsertBatched('fest_settings', festSettings, 'id');
+  } catch (e) {
+    console.warn(`  [fest_settings] skipped (${e.message})`);
+  }
+
+  try {
+    const deadlines = await fetchAllFromMain('event_deadline_settings', '*');
+    await upsertBatched(
+      'event_deadline_settings',
+      deadlines.map(d => ({
+        id: d.id,
+        mode: d.mode ?? null,
+        phase: d.phase ?? null,
+        reg_deadline: d.reg_deadline ?? null,
+        fine_deadline: d.fine_deadline ?? null,
+        super_fine_deadline: d.super_fine_deadline ?? null,
+        link_submission_deadline: d.link_submission_deadline ?? null,
+        updated_at: d.updated_at ?? null,
+      })),
+      'id'
+    );
+  } catch (e) {
+    console.warn(`  [event_deadline_settings] skipped (${e.message})`);
+  }
+
+  try {
+    const announcements = await fetchAllFromMain('announcements', '*');
+    await upsertBatched('announcements', announcements, 'id');
+  } catch (e) {
+    console.warn(`  [announcements] skipped (${e.message})`);
+  }
+
+  try {
+    const results = await fetchAllFromMain(
+      'results',
+      'id,item_id,code_letter,college_affl_no,chest_no,mark_percentage,grade,rank,points,published,best_in_fest,created_at'
+    );
+    await upsertBatched('results', results, 'id');
+  } catch (e) {
+    console.warn(`  [results] skipped (${e.message})`);
+  }
+
+  try {
+    const pointsMatrix = await fetchAllFromMain('points_matrix', '*');
+    await upsertBatched('points_matrix', pointsMatrix, 'id');
+  } catch (e) {
+    console.warn(`  [points_matrix] skipped (${e.message})`);
+  }
+
+  try {
+    const notableStars = await fetchAllFromMain('notable_stars', '*');
+    await upsertBatched('notable_stars', notableStars, 'award_key');
+  } catch (e) {
+    console.warn(`  [notable_stars] skipped (${e.message})`);
   }
 
   console.log('Done! Supervisor DB is in sync.');

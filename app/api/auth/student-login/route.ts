@@ -83,9 +83,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Please enter your password.' }, { status: 400 });
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const supUrl = process.env.SUPERVISOR_SUPABASE_URL;
+  const supKey = process.env.SUPERVISOR_SUPABASE_SERVICE_ROLE_KEY;
+  const useSupervisorDb = Boolean(
+    supUrl && supKey && supKey !== 'your-service-role-key'
+  );
+
+  const supabaseUrl = useSupervisorDb ? supUrl : process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = useSupervisorDb ? supKey : process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publicKey = useSupervisorDb ? undefined : process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   const hasServiceRole =
     Boolean(serviceRoleKey) && serviceRoleKey !== 'your-service-role-key';
@@ -106,44 +112,46 @@ export async function POST(req: NextRequest) {
   let safeStudent: SafeStudentSession | null = null;
   let lastDbError: any = null;
 
-  // ── Strategy 1: Atomic verify_student_login RPC (single DB round-trip with JOINs) ──
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const { data, error } = await supabase.rpc('verify_student_login', {
-        p_identifier: cleanCic,
-        p_password: cleanPassword,
-      });
+  // ── Strategy 1: Atomic verify_student_login RPC (Main DB only; Supervisor DB uses direct indexed table lookup) ──
+  if (!useSupervisorDb) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { data, error } = await supabase.rpc('verify_student_login', {
+          p_identifier: cleanCic,
+          p_password: cleanPassword,
+        });
 
-      if (error) {
-        lastDbError = error;
-        console.warn(`[API /api/auth/student-login] RPC attempt ${attempt + 1} error:`, error.message);
+        if (error) {
+          lastDbError = error;
+          console.warn(`[API /api/auth/student-login] RPC attempt ${attempt + 1} error:`, error.message);
+          if (attempt === 0) {
+            // Brief pause before single retry to absorb cold-start / connection pool blips
+            await new Promise(r => setTimeout(r, 250));
+            continue;
+          }
+        } else {
+          const row = Array.isArray(data) ? data[0] : data;
+          if (row && row.id) {
+            safeStudent = {
+              id: String(row.id),
+              name: row.name,
+              cic_no: row.cic_no,
+              college_affl_no: row.college_affl_no ?? null,
+              college_name: row.college_name || '',
+              college_short_name: row.college_short_name || '',
+              class: row.class ?? null,
+              phase: row.phase,
+              chest_no: row.chest_no || '',
+            };
+          }
+          lastDbError = null;
+          break;
+        }
+      } catch (err: any) {
+        lastDbError = err;
         if (attempt === 0) {
-          // Brief pause before single retry to absorb cold-start / connection pool blips
           await new Promise(r => setTimeout(r, 250));
-          continue;
         }
-      } else {
-        const row = Array.isArray(data) ? data[0] : data;
-        if (row && row.id) {
-          safeStudent = {
-            id: String(row.id),
-            name: row.name,
-            cic_no: row.cic_no,
-            college_affl_no: row.college_affl_no ?? null,
-            college_name: row.college_name || '',
-            college_short_name: row.college_short_name || '',
-            class: row.class ?? null,
-            phase: row.phase,
-            chest_no: row.chest_no || '',
-          };
-        }
-        lastDbError = null;
-        break;
-      }
-    } catch (err: any) {
-      lastDbError = err;
-      if (attempt === 0) {
-        await new Promise(r => setTimeout(r, 250));
       }
     }
   }
@@ -155,11 +163,17 @@ export async function POST(req: NextRequest) {
 
       const numericCic = parseInt(cleanCic.replace(/\D/g, ''), 10);
       if (!isNaN(numericCic)) {
-        const { data: stuByCic } = await adminClient
+        const { data: stuByCic, error: stuErr } = await adminClient
           .from('students')
           .select('*')
           .eq('cic_no', numericCic)
           .limit(1);
+
+        if (!stuErr) {
+          lastDbError = null;
+        } else {
+          lastDbError = stuErr;
+        }
 
         const student = stuByCic?.[0];
         if (student) {

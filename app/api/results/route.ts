@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireServerRole } from '@/lib/serverAuth';
+import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -97,6 +99,19 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      const { data: syncedRows } = await auth.db
+        .from('results')
+        .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at')
+        .eq('item_id', itemId);
+
+      await mirrorToSupervisorDb('results:submit', async (supDb) => {
+        await supDb.from('results').delete().eq('item_id', itemId);
+        if (syncedRows && syncedRows.length > 0) {
+          await supDb.from('results').insert(syncedRows);
+        }
+      });
+
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true });
     }
 
@@ -118,6 +133,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
 
+      await mirrorToSupervisorDb('results:publish', async (supDb) => {
+        await supDb.from('results').update({ published: publish }).eq('item_id', itemId);
+      });
+
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true });
     }
 

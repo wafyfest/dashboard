@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireServerRole } from '@/lib/serverAuth';
+import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -88,6 +90,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const { data: fullRow } = await auth.db
+      .from('fest_settings')
+      .select('id,fest_name,reg_deadline,fine_deadline,rulebook_url,volunteer_reg_locked,hall_ticket_download_enabled,hall_ticket_mode,schedule_locked,replacement_fee,replacement_locked,fine_payment_blocked,appeal_locked')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (fullRow) {
+      await mirrorToSupervisorDb('fest_settings', async (supDb) => {
+        await supDb.from('fest_settings').upsert(fullRow, { onConflict: 'id' });
+      });
+    }
+
+    revalidateTag('public-snapshot', { expire: 0 });
+    revalidateTag('public-metadata', { expire: 0 });
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';

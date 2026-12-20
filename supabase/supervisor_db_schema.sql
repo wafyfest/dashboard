@@ -38,10 +38,22 @@ CREATE TABLE IF NOT EXISTS public.students (
   class TEXT,
   phase TEXT,
   chest_no TEXT,
+  password TEXT,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.students ADD COLUMN IF NOT EXISTS password TEXT;
 CREATE INDEX IF NOT EXISTS idx_sup_students_college ON public.students (college_affl_no);
 CREATE INDEX IF NOT EXISTS idx_sup_students_cic ON public.students (cic_no);
+
+-- 3.5 Chest Numbers (reference for student login)
+CREATE TABLE IF NOT EXISTS public.chest_no (
+  id BIGINT PRIMARY KEY,
+  chest_no TEXT,
+  cic_no BIGINT,
+  college_affl_no INT REFERENCES public.colleges(affl_no) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sup_chest_no_cic ON public.chest_no (cic_no);
 
 -- 4. Registrations (reference)
 CREATE TABLE IF NOT EXISTS public.registrations (
@@ -121,16 +133,115 @@ CREATE TABLE IF NOT EXISTS public.supervisor_attendance (
 CREATE INDEX IF NOT EXISTS idx_sup_att_college_item ON public.supervisor_attendance (college_affl_no, item_id);
 CREATE INDEX IF NOT EXISTS idx_sup_att_present ON public.supervisor_attendance (college_affl_no, item_id, is_present);
 
--- 10. Lock down public Data API via RLS (server accesses with service_role key only)
+-- 10. Student Portal Read-Replica Tables (mirrored from Main DB)
+CREATE TABLE IF NOT EXISTS public.fest_settings (
+  id INT PRIMARY KEY,
+  fest_name TEXT,
+  reg_deadline TIMESTAMPTZ,
+  fine_deadline TIMESTAMPTZ,
+  rulebook_url TEXT,
+  volunteer_reg_locked BOOLEAN DEFAULT false,
+  hall_ticket_download_enabled BOOLEAN DEFAULT false,
+  hall_ticket_mode TEXT DEFAULT 'both',
+  schedule_locked BOOLEAN DEFAULT false,
+  replacement_fee NUMERIC DEFAULT 0,
+  replacement_locked BOOLEAN DEFAULT false,
+  fine_payment_blocked BOOLEAN DEFAULT false,
+  appeal_locked BOOLEAN DEFAULT false,
+  results_published BOOLEAN DEFAULT false,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.event_deadline_settings (
+  id UUID PRIMARY KEY,
+  mode TEXT,
+  phase TEXT,
+  reg_deadline TIMESTAMPTZ,
+  fine_deadline TIMESTAMPTZ,
+  super_fine_deadline TIMESTAMPTZ,
+  link_submission_deadline TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.announcements (
+  id UUID PRIMARY KEY,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  priority TEXT DEFAULT 'urgent',
+  target_type TEXT DEFAULT 'global',
+  target_role TEXT,
+  target_college_affl_no INT,
+  target_chest_no TEXT,
+  target_stage_id INT,
+  action_url TEXT,
+  action_label TEXT,
+  is_active BOOLEAN DEFAULT true,
+  require_ack BOOLEAN DEFAULT false,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.results (
+  id UUID PRIMARY KEY,
+  item_id INT REFERENCES public.events(item_id) ON DELETE CASCADE,
+  code_letter TEXT,
+  college_affl_no INT,
+  chest_no TEXT,
+  mark_percentage NUMERIC,
+  grade TEXT,
+  rank INT,
+  points NUMERIC DEFAULT 0,
+  published BOOLEAN DEFAULT false,
+  best_in_fest BOOLEAN DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sup_results_item_pub ON public.results (item_id, published);
+CREATE INDEX IF NOT EXISTS idx_sup_results_college_pub ON public.results (college_affl_no, published);
+
+CREATE TABLE IF NOT EXISTS public.points_matrix (
+  id UUID PRIMARY KEY,
+  category TEXT,
+  rank INT,
+  grade TEXT,
+  points NUMERIC DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS public.notable_stars (
+  id UUID PRIMARY KEY,
+  award_key TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'auto',
+  chest_no TEXT,
+  cic_no TEXT,
+  student_name TEXT,
+  college_affl_no INT,
+  college_name TEXT,
+  points INT NOT NULL DEFAULT 0,
+  published BOOLEAN NOT NULL DEFAULT false,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_sup_notable_stars_pub ON public.notable_stars (published);
+
+-- 11. Lock down public Data API via RLS (server accesses with service_role key only)
 ALTER TABLE public.colleges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chest_no ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.registrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.topics ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.supervisor_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.supervisor_attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.fest_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.event_deadline_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.points_matrix ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notable_stars ENABLE ROW LEVEL SECURITY;
 
 -- Ensure service_role has full access to all tables & sequences
 GRANT USAGE ON SCHEMA public TO service_role;

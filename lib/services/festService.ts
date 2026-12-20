@@ -1147,17 +1147,48 @@ class FestService {
           ]);
         }
       } else {
-        // Student portal session: only sync student-facing public/schedule/result data
-        await Promise.allSettled([
-          syncFestSettings(),
-          syncDeadlines(),
-          syncColleges(),
-          syncEvents(),
-          syncStagesAndSchedules(),
-          syncResults(),
-          syncPointsMatrix(),
-          syncAnnouncements(),
-        ]);
+        // Student / public portal session: read from CDN-cached /api/public-snapshot (15s TTL)
+        // with direct Supabase fallback if the snapshot request fails.
+        let snapshotLoaded = false;
+        if (this.isClient) {
+          try {
+            const res = await fetch('/api/public-snapshot');
+            if (res.ok) {
+              const snap = await res.json();
+              if (snap.festSettings) this.setStorage('festSettings', snap.festSettings);
+              if (Array.isArray(snap.deadlines) && snap.deadlines.length > 0) {
+                this.setStorage('event_deadline_settings', snap.deadlines);
+              }
+              if (Array.isArray(snap.colleges)) this.setStorage('colleges', snap.colleges);
+              if (Array.isArray(snap.items) && snap.items.length > 0) {
+                this.setStorage('items', snap.items);
+              }
+              if (Array.isArray(snap.stages)) this.setStorage('stages', snap.stages);
+              if (Array.isArray(snap.schedules)) this.setStorage('schedules', snap.schedules);
+              if (Array.isArray(snap.results)) this.setStorage('results', snap.results);
+              if (Array.isArray(snap.pointsMatrix)) this.setStorage('points_matrix', snap.pointsMatrix);
+              if (Array.isArray(snap.announcements)) {
+                this.setStorage('announcements', snap.announcements);
+                try {
+                  window.localStorage.setItem('wsf_announcements', JSON.stringify(snap.announcements));
+                } catch { }
+              }
+              snapshotLoaded = true;
+            }
+          } catch { }
+        }
+        if (!snapshotLoaded) {
+          await Promise.allSettled([
+            syncFestSettings(),
+            syncDeadlines(),
+            syncColleges(),
+            syncEvents(),
+            syncStagesAndSchedules(),
+            syncResults(),
+            syncPointsMatrix(),
+            syncAnnouncements(),
+          ]);
+        }
       }
 
       if (!hasError) {

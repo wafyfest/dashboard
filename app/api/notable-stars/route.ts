@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { requireServerRole } from '@/lib/serverAuth';
+import { getSupervisorDb, isSupervisorDbConfigured, mirrorToSupervisorDb } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,9 +51,12 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ notableStars: data || [] }, { status: 200 });
       }
 
-      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
+      const supDb = isSupervisorDbConfigured() ? getSupervisorDb() : null;
+      const adminClient =
+        supDb ||
+        createClient(supabaseUrl, serviceRoleKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
 
       const { data, error } = await adminClient
         .from('notable_stars')
@@ -90,9 +95,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const supDb = isSupervisorDbConfigured() ? getSupervisorDb() : null;
+    const adminClient =
+      supDb ||
+      createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
 
     const [resultsRes, studentsRes] = await Promise.all([
       adminClient
@@ -257,6 +265,12 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (data) {
+        await mirrorToSupervisorDb('notable_stars:save', async (supDb) => {
+          await supDb.from('notable_stars').upsert(data, { onConflict: 'award_key' });
+        });
+      }
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true, record: data });
     }
 
@@ -275,6 +289,12 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      if (data) {
+        await mirrorToSupervisorDb('notable_stars:toggle_publish', async (supDb) => {
+          await supDb.from('notable_stars').upsert(data, { onConflict: 'award_key' });
+        });
+      }
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true, record: data });
     }
 
