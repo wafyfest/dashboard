@@ -93,6 +93,7 @@ export async function getFoodDayRoster(
   const day2Keys = new Set<string>();
   const day1Keys = new Set<string>();
   const activeAffls = new Set<number>();
+  const chestByCic = new Map<string, string>();
 
   const normalizeKey = (val: unknown) =>
     String(val ?? '')
@@ -119,6 +120,9 @@ export async function getFoodDayRoster(
 
         const cicKey = normalizeKey(r.cic_no);
         const chestKey = normalizeKey(r.chest_no);
+        if (cicKey && chestKey && !chestByCic.has(cicKey)) {
+          chestByCic.set(cicKey, String(r.chest_no).trim());
+        }
         const keys = [cicKey, chestKey].filter(Boolean);
         if (keys.length === 0) continue;
 
@@ -147,7 +151,7 @@ export async function getFoodDayRoster(
     while (true) {
       const { data: studs, error: studErr } = await db
         .from('students')
-        .select('id, name, cic_no, chest_no, college_affl_no, phase')
+        .select('id, name, cic_no, college_affl_no, phase')
         .in('college_affl_no', afflList)
         .range(from, from + pageSize - 1);
 
@@ -156,15 +160,15 @@ export async function getFoodDayRoster(
       for (const s of studs) {
         const affl = Number(s.college_affl_no);
         const sid = String(s.id);
-        const cicRaw = String(s.cic_no || s.chest_no || s.id).trim().toUpperCase();
+        const cicRaw = String(s.cic_no || s.id).trim().toUpperCase();
         const cicNorm = normalizeKey(s.cic_no);
-        const chestNorm = normalizeKey(s.chest_no);
+        const regChest = cicNorm ? chestByCic.get(cicNorm) : undefined;
 
         const isDay2Reg = Boolean(
-          (cicNorm && day2Keys.has(cicNorm)) || (chestNorm && day2Keys.has(chestNorm))
+          (cicNorm && day2Keys.has(cicNorm)) || (regChest && day2Keys.has(normalizeKey(regChest)))
         );
         const isDay1Reg = Boolean(
-          (cicNorm && day1Keys.has(cicNorm)) || (chestNorm && day1Keys.has(chestNorm))
+          (cicNorm && day1Keys.has(cicNorm)) || (regChest && day1Keys.has(normalizeKey(regChest)))
         );
 
         if (date === FEST_DAY_1 && !isDay1Reg) {
@@ -179,7 +183,7 @@ export async function getFoodDayRoster(
         const participant: FoodParticipant = {
           student_id: sid,
           cic_no: cicRaw,
-          chest_no: s.chest_no ? String(s.chest_no) : null,
+          chest_no: regChest || null,
           name: String(s.name || 'Student'),
           phase: String(s.phase || ''),
           college_affl_no: affl,
