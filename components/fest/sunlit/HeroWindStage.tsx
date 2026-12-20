@@ -107,7 +107,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           transition={{ duration: 0.65, delay: 0.18, ease: EASE_GENTLE }}
           className="mt-3 max-w-2xl font-body text-sm sm:text-base text-[#4A2C0A] leading-relaxed"
         >
-          Drifting like <em className="font-display text-lg font-semibold text-[#2D1B06]">Appuppan Taadi</em> across Kerala’s 55+ Wafy Wafiyya campuses—celebrating gentle grace, sacred artistry, and effortless harmony.
+          Drifting like <em className="italic">Appuppan Taadi</em> across Kerala’s 55+ Wafy Wafiyya campuses—celebrating gentle grace, sacred artistry, and effortless harmony.
         </motion.p>
 
         {/* Dates, Venue & Live Countdown Hierarchy */}
