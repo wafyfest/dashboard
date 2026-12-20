@@ -28,6 +28,7 @@ import { College, Item, Registration, Result, Student, LeaderboardEntry } from '
 import { festService } from '@/lib/services/festService';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { generateCollegeResultsPdf, CollegeResultPdfRow } from '@/lib/utils/collegeResultsPdf';
+import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
 
 interface CollegeResultsTabProps {
   college?: College;
@@ -1049,6 +1050,9 @@ export function CollegeResultsTab({
           </Card>
         </div>
       )}
+
+      {/* Published Festival Notable Stars (without exposing internal title names) */}
+      <PublicNotableStarsSection />
     </div>
   );
 }

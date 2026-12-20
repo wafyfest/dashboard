@@ -2,8 +2,8 @@ import { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: '14th State Wafy Wafiyya Arts Fest Portal',
-    short_name: 'Wafy Fest',
+    name: 'Fest Aid',
+    short_name: 'Fest Aid',
     description: 'Official Arts Fest Management Portal by Wafy Students Federation & CIC',
     start_url: '/',
     display: 'standalone',

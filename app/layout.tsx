@@ -48,8 +48,8 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://fest.wafycic.com';
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
-    template: '%s | 14th State Wafy Wafiyya Arts Fest',
+    default: 'Fest Aid | 14th State Wafy Wafiyya Arts Fest',
+    template: '%s | Fest Aid',
   },
   description: 'Official enterprise management portal for the 14th State Wafy Wafiyya Arts Fest, organized by Wafy Students Federation (WSF) under Coordination of Islamic Colleges (CIC). Featuring live stage calls, blind judging, hall tickets, and real-time tabulation.',
   keywords: [
@@ -79,13 +79,13 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'en_US',
     url: siteUrl,
-    siteName: '14th State Wafy Wafiyya Arts Fest',
-    title: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
+    siteName: 'Fest Aid',
+    title: 'Fest Aid | 14th State Wafy Wafiyya Arts Fest',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC with live stage calls, blind judging, and instant hall tickets.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: '14th State Wafy Wafiyya Arts Fest | Official Fest Management Portal',
+    title: 'Fest Aid | 14th State Wafy Wafiyya Arts Fest',
     description: 'Enterprise multi-tenant Arts Fest Management System organized by WSF under CIC.',
   },
   ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION

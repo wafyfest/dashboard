@@ -346,7 +346,7 @@ export function AppuppanTaadiField() {
     });
 
     // Build 3-layer editorial 3D seed groups
-    const states: SeedState3D[] = EDITORIAL_SEEDS.slice(0, activeCount).map((cfg, i) => {
+    const createSeedGroup = () => {
       const group = new THREE.Group();
       group.add(new THREE.Mesh(seedGeo, seedMat));
       group.add(new THREE.Mesh(marginGeo, marginMat));
@@ -361,6 +361,11 @@ export function AppuppanTaadiField() {
       hairs.frustumCulled = false;
       group.add(hairs);
       scene.add(group);
+      return group;
+    };
+
+    const states: SeedState3D[] = EDITORIAL_SEEDS.slice(0, activeCount).map((cfg, i) => {
+      const group = createSeedGroup();
 
       return {
         cfg,
@@ -373,6 +378,55 @@ export function AppuppanTaadiField() {
         age: 3 + i * 1.4,
       };
     });
+
+    interface BurstSeed3D {
+      group: THREE.Group;
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      scale: number;
+      zDepth: number;
+      rotY: number;
+      rotSpeedY: number;
+      swayPhase: number;
+      age: number;
+      maxAge: number;
+    }
+
+    const burstSeeds: BurstSeed3D[] = [];
+    const MAX_BURST_SEEDS = 28;
+
+    const onBurst = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ x?: number; y?: number; count?: number }>).detail || {};
+      const originX = typeof detail.x === 'number' ? detail.x : vw * 0.9;
+      const originY = typeof detail.y === 'number' ? detail.y : vh * 0.14;
+      const count = Math.min(12, Math.max(1, detail.count ?? 7));
+
+      for (let k = 0; k < count; k++) {
+        if (burstSeeds.length >= MAX_BURST_SEEDS) {
+          const oldest = burstSeeds.shift();
+          if (oldest) scene.remove(oldest.group);
+        }
+        const angle = (Math.PI * 0.68) + (Math.random() - 0.5) * 1.1; // Fan out left & downward-left
+        const speed = 1.6 + Math.random() * 2.4;
+        burstSeeds.push({
+          group: createSeedGroup(),
+          x: originX + (Math.random() - 0.5) * 18,
+          y: originY + (Math.random() - 0.5) * 14,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed + 0.5,
+          scale: 1.5 + Math.random() * 1.7,
+          zDepth: -5 + Math.random() * 35,
+          rotY: Math.random() * Math.PI * 2,
+          rotSpeedY: (Math.random() > 0.5 ? 1 : -1) * (0.008 + Math.random() * 0.01),
+          swayPhase: Math.random() * Math.PI * 2,
+          age: 0,
+          maxAge: 5.5 + Math.random() * 2.0,
+        });
+      }
+    };
+    window.addEventListener('appuppan:burst', onBurst);
 
     const onResize = () => {
       const w = window.innerWidth;
@@ -461,6 +515,39 @@ export function AppuppanTaadiField() {
         );
       }
 
+      // Animate burst seeds spawned from clicking the Calotropis pod
+      for (let b = burstSeeds.length - 1; b >= 0; b--) {
+        const bs = burstSeeds[b];
+        bs.age += dt;
+        if (bs.age >= bs.maxAge || bs.x < -120 || bs.x > vw + 120 || bs.y < -120 || bs.y > vh + 120) {
+          scene.remove(bs.group);
+          burstSeeds.splice(b, 1);
+          continue;
+        }
+
+        const swayX = Math.cos(tAcc * 0.9 + bs.swayPhase) * 0.028;
+        const swayY = Math.sin(tAcc * 0.8 + bs.swayPhase) * 0.022;
+        bs.vx += (-0.012 + w.baseVx * 0.015 + swayX) * motionScale;
+        bs.vy += (0.014 + w.baseVy * 0.01 + swayY) * motionScale;
+        bs.vx *= 0.975;
+        bs.vy *= 0.975;
+        bs.x += bs.vx;
+        bs.y += bs.vy;
+        bs.rotY += bs.rotSpeedY * motionScale;
+
+        const popIn = Math.min(1, bs.age / 0.45);
+        const fadeOut = bs.age > bs.maxAge - 1.1 ? Math.max(0, (bs.maxAge - bs.age) / 1.1) : 1;
+        const bsScale = bs.scale * (0.25 + 0.75 * (1 - Math.pow(1 - popIn, 3))) * fadeOut * rScale;
+
+        bs.group.position.set(bs.x, vh - bs.y, bs.zDepth);
+        bs.group.scale.setScalar(bsScale);
+        bs.group.rotation.set(
+          Math.sin(tAcc * 0.9 + bs.swayPhase) * 0.25,
+          bs.rotY,
+          Math.max(-0.45, Math.min(0.45, -bs.vx * 0.22))
+        );
+      }
+
       renderer.render(scene, camera);
     };
 
@@ -506,6 +593,7 @@ export function AppuppanTaadiField() {
       document.removeEventListener('visibilitychange', syncLoop);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('appuppan:burst', onBurst);
       if (rafId) cancelAnimationFrame(rafId);
       tex.dispose();
       seedGeo.dispose();

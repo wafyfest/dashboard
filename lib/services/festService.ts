@@ -4415,20 +4415,26 @@ class FestService {
     itemId: number,
     collegeAfflNo: number,
     chestNo: string,
-    round: 1 | 2 = 1
+    round: 1 | 2 = 1,
+    chosenLetter?: string
   ): Promise<{ success: boolean; codeLetter?: string; error?: string }> {
     const numItemId = Number(itemId);
     const numAffl = Number(collegeAfflNo);
     const cleanChestNo = chestNo.trim().toUpperCase();
 
-    // 0. Check if this participant already has a code letter assigned for this round (One-time only rule)
+    const cleanChosen = chosenLetter ? chosenLetter.trim().toUpperCase() : '';
+    const isManual = Boolean(cleanChosen);
+
+    // 0. Check if this participant already has a code letter assigned for this round (One-time only rule unless manual edit)
     const existingCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
-    const alreadyAssigned = existingCodeLetters.find(
-      cl =>
-        Number(cl.item_id) === numItemId &&
-        Number(cl.round || 1) === round &&
-        (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
-    );
+    const alreadyAssigned = !isManual
+      ? existingCodeLetters.find(
+          cl =>
+            Number(cl.item_id) === numItemId &&
+            Number(cl.round || 1) === round &&
+            (cl.chest_no || '').trim().toUpperCase() === cleanChestNo
+        )
+      : undefined;
     if (alreadyAssigned && alreadyAssigned.code_letter) {
       return { success: true, codeLetter: alreadyAssigned.code_letter };
     }
@@ -4497,7 +4503,18 @@ class FestService {
       return Math.floor(Math.random() * max);
     };
 
-    let assignedLetter = available[getCryptoRandomIndex(available.length)];
+    if (isManual) {
+      if (!/^[A-Z]{1,3}$/.test(cleanChosen)) {
+        return { success: false, error: 'Code letter must be 1 to 3 letters (A-Z).' };
+      }
+      if (usedLetters.has(cleanChosen)) {
+        return { success: false, error: `Code letter "${cleanChosen}" is already assigned to another participant.` };
+      }
+    }
+
+    let assignedLetter = isManual
+      ? cleanChosen
+      : available[getCryptoRandomIndex(available.length)];
 
     // 1. Persist to Supabase via server API first (server draws with crypto.randomInt & enforces uniqueness)
     if (supabase) {
@@ -4507,7 +4524,8 @@ class FestService {
           itemId: numItemId,
           collegeAfflNo: numAffl,
           chestNo: cleanChestNo,
-          codeLetter: 'AUTO',
+          codeLetter: isManual ? assignedLetter : 'AUTO',
+          manual: isManual,
           round,
         });
         if (res?.codeLetter) {

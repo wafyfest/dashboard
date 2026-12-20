@@ -59,8 +59,11 @@ export default function StageControllerPage() {
         setVerifiedStageNumber(verified);
         if (assigned != null) {
           setSelectedVerifyStage(assigned);
-        } else if (stages.length > 0) {
-          setSelectedVerifyStage(stages[0].stage_number);
+        } else {
+          const currentStages = festService.getStages();
+          if (currentStages.length > 0) {
+            setSelectedVerifyStage(currentStages[0].stage_number);
+          }
         }
         if (verified != null) {
           setActiveTab(`stage-${verified}`);
@@ -76,7 +79,7 @@ export default function StageControllerPage() {
     return () => {
       cancelled = true;
     };
-  }, [isMounted, requiresStageVerification, stages]);
+  }, [isMounted, requiresStageVerification]);
 
   useEffect(() => {
     if (requiresStageVerification && verifiedStageNumber != null) {

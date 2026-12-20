@@ -17,8 +17,9 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { College, Item, Result, isNonTabulationEvent, isSpecialEvent, normalizeCategoryKey } from '@/lib/types/fest';
+import { NotableStarsManager } from '../NotableStarsManager';
 
-export type PointTableViewMode = 'overall' | 'foundation' | 'thamheediyya' | 'aliya' | 'general' | 'special';
+export type PointTableViewMode = 'overall' | 'foundation' | 'thamheediyya' | 'aliya' | 'general' | 'special' | 'notable-stars';
 
 interface PointTableTabProps {
   colleges: College[];
@@ -212,10 +213,10 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
     });
 
     // Sorting:
-    // Overall & Phase Championships: Sort primarily by Percentage (%) DESC, then by points DESC
-    // Special Events: Sort by Points DESC, then gold DESC
+    // Overall Championship (Rule 1 & 2): Sort primarily by Percentage (%) DESC, then by points DESC
+    // Phase & Special Championships (Rule 1): Sort by Points DESC, then gold DESC
     list.sort((a, b) => {
-      if (section !== 'special') {
+      if (section === 'overall') {
         if (Math.abs(b.percentage - a.percentage) > 0.001) {
           return b.percentage - a.percentage;
         }
@@ -303,9 +304,9 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               </Badge>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              {activeSection !== 'special'
-                ? 'Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.'
-                : 'Championship points aggregated from published results for this section.'}
+              {activeSection === 'overall'
+                ? 'Overall Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.'
+                : 'Category championship standings ranked by total points from published results.'}
             </p>
           </div>
 
@@ -410,8 +411,26 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
             <Star className="w-3.5 h-3.5" />
             <span>Special Events</span>
           </button>
+
+          <button
+            onClick={() => setActiveSection('notable-stars')}
+            className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0 ${
+              activeSection === 'notable-stars'
+                ? 'bg-amber-500 text-black shadow-xs font-extrabold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Notable Stars &amp; Titles</span>
+          </button>
         </div>
       </div>
+
+      {/* 3. Notable Stars & Individual Champions (Result Entry Manager) */}
+      {activeSection === 'notable-stars' ? (
+        <NotableStarsManager colleges={colleges} items={items} results={results} />
+      ) : (
+        <>
 
       {/* 3. Special Event Highlights (When Special tab is selected) */}
       {activeSection === 'special' && (
@@ -705,6 +724,8 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
           </Table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
