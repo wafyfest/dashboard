@@ -33,7 +33,6 @@ import {
   RotateCcw,
   FileDown,
   AlertTriangle,
-  ExternalLink
 } from 'lucide-react';
 
 interface StageControllerResultViewProps {
@@ -1533,25 +1532,6 @@ export function StageControllerResultView({
                                   {isScreeningEvent(selectedItem) && (
                                     <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
                                   )}
-                                  {requiresPreFestSubmission(selectedItem) && (
-                                    p.submissionEntry?.file_url ? (
-                                      <a
-                                        href={p.submissionEntry.file_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                                        title={p.submissionEntry.file_url}
-                                      >
-                                        <ExternalLink className="w-2.5 h-2.5" />
-                                        View Link
-                                      </a>
-                                    ) : (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                                        No link
-                                      </span>
-                                    )
-                                  )}
                                 </div>
                               </TableCell>
                               <TableCell>
@@ -1701,17 +1681,6 @@ export function StageControllerResultView({
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {activeVerifyingParticipant.submissionEntry?.file_url && (
-                      <a
-                        href={activeVerifyingParticipant.submissionEntry.file_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        Open Pre-Fest Link
-                      </a>
-                    )}
                     <CategoryBadge category={selectedItem?.phase || selectedItem?.category || 'General'} />
                   </div>
                 </div>
