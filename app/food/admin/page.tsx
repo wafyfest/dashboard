@@ -420,7 +420,7 @@ export default function FoodAdminPage() {
 
                   {isExpanded && (
                     <div className="border-t border-slate-100 p-4 sm:p-5 bg-slate-50/70 space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
                         {c.coordinators.map((coord) => (
                           <div
                             key={coord.staff_key}

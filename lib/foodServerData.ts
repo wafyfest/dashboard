@@ -233,6 +233,12 @@ export async function getFoodDayRoster(
         name: c.asst_team_manager_name ? String(c.asst_team_manager_name).trim() : '',
         phone: c.asst_team_manager_phone ? String(c.asst_team_manager_phone) : null,
       },
+      {
+        code: 'MC',
+        role: 'Media Coordinator',
+        name: 'Media Coordinator',
+        phone: null,
+      },
     ];
 
     const coordinators = rawCoords.map((rc) => {

@@ -60,6 +60,7 @@ export default function FoodLeaderPage() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [expandedAffl, setExpandedAffl] = useState<number | null>(null);
   const [collegeSearch, setCollegeSearch] = useState('');
+  const [bulkServingAffl, setBulkServingAffl] = useState<number | null>(null);
 
   const availableMeals = useMemo(
     () => getMealsForDate(selectedDate),
@@ -253,6 +254,71 @@ export default function FoodLeaderPage() {
       });
     } catch {
       loadRoster();
+    }
+  };
+
+  const serveAllForCollege = async (college: FoodCollegeCard, targetServed: boolean) => {
+    const activeCoords = college.coordinators.filter(
+      (coord) => coord.name !== 'Not assigned'
+    );
+    const items = [
+      ...college.participants.map((p) => ({
+        cic_no: p.cic_no,
+        student_id: p.student_id,
+        student_name: p.name,
+      })),
+      ...activeCoords.map((coord) => ({
+        cic_no: coord.staff_key,
+        student_id: null,
+        student_name: `${coord.name} (${coord.role})`,
+      })),
+    ];
+
+    if (items.length === 0) return;
+    setBulkServingAffl(college.affl_no);
+
+    const prevServedCount = college.servedCount;
+    const nextServedCount = targetServed ? college.totalCount : 0;
+    const delta = nextServedCount - prevServedCount;
+
+    setColleges((prev) =>
+      prev.map((c) => {
+        if (c.affl_no !== college.affl_no) return c;
+        return {
+          ...c,
+          participants: c.participants.map((p) => ({ ...p, served: targetServed })),
+          coordinators: c.coordinators.map((coord) =>
+            coord.name === 'Not assigned' ? coord : { ...coord, served: targetServed }
+          ),
+          servedCount: nextServedCount,
+        };
+      })
+    );
+    setSummary((prev) => ({
+      ...prev,
+      totalServed: Math.max(0, prev.totalServed + delta),
+      totalNotServed: Math.max(0, prev.totalNotServed - delta),
+    }));
+
+    try {
+      const res = await fetch('/api/food/serve-college', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fest_date: selectedDate,
+          meal_type: selectedMeal,
+          college_affl_no: college.affl_no,
+          served: targetServed,
+          items,
+        }),
+      });
+      if (!res.ok) {
+        await loadRoster();
+      }
+    } catch {
+      await loadRoster();
+    } finally {
+      setBulkServingAffl(null);
     }
   };
 
@@ -545,13 +611,52 @@ export default function FoodLeaderPage() {
 
                     {isExpanded && (
                       <div className="border-t border-slate-100 p-4 sm:p-5 bg-slate-50/60 space-y-4">
-                        {/* First 3 Coordinators */}
+                        {/* Bulk Serve All Action Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200 px-3.5 py-2.5">
+                          <span className="text-xs font-bold text-slate-600">
+                            Quick Group Action ({college.servedCount}/{college.totalCount} served)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {college.servedCount < college.totalCount ? (
+                              <button
+                                type="button"
+                                disabled={bulkServingAffl === college.affl_no}
+                                onClick={() => serveAllForCollege(college, true)}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer transition-all active:scale-95 shadow-xs"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>
+                                  {bulkServingAffl === college.affl_no
+                                    ? 'Serving All...'
+                                    : `Serve All (${college.totalCount - college.servedCount} left)`}
+                                </span>
+                              </button>
+                            ) : (
+                              <>
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                                  <CheckCircle2 className="w-4 h-4" />
+                                  <span>All Served</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={bulkServingAffl === college.affl_no}
+                                  onClick={() => serveAllForCollege(college, false)}
+                                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                                >
+                                  Reset All
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* College Staff (4 Coordinators) */}
                         <div>
                           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
                             <Users className="w-3.5 h-3.5 text-emerald-600" />
-                            College Coordinators
+                            College Staff &amp; Coordinators
                           </p>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                             {college.coordinators.map((coord) => (
                               <div
                                 key={coord.staff_key}
