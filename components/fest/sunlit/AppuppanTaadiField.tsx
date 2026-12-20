@@ -403,50 +403,50 @@ export function AppuppanTaadiField() {
 
     const renderStep = () => {
       const nowMs = performance.now();
-      const dt = Math.min((nowMs - lastTimeMs) / 1000, 0.05);
+      const rawDt = Math.min((nowMs - lastTimeMs) / 1000, 0.05);
+      const dt = prefersReducedMotion ? rawDt * 0.45 : rawDt;
       lastTimeMs = nowMs;
       tAcc += dt;
       hairMat.uniforms.time.value = tAcc;
 
       const w = windRef.current;
       const rScale = vw < 640 ? 0.82 : vw < 1024 ? 0.92 : 1;
+      const motionScale = prefersReducedMotion ? 0.45 : 1;
 
       for (let i = 0; i < states.length; i++) {
         const s = states[i];
-        if (!prefersReducedMotion) {
-          s.age += dt;
-          if (s.x > vw + 70 || s.y < -70 || s.x < -90 || s.y > vh + 90) {
-            respawnAtPlant(s);
-          }
-
-          // Unified calm morning breeze (bottom-left -> top-right) + gentle sine sway
-          const waveX = Math.cos(tAcc * s.cfg.swayFreq + i) * (s.cfg.swayAmp * 0.0012);
-          const waveY = Math.sin(tAcc * s.cfg.swayFreq + i * 1.3) * (s.cfg.swayAmp * 0.0012);
-          s.vx += s.cfg.speed * 0.055 + w.baseVx * 0.018 + waveX;
-          s.vy += -s.cfg.speed * 0.032 + w.baseVy * 0.012 + waveY;
-
-          // Cursor air-current deflection on near/mid layers
-          if (w.active && s.cfg.layer !== 'far') {
-            const dx = s.x - w.px;
-            const dy = s.y - w.py;
-            const distSq = dx * dx + dy * dy;
-            const radius = 190;
-            if (distSq < radius * radius && distSq > 1) {
-              const dist = Math.sqrt(distSq);
-              const force = (1 - dist / radius) * 0.65;
-              s.vx += (dx / dist) * force + w.vx * 0.03;
-              s.vy += (dy / dist) * force + w.vy * 0.03;
-            }
-          }
-
-          s.vx += w.tiltX * 0.06;
-          s.vy += w.tiltY * 0.04;
-          s.vx *= s.cfg.drag;
-          s.vy *= s.cfg.drag;
-          s.x += s.vx;
-          s.y += s.vy;
-          s.rotY += s.cfg.rotSpeedY;
+        s.age += dt;
+        if (s.x > vw + 70 || s.y < -70 || s.x < -90 || s.y > vh + 90) {
+          respawnAtPlant(s);
         }
+
+        // Unified calm morning breeze (bottom-left -> top-right) + gentle sine sway
+        const waveX = Math.cos(tAcc * s.cfg.swayFreq + i) * (s.cfg.swayAmp * 0.0012);
+        const waveY = Math.sin(tAcc * s.cfg.swayFreq + i * 1.3) * (s.cfg.swayAmp * 0.0012);
+        s.vx += (s.cfg.speed * 0.055 + w.baseVx * 0.018 + waveX) * motionScale;
+        s.vy += (-s.cfg.speed * 0.032 + w.baseVy * 0.012 + waveY) * motionScale;
+
+        // Cursor air-current deflection on near/mid layers
+        if (w.active && s.cfg.layer !== 'far') {
+          const dx = s.x - w.px;
+          const dy = s.y - w.py;
+          const distSq = dx * dx + dy * dy;
+          const radius = 190;
+          if (distSq < radius * radius && distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const force = (1 - dist / radius) * 0.65;
+            s.vx += ((dx / dist) * force + w.vx * 0.03) * motionScale;
+            s.vy += ((dy / dist) * force + w.vy * 0.03) * motionScale;
+          }
+        }
+
+        s.vx += w.tiltX * 0.06 * motionScale;
+        s.vy += w.tiltY * 0.04 * motionScale;
+        s.vx *= s.cfg.drag;
+        s.vy *= s.cfg.drag;
+        s.x += s.vx;
+        s.y += s.vy;
+        s.rotY += s.cfg.rotSpeedY * motionScale;
 
         const popT = Math.min(1, s.age / 0.9);
         const popScale = 0.2 + 0.8 * (1 - Math.pow(1 - popT, 3));
@@ -474,17 +474,13 @@ export function AppuppanTaadiField() {
         lastDrawMs = now;
         renderStep();
       }
-      if (!prefersReducedMotion) {
-        rafId = requestAnimationFrame(tick);
-      }
+      rafId = requestAnimationFrame(tick);
     };
 
     const syncLoop = () => {
       if (document.visibilityState === 'visible') {
         lastTimeMs = performance.now();
-        if (prefersReducedMotion) {
-          renderStep();
-        } else if (!rafId) {
+        if (!rafId) {
           rafId = requestAnimationFrame(tick);
         }
       } else if (rafId) {
@@ -493,14 +489,22 @@ export function AppuppanTaadiField() {
       }
     };
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     document.addEventListener('visibilitychange', syncLoop);
     renderStep();
-    if (!prefersReducedMotion) {
-      rafId = requestAnimationFrame(tick);
-    }
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       document.removeEventListener('visibilitychange', syncLoop);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('resize', onResize);
       if (rafId) cancelAnimationFrame(rafId);
       tex.dispose();

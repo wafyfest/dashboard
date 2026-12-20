@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Zap } from 'lucide-react';
@@ -42,14 +42,27 @@ export function HomeClient({
 
   // Synchronously reveal hero before paint on repeat visits so it never stays hidden after reload
   useLayoutEffect(() => {
-    const seen =
-      document.documentElement.dataset.preloaderSeen === '1' ||
-      sessionStorage.getItem('wsf_preloader_seen') === '1' ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (seen) {
+    try {
+      const seen =
+        document.documentElement.dataset.preloaderSeen === '1' ||
+        sessionStorage.getItem('wsf_preloader_seen') === '1' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (seen) {
+        setPreloaderDone(true);
+      }
+    } catch {
       setPreloaderDone(true);
     }
   }, []);
+
+  // Safety net: ensure preloaderDone is always resolved even if WebGL or timers stall
+  useEffect(() => {
+    if (preloaderDone) return;
+    const safetyTimer = setTimeout(() => {
+      setPreloaderDone(true);
+    }, 4500);
+    return () => clearTimeout(safetyTimer);
+  }, [preloaderDone]);
 
   return (
     <div

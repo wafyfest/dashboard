@@ -71,11 +71,14 @@ export function GentleAscentPreloader({ onComplete }: GentleAscentPreloaderProps
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let alreadySeen = false;
-    try {
-      alreadySeen = sessionStorage.getItem(PRELOADER_SESSION_KEY) === '1';
-    } catch {
-      // Ignore storage errors
+    let alreadySeen = document.documentElement.dataset.preloaderSeen === '1';
+    if (!alreadySeen) {
+      try {
+        alreadySeen = sessionStorage.getItem(PRELOADER_SESSION_KEY) === '1';
+      } catch {
+        // Ignore storage errors and skip preloader
+        alreadySeen = true;
+      }
     }
 
     if (alreadySeen || prefersReducedMotion) {
