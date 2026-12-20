@@ -43,6 +43,8 @@ export interface PreparedScheduleRow {
   stageNumber: number | null;
   stageGroupKey: string;
   dateKey: string;
+  startMinutesOfDay: number;
+  endMinutesOfDay: number;
   dateStr: string;
   timeStr: string;
   status: string;
@@ -50,10 +52,17 @@ export interface PreparedScheduleRow {
   rawEnd: Date | null;
 }
 
+export interface ScheduleSubGroupSection {
+  key: string;
+  label: string;
+  rows: PreparedScheduleRow[];
+}
+
 export interface ScheduleGroupSection {
   key: string;
   label: string;
   rows: PreparedScheduleRow[];
+  subGroups?: ScheduleSubGroupSection[];
 }
 
 const GROUP_BY_LABELS: Record<ScheduleGroupBy, string> = {
@@ -95,13 +104,52 @@ export function formatScheduleFilterSummary(filters: SchedulePdfFilterOptions = 
 }
 
 /**
- * Chronological comparator: scheduled rows sorted by start time, end time, stage, then item code.
+ * Extracts IST calendar date ('YYYY-MM-DD') and 24-hour minutes-since-midnight (0..1439)
+ * so AM (0..719) is strictly ordered before PM (720..1439).
+ */
+function getIstDateAndMinutes(date: Date): { dateKey: string; minutesOfDay: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date);
+
+  const get = (t: string) => parts.find(p => p.type === t)?.value || '00';
+  const dateKey = `${get('year')}-${get('month')}-${get('day')}`;
+  const hour = parseInt(get('hour'), 10) % 24;
+  const minute = parseInt(get('minute'), 10);
+  return {
+    dateKey,
+    minutesOfDay: hour * 60 + minute
+  };
+}
+
+/**
+ * Chronological comparator: scheduled rows sorted strictly by IST Date, then AM/PM Time
+ * (00:00..11:59 AM before 12:00..11:59 PM), then end time, stage, and item code.
  */
 export function compareRowsByTime(a: PreparedScheduleRow, b: PreparedScheduleRow): number {
   if (a.rawStart && b.rawStart) {
+    const dateCmp = (a.dateKey || '9999-99-99').localeCompare(b.dateKey || '9999-99-99');
+    if (dateCmp !== 0) return dateCmp;
+
+    const aAmPm = a.startMinutesOfDay < 720 ? 0 : 1;
+    const bAmPm = b.startMinutesOfDay < 720 ? 0 : 1;
+    if (aAmPm !== bAmPm) return aAmPm - bAmPm;
+
+    const minDiff = a.startMinutesOfDay - b.startMinutesOfDay;
+    if (minDiff !== 0) return minDiff;
+
     const startDiff = a.rawStart.getTime() - b.rawStart.getTime();
     if (startDiff !== 0) return startDiff;
+
     if (a.rawEnd && b.rawEnd) {
+      const endMinDiff = a.endMinutesOfDay - b.endMinutesOfDay;
+      if (endMinDiff !== 0) return endMinDiff;
       const endDiff = a.rawEnd.getTime() - b.rawEnd.getTime();
       if (endDiff !== 0) return endDiff;
     }
@@ -221,22 +269,28 @@ export function prepareScheduleRows({
     let dateStr = 'TBD';
     let timeStr = 'TBD';
     let dateKey = '';
+    let startMinutesOfDay = Number.MAX_SAFE_INTEGER;
+    let endMinutesOfDay = Number.MAX_SAFE_INTEGER;
     let hasSchedule = false;
 
-    if (sch?.starting) {
-      const s = new Date(sch.starting);
+    const rawStartValue = sch?.starting || sch?.scheduled_start;
+    if (rawStartValue) {
+      const s = new Date(rawStartValue);
       if (!isNaN(s.getTime())) {
         hasSchedule = true;
         startDate = s;
-        dateKey = s.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const istStart = getIstDateAndMinutes(s);
+        dateKey = istStart.dateKey;
+        startMinutesOfDay = istStart.minutesOfDay;
         dateStr = formatIstDisplay(s, { showDateOnly: true });
 
         const startTimeFormatted = formatIstDisplay(s, { showTimeOnly: true, includeTzLabel: false });
 
-        if (sch.ending) {
+        if (sch?.ending) {
           const e = new Date(sch.ending);
           if (!isNaN(e.getTime())) {
             endDate = e;
+            endMinutesOfDay = getIstDateAndMinutes(e).minutesOfDay;
             const endTimeFormatted = formatIstDisplay(e, { showTimeOnly: true, includeTzLabel: false });
             timeStr = `${startTimeFormatted} - ${endTimeFormatted}`;
           } else {
@@ -314,6 +368,8 @@ export function prepareScheduleRows({
       stageNumber: stageNum,
       stageGroupKey,
       dateKey: dateKey || 'TBD',
+      startMinutesOfDay,
+      endMinutesOfDay,
       dateStr,
       timeStr,
       status: sch?.status || 'Upcoming',
@@ -322,7 +378,7 @@ export function prepareScheduleRows({
     });
   }
 
-  // Sorting: when grouped, items inside groups are always sorted chronologically by time
+  // Sorting: when grouped, items inside groups are always sorted chronologically by date & time (AM before PM)
   const effectiveSort = filters.groupBy && filters.groupBy !== 'none' ? 'time' : (filters.sortBy || 'time');
   rawRows.sort((a, b) => {
     if (effectiveSort === 'time') {
@@ -339,7 +395,7 @@ export function prepareScheduleRows({
     if (effectiveSort === 'category') {
       const catCmp = a.category.localeCompare(b.category);
       if (catCmp !== 0) return catCmp;
-      return a.itemCode.localeCompare(b.itemCode, undefined, { numeric: true });
+      return compareRowsByTime(a, b);
     }
 
     return a.itemCode.localeCompare(b.itemCode, undefined, { numeric: true });
@@ -431,10 +487,27 @@ export function groupScheduleRows(
     a[1].sortRank.localeCompare(b[1].sortRank, undefined, { numeric: true })
   );
 
-  // Prefix Day 1, Day 2, ... for chronological days
-  let dayCounter = 0;
+  // Build global chronological Day 1, Day 2, ... mapping across all scheduled dates
+  const distinctDateKeys = Array.from(
+    new Set(rows.map(r => r.dateKey).filter(k => Boolean(k) && k !== 'TBD'))
+  ).sort();
+  const globalDayLabelMap = new Map<string, string>();
+  distinctDateKeys.forEach((dk, i) => {
+    const sampleRow = rows.find(r => r.dateKey === dk && r.rawStart);
+    const formattedDay = sampleRow?.rawStart
+      ? sampleRow.rawStart.toLocaleDateString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric'
+        })
+      : dk;
+    globalDayLabelMap.set(dk, `Day ${i + 1} — ${formattedDay}`);
+  });
+
   return ordered.map(([key, bucket]) => {
-    // Strictly sort by chronological time inside each group and re-index 1..N
+    // Strictly sort by chronological date & time (AM before PM) inside each group
     bucket.rows.sort(compareRowsByTime);
     bucket.rows.forEach((r, idx) => {
       r.index = idx + 1;
@@ -442,14 +515,45 @@ export function groupScheduleRows(
 
     let finalLabel = bucket.label;
     if (groupBy === 'day' && key !== 'TBD') {
-      dayCounter += 1;
-      finalLabel = `Day ${dayCounter} — ${bucket.label}`;
+      finalLabel = globalDayLabelMap.get(key) || bucket.label;
+    }
+
+    // When grouped by stage, sub-group each stage by Day (Day 1, Day 2...) sorted AM to PM
+    let subGroups: ScheduleSubGroupSection[] | undefined;
+    if (groupBy === 'stage') {
+      const dayBuckets = new Map<string, PreparedScheduleRow[]>();
+      for (const r of bucket.rows) {
+        const dk = r.dateKey || 'TBD';
+        const list = dayBuckets.get(dk) || [];
+        list.push({ ...r });
+        dayBuckets.set(dk, list);
+      }
+
+      const orderedDayKeys = Array.from(dayBuckets.keys()).sort((a, b) => {
+        if (a === 'TBD' && b !== 'TBD') return 1;
+        if (a !== 'TBD' && b === 'TBD') return -1;
+        return a.localeCompare(b);
+      });
+
+      subGroups = orderedDayKeys.map(dk => {
+        const dayRows = dayBuckets.get(dk)!;
+        dayRows.sort(compareRowsByTime);
+        dayRows.forEach((r, idx) => {
+          r.index = idx + 1;
+        });
+        return {
+          key: dk,
+          label: dk === 'TBD' ? 'Unscheduled (Date TBD)' : (globalDayLabelMap.get(dk) || dk),
+          rows: dayRows
+        };
+      });
     }
 
     return {
       key,
       label: finalLabel,
-      rows: bucket.rows
+      rows: bucket.rows,
+      subGroups
     };
   });
 }
@@ -632,6 +736,34 @@ export async function generateSchedulePdf({
     return yPos + h;
   };
 
+  // Helper to draw Day Sub-Group Banner inside a Stage group
+  const subGroupBannerH = 6.6;
+  const drawSubGroupBanner = (yPos: number, label: string, count: number): number => {
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.rect(marginX, yPos, contentW, subGroupBannerH, 'FD');
+
+    // Subtle slate-blue left indicator
+    doc.setFillColor(71, 85, 105);
+    doc.rect(marginX, yPos, 1.8, subGroupBannerH, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.1);
+    doc.setTextColor(30, 41, 59);
+    doc.text(label, marginX + 4.5, yPos + subGroupBannerH / 2 + 0.3, { baseline: 'middle' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`${count} ${count === 1 ? 'Event' : 'Events'}`, marginX + contentW - 3.5, yPos + subGroupBannerH / 2 + 0.3, {
+      align: 'right',
+      baseline: 'middle'
+    });
+
+    return yPos + subGroupBannerH;
+  };
+
   // Helper to draw Table Column Header
   const drawTableHeader = (yPos: number): number => {
     doc.setFillColor(39, 45, 59); // Slate-800
@@ -793,22 +925,47 @@ export async function generateSchedulePdf({
     });
   } else {
     sections.forEach((section, secIdx) => {
+      const hasSubGroups = Boolean(section.subGroups && section.subGroups.length > 0);
+      const firstSubGroupH = hasSubGroups ? subGroupBannerH : 0;
+
       if (filters.pageBreakPerGroup && secIdx > 0) {
         doc.addPage();
         cursorY = marginTop;
-      } else if (cursorY + groupBannerH + colHeaderH + baseRowH > maxY) {
+      } else if (cursorY + groupBannerH + firstSubGroupH + colHeaderH + baseRowH > maxY) {
         doc.addPage();
         cursorY = marginTop;
       }
 
       cursorY = drawGroupBanner(cursorY, section.label, section.rows.length, false);
-      cursorY = drawTableHeader(cursorY);
 
-      section.rows.forEach((row, rowIdx) => {
-        cursorY = drawDataRow(row, rowIdx, cursorY, section.label, section.rows.length);
-      });
+      if (section.subGroups && section.subGroups.length > 0) {
+        section.subGroups.forEach((sub, subIdx) => {
+          if (subIdx > 0 && cursorY + subGroupBannerH + colHeaderH + baseRowH > maxY) {
+            doc.addPage();
+            cursorY = marginTop;
+            cursorY = drawGroupBanner(cursorY, section.label, section.rows.length, true);
+          }
 
-      cursorY += 4.5;
+          cursorY = drawSubGroupBanner(cursorY, sub.label, sub.rows.length);
+          cursorY = drawTableHeader(cursorY);
+
+          const contLabel = `${section.label} › ${sub.label}`;
+          sub.rows.forEach((row, rowIdx) => {
+            cursorY = drawDataRow(row, rowIdx, cursorY, contLabel, sub.rows.length);
+          });
+
+          cursorY += 2.5;
+        });
+        cursorY += 2.5;
+      } else {
+        cursorY = drawTableHeader(cursorY);
+
+        section.rows.forEach((row, rowIdx) => {
+          cursorY = drawDataRow(row, rowIdx, cursorY, section.label, section.rows.length);
+        });
+
+        cursorY += 4.5;
+      }
     });
   }
 

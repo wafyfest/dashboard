@@ -536,12 +536,12 @@ export function PrintScheduleModal({
               onChange={e => setGroupBy(e.target.value as ScheduleGroupBy)}
               className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
             >
-              <option value="none">No Grouping (Single Flat List)</option>
-              <option value="day">Group by Day / Date (Sorted by Time)</option>
-              <option value="stage">Group by Stage / Venue (Sorted by Time)</option>
-              <option value="phase">Group by Phase (Sorted by Time)</option>
-              <option value="category">Group by Category (Sorted by Time)</option>
-              <option value="mode">Group by Event Mode (Sorted by Time)</option>
+              <option value="none">No Grouping (Sorted by Date &amp; Time)</option>
+              <option value="day">Group by Day / Date (AM before PM)</option>
+              <option value="stage">Group by Stage / Venue → Day (AM before PM)</option>
+              <option value="phase">Group by Phase (Date &amp; Time)</option>
+              <option value="category">Group by Category (Date &amp; Time)</option>
+              <option value="mode">Group by Event Mode (Date &amp; Time)</option>
             </select>
           </div>
 
@@ -553,7 +553,7 @@ export function PrintScheduleModal({
             </label>
             {groupBy !== 'none' ? (
               <div className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)]/60 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] flex items-center justify-between">
-                <span>Chronological by Time (inside each group)</span>
+                <span>Date &amp; Time — AM before PM (inside group)</span>
                 <span className="text-[10px] font-mono text-emerald-500 font-semibold">Auto</span>
               </div>
             ) : (
@@ -562,10 +562,10 @@ export function PrintScheduleModal({
                 onChange={e => setSortBy(e.target.value as any)}
                 className="w-full h-9 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--f-saffron)] cursor-pointer"
               >
-                <option value="time">Chronological by Scheduled Time</option>
-                <option value="stage">Stage Number &amp; Time</option>
+                <option value="time">Chronological by Date &amp; Time (AM before PM)</option>
+                <option value="stage">Stage Number, then Date &amp; Time</option>
                 <option value="code">Event Code (ITM-01...)</option>
-                <option value="category">Category / Phase</option>
+                <option value="category">Category / Phase, then Date &amp; Time</option>
               </select>
             )}
           </div>

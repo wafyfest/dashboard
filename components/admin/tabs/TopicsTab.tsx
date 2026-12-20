@@ -40,11 +40,14 @@ import {
   Unlock,
   AlertTriangle,
   Info,
-  Building2
+  Building2,
+  Download
 } from 'lucide-react';
 import { Topic, Item, College, isTopicOuted, formatStudentCategory } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { formatIstDisplay } from '@/lib/utils/istDate';
+import { generateTopicsSheetPdf } from '@/lib/utils/topicsSheetPdf';
+import { getFilenameTimestamp } from '@/lib/utils/csvExport';
 
 interface TopicsTabProps {
   onRefresh?: () => void;
@@ -56,6 +59,7 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
   const [items, setItems] = useState<Item[]>(() => festService.getItems());
   const [colleges, setColleges] = useState<College[]>(() => festService.getColleges());
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
 
@@ -475,6 +479,57 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
     });
   }, [topics, searchQuery, collegeFilter, phaseFilter, statusFilter, currentTime, collegeByAffl]);
 
+  const eligibleExportItemsCount = useMemo(() => {
+    const counts = new Map<number, number>();
+    topics.forEach(t => {
+      const id = Number(t.item_id);
+      if (id) counts.set(id, (counts.get(id) || 0) + 1);
+    });
+    let eligible = 0;
+    counts.forEach(c => {
+      if (c > 5) eligible += 1;
+    });
+    return eligible;
+  }, [topics]);
+
+  const handleExportTopicsPdf = async () => {
+    if (eligibleExportItemsCount === 0) {
+      alert('No items have more than 5 topics configured yet.');
+      return;
+    }
+
+    setIsExportingPdf(true);
+    try {
+      const [registrations] = await Promise.all([
+        festService.fetchRegistrationsForCollege(undefined),
+        festService.fetchChestNos()
+      ]);
+      const students = festService.getStudents();
+      const latestItems = festService.getItems();
+
+      const { doc, groupsCount } = await generateTopicsSheetPdf({
+        topics,
+        items: latestItems.length > 0 ? latestItems : items,
+        colleges,
+        registrations,
+        students,
+        minTopicsCount: 5
+      });
+
+      if (groupsCount === 0) {
+        alert('No items have more than 5 topics configured yet.');
+        return;
+      }
+
+      doc.save(`Wafy_Fest_Item_Topics_${getFilenameTimestamp()}.pdf`);
+    } catch (err: any) {
+      console.error('Failed to export topics PDF:', err);
+      alert(err?.message || 'Failed to generate topics PDF.');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   // Metrics Counts
   const metrics = useMemo(() => {
     let released = 0;
@@ -526,7 +581,25 @@ export function TopicsTab({ onRefresh }: TopicsTabProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportTopicsPdf}
+            disabled={isExportingPdf || eligibleExportItemsCount === 0}
+            className="text-xs border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10"
+            title={
+              eligibleExportItemsCount > 0
+                ? `Export portrait PDF for ${eligibleExportItemsCount} item(s) with > 5 topics`
+                : 'No items currently have more than 5 topics'
+            }
+          >
+            <Download className={`w-3.5 h-3.5 mr-1.5 ${isExportingPdf ? 'animate-bounce' : ''}`} />
+            {isExportingPdf
+              ? 'Exporting PDF...'
+              : `Export PDF${eligibleExportItemsCount > 0 ? ` (${eligibleExportItemsCount})` : ''}`}
+          </Button>
+
           <Button
             variant="outline"
             size="sm"

@@ -10,6 +10,7 @@ import { Item, Stage, Schedule, StageStatus, isScreeningEvent, getEffectiveStage
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
 import { computeAutoScheduleStatus, getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
+import { formatIstDisplay, formatToIstInput, parseIstInputToIso } from '@/lib/utils/istDate';
 import {
   Calendar,
   Clock,
@@ -149,12 +150,12 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
   // Open modal to edit an item's schedule
   const handleOpenEditModal = (item: Item) => {
     const sch = scheduleByItemId.get(Number(item.item_id || item.id));
-    const now = new Date();
+    const nowIst = formatToIstInput(new Date());
     const isStageApplicable = isStageVenueApplicable(item);
 
-    let startDateStr = now.toISOString().slice(0, 10);
+    let startDateStr = nowIst.slice(0, 10);
     let startTimeStr = '09:30';
-    let endDateStr = now.toISOString().slice(0, 10);
+    let endDateStr = nowIst.slice(0, 10);
     let endTimeStr = '10:15';
     let stageNum: number | null = isStageApplicable ? (stages[0]?.stage_number || 1) : null;
     let currentStatus: StageStatus = 'Upcoming';
@@ -168,19 +169,19 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
       currentStatus = getEffectiveScheduleStatus(sch, nowMs);
 
       if (sch.starting) {
-        const sDate = new Date(sch.starting);
-        startDateStr = sDate.toISOString().slice(0, 10);
-        const hours = String(sDate.getHours()).padStart(2, '0');
-        const mins = String(sDate.getMinutes()).padStart(2, '0');
-        startTimeStr = `${hours}:${mins}`;
+        const istStart = formatToIstInput(sch.starting);
+        if (istStart) {
+          startDateStr = istStart.slice(0, 10);
+          startTimeStr = istStart.slice(11, 16);
+        }
       }
 
       if (sch.ending) {
-        const eDate = new Date(sch.ending);
-        endDateStr = eDate.toISOString().slice(0, 10);
-        const hours = String(eDate.getHours()).padStart(2, '0');
-        const mins = String(eDate.getMinutes()).padStart(2, '0');
-        endTimeStr = `${hours}:${mins}`;
+        const istEnd = formatToIstInput(sch.ending);
+        if (istEnd) {
+          endDateStr = istEnd.slice(0, 10);
+          endTimeStr = istEnd.slice(11, 16);
+        }
       } else {
         endDateStr = startDateStr;
       }
@@ -210,10 +211,10 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
         ? Number(editForm.stageNumber)
         : null;
 
-      // Build ISO starting and ending strings
-      const startingIso = new Date(`${editForm.startDate}T${editForm.startTime}:00`).toISOString();
+      // Build ISO starting and ending strings anchored to IST (+05:30)
+      const startingIso = parseIstInputToIso(`${editForm.startDate}T${editForm.startTime}`);
       const endingIso = editForm.endDate && editForm.endTime
-        ? new Date(`${editForm.endDate}T${editForm.endTime}:00`).toISOString()
+        ? parseIstInputToIso(`${editForm.endDate}T${editForm.endTime}`)
         : undefined;
 
       const resolvedStatus = editForm.statusOverride
@@ -282,18 +283,16 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
     }
   };
 
-  // Format date helper
+  // Format date helper (IST)
   const formatDate = (dateStr?: string | null) => {
     if (!dateStr) return 'TBD';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' });
+    return formatIstDisplay(dateStr, { showDateOnly: true });
   };
 
-  // Format time helper
+  // Format time helper (IST)
   const formatTime = (dateStr?: string | null) => {
     if (!dateStr) return 'TBD';
-    const d = new Date(dateStr);
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    return formatIstDisplay(dateStr, { showTimeOnly: true, includeTzLabel: false });
   };
 
   return (

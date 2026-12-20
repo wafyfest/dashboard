@@ -2,6 +2,7 @@ import { Item, Stage, Schedule } from '../types/fest';
 import {
   SchedulePdfFilterOptions,
   ScheduleGroupBy,
+  ScheduleGroupSection,
   PreparedScheduleRow,
   prepareScheduleRows,
   groupScheduleRows,
@@ -28,6 +29,7 @@ interface SheetColumnDef {
 
 type SheetRowEntry =
   | { kind: 'group'; title: string }
+  | { kind: 'subgroup'; title: string }
   | { kind: 'data'; values: (string | number)[] };
 
 interface WorksheetSpec {
@@ -120,6 +122,13 @@ function buildWorksheetXml(spec: WorksheetSpec): string {
       ).join('');
       sheetRowsXml.push(`<row r="${excelRowNum}" ht="22" customHeight="1">${cellsXml}</row>`);
       mergeRefs.push(`A${excelRowNum}:${lastColLetter}${excelRowNum}`);
+    } else if (entry.kind === 'subgroup') {
+      dataStripeIdx = 0;
+      const cellsXml = Array.from({ length: totalCols }, (_, cIdx) =>
+        buildCellXml(cIdx, excelRowNum, cIdx === 0 ? entry.title : '', 10)
+      ).join('');
+      sheetRowsXml.push(`<row r="${excelRowNum}" ht="20" customHeight="1">${cellsXml}</row>`);
+      mergeRefs.push(`A${excelRowNum}:${lastColLetter}${excelRowNum}`);
     } else {
       const isAlt = dataStripeIdx % 2 === 1;
       dataStripeIdx += 1;
@@ -161,12 +170,13 @@ function buildStylesXml(): string {
     <font><sz val="9"/><color rgb="FF475569"/><name val="Calibri"/></font>
     <font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>
   </fonts>
-  <fills count="5">
+  <fills count="6">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FF272D3B"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
   </fills>
   <borders count="2">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -181,7 +191,7 @@ function buildStylesXml(): string {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="10">
+  <cellXfs count="11">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
@@ -192,12 +202,13 @@ function buildStylesXml(): string {
     <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
   </cellXfs>
 </styleSheet>`;
 }
 
 function buildSheetEntries(
-  sections: { key: string; label: string; rows: PreparedScheduleRow[] }[],
+  sections: ScheduleGroupSection[],
   isGrouped: boolean,
   rowMapper: (row: PreparedScheduleRow) => (string | number)[]
 ): SheetRowEntry[] {
@@ -209,9 +220,21 @@ function buildSheetEntries(
         title: `${sec.label} (${sec.rows.length} ${sec.rows.length === 1 ? 'Event' : 'Events'})`
       });
     }
-    sec.rows.forEach(r => {
-      entries.push({ kind: 'data', values: rowMapper(r) });
-    });
+    if (sec.subGroups && sec.subGroups.length > 0) {
+      sec.subGroups.forEach(sub => {
+        entries.push({
+          kind: 'subgroup',
+          title: `  ${sub.label} (${sub.rows.length} ${sub.rows.length === 1 ? 'Event' : 'Events'})`
+        });
+        sub.rows.forEach(r => {
+          entries.push({ kind: 'data', values: rowMapper(r) });
+        });
+      });
+    } else {
+      sec.rows.forEach(r => {
+        entries.push({ kind: 'data', values: rowMapper(r) });
+      });
+    }
   });
   return entries;
 }
