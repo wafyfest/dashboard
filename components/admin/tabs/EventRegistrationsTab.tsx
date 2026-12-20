@@ -517,12 +517,20 @@ export function EventRegistrationsTab() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOnStageAttendanceMenuOpen]);
 
+  const filterAttendanceParticipants = (itm: Item, participants: EnrolledParticipantRow[]) =>
+    isScreeningEvent(itm)
+      ? participants.filter(p => p.registration.screening_status === 'qualified')
+      : participants;
+
   const onStageEventsWithParticipants = useMemo(() => {
     return items
       .filter(itm => getEffectiveStageMode(itm) === 'onstage')
       .map(itm => ({
         item: itm,
-        participants: itemRegistrationsMap.get(Number(itm.item_id)) || [],
+        participants: filterAttendanceParticipants(
+          itm,
+          itemRegistrationsMap.get(Number(itm.item_id)) || []
+        ),
       }))
       .filter(entry => entry.participants.length > 0)
       .sort((a, b) => {
@@ -564,10 +572,18 @@ export function EventRegistrationsTab() {
 
   const handleDownloadSingleEventAttendance = async (itm: Item, participants: EnrolledParticipantRow[]) => {
     setIsOnStageAttendanceMenuOpen(false);
-    if (participants.length === 0) return;
+    const eligible = filterAttendanceParticipants(itm, participants);
+    if (eligible.length === 0) {
+      alert(
+        isScreeningEvent(itm)
+          ? `No qualified participants found for screening event "${itm.name || itm.code}".`
+          : `No participants found for event "${itm.name || itm.code}".`
+      );
+      return;
+    }
     setIsGeneratingOnStageAttendance(true);
     try {
-      const doc = await generateOnStageAttendancePdfDoc(itm, toEventAttendanceRows(itm, participants));
+      const doc = await generateOnStageAttendancePdfDoc(itm, toEventAttendanceRows(itm, eligible));
       const code = String(itm.item_code || itm.code || `ITM-${itm.item_id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
       const safeName = String(itm.name_eng || itm.name || 'Event').replace(/[^a-zA-Z0-9_-]/g, '_');
       doc.save(`Attendance_Sheet_${code}_${safeName}_${getFilenameTimestamp()}.pdf`);
