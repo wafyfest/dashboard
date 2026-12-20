@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor' | 'supervisor';
+export type UserRole = 'admin' | 'college' | 'student' | 'stage_controller' | 'result_entry' | 'convenor' | 'supervisor' | 'food' | 'food_admin';
 
 export type CollegeType = 'wafy' | 'prof';
 

@@ -9,6 +9,8 @@ const ROUTE_ROLE_MAP: Record<string, string[]> = {
   '/result-entry': ['result_entry', 'admin'],
   '/convenor': ['convenor', 'admin'],
   '/supervisor': ['supervisor', 'admin'],
+  '/food/admin': ['food_admin', 'admin'],
+  '/food': ['food', 'food_admin', 'admin'],
 };
 
 const PROTECTED_PREFIXES = Object.keys(ROUTE_ROLE_MAP);
@@ -86,6 +88,14 @@ export async function proxy(request: NextRequest) {
 
   let userRole = profile?.role as string | undefined;
 
+  // Map dedicated Food Supply accounts by email if profiles row is not yet created
+  const lowerEmail = (user.email || '').toLowerCase();
+  if (lowerEmail === 'food@wafyfest.in') {
+    userRole = 'food';
+  } else if (lowerEmail === 'foodadmin@wafyfest.in') {
+    userRole = 'food_admin';
+  }
+
   // Fallback: match college coordinator by registered institutional email
   if (!userRole && user.email) {
     const { data: matchedCollege } = await supabase
@@ -119,6 +129,8 @@ export async function proxy(request: NextRequest) {
         result_entry: '/result-entry',
         convenor: '/convenor',
         supervisor: '/supervisor',
+        food: '/food',
+        food_admin: '/food/admin',
       };
       const redirectPath = roleRouteMap[userRole] || '/login';
 

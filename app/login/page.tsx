@@ -60,7 +60,9 @@ export default function LoginPage() {
     stage_controller: '/stage-controller',
     result_entry: '/result-entry',
     convenor: '/convenor',
-    supervisor: '/supervisor'
+    supervisor: '/supervisor',
+    food: '/food',
+    food_admin: '/food/admin',
   };
 
   const handleSignIn = async (e: React.FormEvent) => {

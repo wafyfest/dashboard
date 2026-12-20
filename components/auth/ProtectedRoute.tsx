@@ -33,7 +33,9 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
           stage_controller: '/stage-controller',
           result_entry: '/result-entry',
           convenor: '/convenor',
-          supervisor: '/supervisor'
+          supervisor: '/supervisor',
+          food: '/food',
+          food_admin: '/food/admin'
         };
         router.replace(routeMap[currentRole] || '/login');
       }
