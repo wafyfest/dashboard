@@ -5,6 +5,7 @@ import './globals.css';
 import { FestProvider } from '@/lib/context/FestContext';
 import AnalyticsTracker from '@/components/analytics/AnalyticsTracker';
 import { ThemedAlertProvider } from '@/components/ui/ThemedAlertProvider';
+import { PwaInstallRegistrar } from '@/components/pwa/PwaInstallRegistrar';
 
 const cormorantGaramond = Cormorant_Garamond({
   subsets: ['latin'],
@@ -131,6 +132,7 @@ export default function RootLayout({
           }}
         />
         <AnalyticsTracker />
+        <PwaInstallRegistrar />
         <FestProvider>
           <ThemedAlertProvider>
             {children}

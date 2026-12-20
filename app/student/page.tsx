@@ -12,6 +12,7 @@ import {
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
 import { StudentView, StudentTab } from '@/components/roles/StudentView';
+import { StudentPwaInstallPrompt } from '@/components/student/StudentPwaInstallPrompt';
 
 const VALID_TABS: StudentTab[] = ['dashboard', 'schedule', 'my_results', 'results', 'pass'];
 
@@ -88,6 +89,7 @@ function StudentPageInner() {
       <div className="max-w-7xl mx-auto space-y-4 pb-24 md:pb-6">
         <StudentView activeTab={activeTab} onTabChange={handleTabChange} />
       </div>
+      <StudentPwaInstallPrompt />
     </DashboardLayout>
   );
 }
