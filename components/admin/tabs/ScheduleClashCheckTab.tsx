@@ -546,7 +546,7 @@ export function ScheduleClashCheckTab({
   const getPhaseKey = (item: Item | null): string => {
     if (!item) return '';
     const p = (item.phase || item.category || '').toLowerCase().trim();
-    if (!p) return 'general';
+    if (!p || p === 'gen' || p === 'general') return 'general';
     if (p.includes('found') || p === 'fd') return 'foundation';
     if (p.includes('thamheed') || p === 'th') return 'thamheediyya';
     if (p.includes('aliya') || p === 'al') return 'aliya';
@@ -633,17 +633,22 @@ export function ScheduleClashCheckTab({
 
     const baseId = Number(universalBaseItem.item_id || universalBaseItem.id);
     const basePhaseKey = getPhaseKey(universalBaseItem);
+    const isBaseGeneral = basePhaseKey === 'general';
     const baseSchedule = scheduleByItemIdMap.get(baseId);
     const baseTiming = resolveItemScheduleTiming(universalBaseItem, baseSchedule);
     const baseStudents = enrolledStudentsByItem.get(baseId);
 
-    const samePhaseItems = items.filter(item => {
+    const comparableItems = items.filter(item => {
       const itmId = Number(item.item_id || item.id);
       if (itmId === baseId) return false;
-      return getPhaseKey(item) === basePhaseKey;
+      // General-phase items can share participants across phases, so compare against all items;
+      // other phases compare against their own phase plus General items.
+      if (isBaseGeneral) return true;
+      const targetPhaseKey = getPhaseKey(item);
+      return targetPhaseKey === basePhaseKey || targetPhaseKey === 'general';
     });
 
-    const rows = samePhaseItems.map(targetItem => {
+    const rows = comparableItems.map(targetItem => {
       const targetId = Number(targetItem.item_id || targetItem.id);
       const targetSchedule = scheduleByItemIdMap.get(targetId);
       const targetTiming = resolveItemScheduleTiming(targetItem, targetSchedule);
@@ -747,6 +752,8 @@ export function ScheduleClashCheckTab({
     return {
       baseItem: universalBaseItem,
       baseId,
+      basePhaseKey,
+      isBaseGeneral,
       baseSchedule,
       baseTiming,
       totalEnrolledBase: baseStudents ? baseStudents.size : 0,
@@ -779,13 +786,14 @@ export function ScheduleClashCheckTab({
         const code = (row.targetItem.item_code || row.targetItem.code || '').toLowerCase();
         const name = (row.targetItem.name_eng || row.targetItem.name || '').toLowerCase();
         const nameMal = (row.targetItem.name_mal || '').toLowerCase();
+        const phase = (row.targetItem.phase || row.targetItem.category || 'General').toLowerCase();
         const stage = row.targetTiming.stageName.toLowerCase();
         const matchStudent = row.commonStudents.some(s =>
           s.name.toLowerCase().includes(q) ||
           s.chestNo.toLowerCase().includes(q) ||
           (s.cicNo ? String(s.cicNo).toLowerCase().includes(q) : false)
         );
-        if (!code.includes(q) && !name.includes(q) && !nameMal.includes(q) && !stage.includes(q) && !matchStudent) {
+        if (!code.includes(q) && !name.includes(q) && !nameMal.includes(q) && !phase.includes(q) && !stage.includes(q) && !matchStudent) {
           return false;
         }
       }
@@ -1313,11 +1321,15 @@ export function ScheduleClashCheckTab({
                 <CardTitle className="font-heading font-extrabold text-base text-[var(--text-primary)] flex items-center gap-2">
                   <span>Universal Phase Clash Comparison</span>
                   <Badge variant="outline" className="text-[10px] font-mono border-indigo-500/30 text-indigo-400 bg-indigo-500/10">
-                    All Same-Phase Events
+                    {universalComparisonData
+                      ? universalComparisonData.isBaseGeneral
+                        ? 'All Phases (General)'
+                        : 'Same Phase + General'
+                      : 'Same Phase & General'}
                   </Badge>
                 </CardTitle>
                 <CardDescription className="text-xs text-[var(--text-muted)] font-sans mt-0.5">
-                  Select an event to compare it against every other event in the exact same phase, displaying exact shared student conflict counts and schedule overlaps.
+                  Select an event to compare it against same-phase and General events (General events compare against all phases), displaying exact shared student conflict counts and schedule overlaps.
                 </CardDescription>
               </div>
             </div>
@@ -1342,7 +1354,7 @@ export function ScheduleClashCheckTab({
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-heading font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
-                      <span>Select Target Event to Check Against Same Phase</span>
+                      <span>Select Target Event to Compare</span>
                     </label>
                     {universalBaseItem && (
                       <CategoryBadge category={universalBaseItem.phase || universalBaseItem.category} />
@@ -1417,7 +1429,9 @@ export function ScheduleClashCheckTab({
                       {universalComparisonData.rows.length}
                     </div>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      In {(universalComparisonData.baseItem.phase || universalComparisonData.baseItem.category || 'General').replace(/_/g, ' ')} phase
+                      {universalComparisonData.isBaseGeneral
+                        ? 'Across all phases (General check)'
+                        : `In ${(universalComparisonData.baseItem.phase || universalComparisonData.baseItem.category || 'General').replace(/_/g, ' ')} + General`}
                     </span>
                   </div>
 
@@ -1464,7 +1478,7 @@ export function ScheduleClashCheckTab({
                     <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      placeholder="Filter phase events or student name..."
+                      placeholder="Filter events, phase, or student name..."
                       value={universalSearchQuery}
                       onChange={e => setUniversalSearchQuery(e.target.value)}
                       className="w-full h-8 pl-8 pr-7 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-indigo-500/60"
@@ -1528,10 +1542,10 @@ export function ScheduleClashCheckTab({
                   </div>
                 </div>
 
-                {/* Same-Phase Events Comparison Table */}
+                {/* Comparable Events Comparison Table */}
                 {filteredUniversalRows.length === 0 ? (
                   <div className="p-6 rounded-xl border border-dashed border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
-                    No events in this phase match your current filter criteria.
+                    No comparable events match your current filter criteria.
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -1565,8 +1579,9 @@ export function ScheduleClashCheckTab({
                                 }`}
                               >
                                 <TableCell>
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-mono font-bold text-indigo-400 shrink-0">{code}</span>
+                                    <CategoryBadge category={row.targetItem.phase || row.targetItem.category || 'General'} size="sm" />
                                     <Badge variant="outline" className="text-[10px] font-mono shrink-0">
                                       {row.targetItem.point_type === 'group' || row.targetItem.item_type === 'Group' ? 'Group' : 'Single'}
                                     </Badge>
@@ -1737,10 +1752,10 @@ export function ScheduleClashCheckTab({
               <div className="p-6 rounded-xl border border-dashed border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)] space-y-1">
                 <Layers className="w-5 h-5 mx-auto text-[var(--text-muted)] opacity-60" />
                 <p className="font-heading font-semibold text-[var(--text-secondary)]">
-                  Select an Event above to view its universal clash matrix across the same phase.
+                  Select an Event above to view its universal clash matrix.
                 </p>
                 <p>
-                  All events belonging to that phase will be listed with shared student conflict counts and timing overlap status.
+                  Same-phase and General events will be listed with shared student conflict counts and timing overlap status (General events compare against all phases).
                 </p>
               </div>
             )}
