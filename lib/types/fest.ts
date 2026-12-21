@@ -688,12 +688,38 @@ export function getDefaultModalPhaseFilter(
   return itemKey === 'SPECIAL_FOUNDATION' ? 'Foundation' : itemCatOrPhase;
 }
 
+/**
+ * College-specific event allowlist overrides.
+ * College 115 (Wafy Campus, Thiruvallur) is restricted exclusively to these 15 events:
+ * - Onstage Foundation (9): FN001, FN003, FN004, FN005, FN008, FN010, FN011, FN012, FN013
+ * - Offstage Foundation (4): FF017, FF019, FF021, FF022
+ * - Special (2): SE092 (Expo), SE093 (Live Art)
+ */
+export const COLLEGE_ALLOWED_ITEM_IDS: Record<number, ReadonlySet<number>> = {
+  115: new Set([1, 3, 4, 5, 8, 10, 11, 12, 13, 17, 19, 21, 22, 92, 93]),
+};
+
+export function isItemAllowedForCollegeOverride(
+  collegeAfflNo: number | string | null | undefined,
+  itemId: number | string | null | undefined
+): boolean {
+  if (collegeAfflNo == null || itemId == null) return true;
+  const allowlist = COLLEGE_ALLOWED_ITEM_IDS[Number(collegeAfflNo)];
+  if (!allowlist) return true;
+  return allowlist.has(Number(itemId));
+}
+
 export function isItemEligibleForCollege(
   item: Item,
   students: Student[],
   college?: College,
   registeredItemIds?: Set<number | string>
 ): boolean {
+  const afflNo = college?.affl_no ?? students?.[0]?.college_affl_no;
+  if (!isItemAllowedForCollegeOverride(afflNo, item.item_id || item.id)) {
+    return false;
+  }
+
   if (registeredItemIds && (registeredItemIds.has(item.item_id) || registeredItemIds.has(item.id))) {
     return true;
   }

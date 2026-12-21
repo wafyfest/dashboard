@@ -48,7 +48,8 @@ import {
   getEventKind,
   DEFAULT_EVENT_DEADLINES,
   Topic,
-  isTopicOuted
+  isTopicOuted,
+  isItemAllowedForCollegeOverride
 } from '../types/fest';
 
 import {
@@ -647,8 +648,13 @@ class FestService {
             console.warn('Supabase sync error (registrations):', regErr.message);
             hasError = true;
           } else if (regData) {
+            const activeRole = this.isClient
+              ? window.localStorage.getItem('arts_fest_active_role')
+              : null;
+            const hideBlindCodes = activeRole === 'college';
             const normalizedData = regData.map((r: Record<string, any>) => ({
               ...r,
+              ...(hideBlindCodes ? { code_letter: null, round2_code_letter: null } : {}),
               college_affl_no: Number(r.college_affl_no),
               item_id: r.item_id != null ? Number(r.item_id) : null,
               cic_no: r.cic_no ? Number(r.cic_no) : undefined,
@@ -1142,7 +1148,7 @@ class FestService {
             syncBlockedStudents(),
             syncAnnouncements(),
             syncTopics(),
-            syncCodeLetters(),
+            ...(activeRole !== 'college' ? [syncCodeLetters()] : []),
             syncPreFest(),
           ]);
         }
@@ -1530,6 +1536,18 @@ class FestService {
         canRegister: false,
         lockType: 'admin_locked',
         reason: 'Registration Locked by Administration',
+        isFinePeriod: false,
+        isSuperFinePeriod: false,
+        fineAmount: 0,
+        tier: 'closed',
+      };
+    }
+
+    if (!isItemAllowedForCollegeOverride(college.affl_no, item.item_id)) {
+      return {
+        canRegister: false,
+        lockType: 'admin_locked',
+        reason: 'Event not permitted for this college',
         isFinePeriod: false,
         isSuperFinePeriod: false,
         fineAmount: 0,
@@ -3412,6 +3430,10 @@ class FestService {
     const item = this.getItem(itemIdOrCode);
     if (!college || !item) return { success: false, error: 'College or event not found' };
 
+    if (!isItemAllowedForCollegeOverride(college.affl_no, item.item_id)) {
+      return { success: false, error: `Event ${item.item_code || item.item_id} is not permitted for College #${college.affl_no}.` };
+    }
+
     if (!bypassDeadline) {
       const check = this.isRegistrationOpen(college.affl_no, item.item_id);
       if (!check.canRegister) {
@@ -3661,6 +3683,10 @@ class FestService {
     const college = this.getCollege(collegeAfflNoOrId);
     const item = this.getItem(itemIdOrCode);
     if (!college || !item) return { success: false, error: 'College or event not found' };
+
+    if (!isItemAllowedForCollegeOverride(college.affl_no, item.item_id)) {
+      return { success: false, error: `Event ${item.item_code || item.item_id} is not permitted for College #${college.affl_no}.` };
+    }
 
     if (supabase) {
       try {

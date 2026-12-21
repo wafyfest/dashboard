@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { assertStageControllerAccess } from '@/lib/stageSession';
 import { evaluateEventDeadlineSetting } from '@/lib/utils/istDate';
-import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent, getEventKind } from '@/lib/types/fest';
+import { EventDeadlineSetting, isSpecialGroupEvent, isNoLinkScreeningEvent, getEventKind, isItemAllowedForCollegeOverride } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,7 +53,15 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ registrations: allData });
+    const sanitized = auth.role === 'college'
+      ? allData.map(({ code_letter: _cl, round2_code_letter: _r2cl, ...rest }) => ({
+          ...rest,
+          code_letter: null,
+          round2_code_letter: null,
+        }))
+      : allData;
+
+    return NextResponse.json({ registrations: sanitized });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to fetch registrations' }, { status: 500 });
   }
@@ -635,6 +643,13 @@ export async function POST(req: NextRequest) {
       const dbClient = (auth as any).sessionDb || auth.db;
 
       if (action === 'register') {
+        if (!isItemAllowedForCollegeOverride(collegeAfflNo, itemId)) {
+          return NextResponse.json(
+            { error: `Event ${eventRes.data.item_code || itemId} is not permitted for College #${collegeAfflNo}.` },
+            { status: 403 }
+          );
+        }
+
         let chestNos = Array.isArray(body?.chestNos)
           ? body.chestNos.map((c: unknown) => String(c ?? '').trim()).filter(Boolean)
           : [];
