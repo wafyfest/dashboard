@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 interface CodeLetterWheelProps {
   availableLetters: string[];
   disabled?: boolean;
-  onSpinDraw: () => Promise<string | null>;
+  onSpinDraw: (chosenLetter: string) => Promise<string | null>;
   onRevealComplete: (codeLetter: string) => void;
 }
 
@@ -63,7 +63,7 @@ export function CodeLetterWheel({
   );
 
   const [reelItems, setReelItems] = useState<string[]>(() => buildUnpredictableReel(letters));
-  const [phase, setPhase] = useState<'idle' | 'requesting' | 'sliding' | 'revealed'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'sliding' | 'revealed'>('idle');
   const [offsetX, setOffsetX] = useState(0);
   const [wonLetter, setWonLetter] = useState<string | null>(null);
   const [targetTileIdx, setTargetTileIdx] = useState<number | null>(null);
@@ -85,34 +85,24 @@ export function CodeLetterWheel({
 
   const handleDraw = async () => {
     if (disabled || phase !== 'idle') return;
-    setPhase('requesting');
 
-    const assigned = await onSpinDraw();
-    if (!assigned) {
-      setPhase('idle');
-      return;
-    }
-
-    const cleanAssigned = assigned.trim().toUpperCase();
-    setWonLetter(cleanAssigned);
-
-    // Build a fresh cryptographically shuffled reel for this draw
+    // Pick a random candidate locally so the reel can animate in one seamless 1.2s curve
+    // while the server validates & locks the slot safely in the background.
+    const chosen = letters[cryptoRandomInt(letters.length)];
     const freshReel = buildUnpredictableReel(letters, 64);
-
-    // Pick a random landing slot in the final third of the reel (tiles 40..54)
     const minIdx = Math.min(40, Math.max(8, freshReel.length - 16));
     const maxIdx = Math.max(minIdx + 1, freshReel.length - 6);
     const landingTileIdx = minIdx + cryptoRandomInt(maxIdx - minIdx);
-    freshReel[landingTileIdx] = cleanAssigned;
-
-    setReelItems(freshReel);
-    setTargetTileIdx(landingTileIdx);
+    freshReel[landingTileIdx] = chosen;
 
     const viewportWidth = viewportRef.current?.clientWidth || 320;
     const targetCenter = landingTileIdx * STEP + TILE_W / 2;
-    const jitter = cryptoRandomInt(17) - 8; // -8px..+8px inside the center frame
+    const jitter = cryptoRandomInt(13) - 6;
     const finalOffset = viewportWidth / 2 - targetCenter + jitter;
 
+    setWonLetter(chosen);
+    setReelItems(freshReel);
+    setTargetTileIdx(landingTileIdx);
     setOffsetX(0);
     setPhase('sliding');
 
@@ -122,21 +112,26 @@ export function CodeLetterWheel({
       });
     });
 
-    timerRef.current = setTimeout(() => {
-      setPhase('revealed');
-      import('canvas-confetti')
-        .then(mod => {
-          const confetti = mod.default;
-          confetti({
-            particleCount: 70,
-            spread: 65,
-            origin: { y: 0.55 },
-            colors: ['#f59e0b', '#fbbf24', '#10b981', '#ffffff'],
-          });
-        })
-        .catch(() => {});
-      onRevealComplete(cleanAssigned);
-    }, 2500);
+    // Fire server draw in the background; reveal immediately when the 2s spin completes
+    void onSpinDraw(chosen);
+    await new Promise<void>(resolve => {
+      timerRef.current = setTimeout(resolve, 2000);
+    });
+
+    setWonLetter(chosen);
+    setPhase('revealed');
+    import('canvas-confetti')
+      .then(mod => {
+        const confetti = mod.default;
+        confetti({
+          particleCount: 70,
+          spread: 65,
+          origin: { y: 0.55 },
+          colors: ['#f59e0b', '#fbbf24', '#10b981', '#ffffff'],
+        });
+      })
+      .catch(() => {});
+    onRevealComplete(chosen);
   };
 
   return (
@@ -178,7 +173,7 @@ export function CodeLetterWheel({
               transform: `translate3d(${offsetX}px, 0, 0)`,
               transition:
                 phase === 'sliding'
-                  ? 'transform 2.4s cubic-bezier(0.08, 0.85, 0.16, 1)'
+                  ? 'transform 2s cubic-bezier(0.08, 0.85, 0.16, 1)'
                   : 'none',
             }}
           >
@@ -211,10 +206,10 @@ export function CodeLetterWheel({
         className="w-full font-bold text-xs gap-2 cursor-pointer"
         title={disabled ? 'Mark participant Present first' : 'Slide letters and draw a random code letter'}
       >
-        {phase === 'requesting' || phase === 'sliding' ? (
+        {phase === 'sliding' ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
-            <span>{phase === 'requesting' ? 'Preparing Draw...' : 'Sliding Letters...'}</span>
+            <span>Drawing...</span>
           </>
         ) : phase === 'revealed' && wonLetter ? (
           <span>Code Letter &ldquo;{wonLetter}&rdquo; Allotted!</span>
@@ -236,14 +231,9 @@ export function CodeLetterWheel({
             </span>
           </p>
         )}
-        {phase === 'requesting' && (
-          <p className="text-[11px] font-semibold text-[var(--f-saffron-text)]">
-            Locking server draw...
-          </p>
-        )}
         {phase === 'sliding' && (
           <p className="text-[11px] font-semibold text-[var(--f-saffron-text)] animate-pulse">
-            Sliding through available letters...
+            Drawing code letter...
           </p>
         )}
         {phase === 'revealed' && wonLetter && (

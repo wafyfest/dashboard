@@ -48,6 +48,11 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
   const [editingStageCode, setEditingStageCode] = useState<Record<number, string>>({});
   const [copiedStage, setCopiedStage] = useState<number | null>(null);
   const [savingStageCode, setSavingStageCode] = useState<number | null>(null);
+  const [masterCode, setMasterCode] = useState<string>('');
+  const [hasMasterCodeColumn, setHasMasterCodeColumn] = useState(true);
+  const [editingMasterCode, setEditingMasterCode] = useState<string | null>(null);
+  const [copiedMaster, setCopiedMaster] = useState(false);
+  const [savingMasterCode, setSavingMasterCode] = useState(false);
 
   useEffect(() => {
     if (currentRole !== 'admin') return;
@@ -58,9 +63,40 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
           setStageCodes(data.stageCodes);
           setHasAccessCodeColumn(Boolean(data.hasAccessCodeColumn));
         }
+        if (data?.masterCode) {
+          setMasterCode(data.masterCode);
+          setHasMasterCodeColumn(Boolean(data.hasMasterCodeColumn));
+        }
       })
       .catch(() => {});
   }, [currentRole, stages.length]);
+
+  const handleSaveMasterCode = async () => {
+    const code = (editingMasterCode ?? '').trim().toUpperCase();
+    if (code.length < 4) {
+      showToast('Master access code must be at least 4 characters');
+      return;
+    }
+    setSavingMasterCode(true);
+    try {
+      const res = await fetch('/api/stage-controller/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ action: 'update_master_code', accessCode: code }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast(json?.error || 'Failed to update master code');
+        return;
+      }
+      setMasterCode(code);
+      setEditingMasterCode(null);
+      showToast('Updated Master Stage Controller access code');
+    } finally {
+      setSavingMasterCode(false);
+    }
+  };
 
   const handleSaveStageCode = async (stageNumber: number) => {
     const code = (editingStageCode[stageNumber] ?? '').trim().toUpperCase();
@@ -817,6 +853,78 @@ export function EventsScheduleTab({ items, stages, schedules, onNavigateTab }: E
             </CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {masterCode && (
+              <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2 sm:col-span-2 lg:col-span-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                      Master Stage Controller (All Stages)
+                    </span>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Grants access to view and manage every stage from the Stage Controller portal.
+                    </p>
+                  </div>
+                  <Badge variant="saffron" size="sm" className="font-mono text-[10px]">
+                    ALL STAGES
+                  </Badge>
+                </div>
+                {editingMasterCode !== null ? (
+                  <div className="flex items-center gap-1.5 max-w-xs">
+                    <input
+                      type="text"
+                      value={editingMasterCode}
+                      onChange={e => setEditingMasterCode(e.target.value.toUpperCase())}
+                      className="w-full px-2 py-1 text-xs font-mono uppercase rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                    />
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="saffron"
+                      disabled={savingMasterCode}
+                      onClick={handleSaveMasterCode}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setEditingMasterCode(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <code className="text-xs font-mono font-bold text-[var(--f-saffron-text)] bg-[var(--bg-page)] px-2.5 py-1 rounded-lg border border-[var(--border-subtle)]">
+                      {masterCode}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(masterCode);
+                        setCopiedMaster(true);
+                        setTimeout(() => setCopiedMaster(false), 1500);
+                      }}
+                      title="Copy master access code"
+                      className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      {copiedMaster ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                    {hasMasterCodeColumn && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingMasterCode(masterCode)}
+                        title="Edit master access code"
+                        className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             {stageCodes.map(sc => {
               const draft = editingStageCode[sc.stage_number];
               const isEditing = draft !== undefined;

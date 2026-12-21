@@ -15,17 +15,18 @@ async function syncRegistrationCodeLetter(
   codeField: 'code_letter' | 'round2_code_letter',
   codeLetter: string | null
 ): Promise<string | null> {
-  const { error: regErr } = await db
-    .from('registrations')
-    .update({ [codeField]: codeLetter })
-    .match({ item_id: itemId, chest_no: chestNo });
+  const [{ error: regErr }, { error: lateErr }] = await Promise.all([
+    db
+      .from('registrations')
+      .update({ [codeField]: codeLetter })
+      .match({ item_id: itemId, chest_no: chestNo }),
+    db
+      .from('late_registrations')
+      .update({ [codeField]: codeLetter })
+      .match({ item_id: itemId, chest_no: chestNo }),
+  ]);
 
   if (regErr) return regErr.message;
-
-  const { error: lateErr } = await db
-    .from('late_registrations')
-    .update({ [codeField]: codeLetter })
-    .match({ item_id: itemId, chest_no: chestNo });
 
   // Ignore missing optional column on late_registrations
   if (lateErr && !lateErr.message?.includes(codeField)) {
@@ -62,25 +63,31 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Invalid code letter assignment payload.' }, { status: 400 });
       }
 
-      // Fetch existing code_letters, registrations, and late_registrations for this item & round
+      // Fetch existing code_letters, registrations, late_registrations, and event metadata in parallel
       const [
         { data: existingCodes, error: codesErr },
         { data: itemRegs, error: regsErr },
         { data: lateRegs },
+        { data: eventMeta },
       ] = await Promise.all([
-        auth.db.from('code_letters').select('chest_no, code_letter').eq('item_id', itemId).eq('round', round),
+        auth.db.from('code_letters').select('chest_no, college_affl_no, code_letter').eq('item_id', itemId).eq('round', round),
         auth.db
           .from('registrations')
           .select(
             round === 2
-              ? 'chest_no, round2_code_letter, round2_qualified, round2_attendance_status'
-              : 'chest_no, code_letter, round2_qualified, screening_status, attendance_status'
+              ? 'chest_no, college_affl_no, round2_code_letter, round2_qualified, round2_attendance_status'
+              : 'chest_no, college_affl_no, code_letter, round2_qualified, screening_status, attendance_status'
           )
           .eq('item_id', itemId),
         auth.db
           .from('late_registrations')
-          .select(round === 2 ? 'chest_no, round2_qualified, round2_attendance_status' : 'chest_no, round2_qualified, attendance_status')
+          .select(round === 2 ? 'chest_no, college_affl_no, round2_qualified, round2_attendance_status' : 'chest_no, college_affl_no, round2_qualified, screening_status, attendance_status')
           .eq('item_id', itemId),
+        auth.db
+          .from('events')
+          .select('point_type, item_type, is_screening')
+          .eq('item_id', itemId)
+          .maybeSingle(),
       ]);
 
       if (codesErr) return NextResponse.json({ error: codesErr.message }, { status: 500 });
@@ -135,9 +142,21 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Compute pool strictly from Present participants count in this round to avoid letter wastage
-      const presentCount = allParticipantRegs.filter((r: any) => r[attField] === 'present').length;
-      const poolSize = Math.max(presentCount, 1);
+      const isGroupEvent = eventMeta?.point_type === 'group' || eventMeta?.item_type === 'Group';
+      const isScreening = Boolean(eventMeta?.is_screening);
+
+      // Pool size: minimum 8 letters (A-H), incremented if total participants/colleges > 8 (not bound to present count)
+      const scopedForPool = isScreening && round === 1
+        ? allParticipantRegs.filter((r: any) => String(r.screening_status || '').trim().toLowerCase() === 'qualified')
+        : allParticipantRegs;
+      const uniqueParticipantKeys = new Set<string>();
+      for (const r of scopedForPool) {
+        const key = isGroupEvent && r.college_affl_no != null
+          ? `col-${r.college_affl_no}`
+          : (String(r.chest_no ?? '').trim().toUpperCase() || `col-${r.college_affl_no}`);
+        uniqueParticipantKeys.add(key);
+      }
+      const poolSize = Math.max(8, uniqueParticipantKeys.size);
 
       const toLetter = (idx: number): string => {
         if (idx < 26) return String.fromCharCode(65 + idx);
@@ -179,28 +198,31 @@ export async function POST(req: NextRequest) {
         codeLetter = available[randomInt(available.length)];
       }
 
-      const { error: delErr } = await auth.db
-        .from('code_letters')
-        .delete()
-        .match({ item_id: itemId, chest_no: chestNo, round });
+      if (isManual) {
+        const { error: delErr } = await auth.db
+          .from('code_letters')
+          .delete()
+          .match({ item_id: itemId, chest_no: chestNo, round });
 
-      if (delErr) {
-        return NextResponse.json({ error: delErr.message }, { status: 500 });
+        if (delErr) {
+          return NextResponse.json({ error: delErr.message }, { status: 500 });
+        }
       }
 
-      const { error: insErr } = await auth.db.from('code_letters').insert({
-        item_id: itemId,
-        college_affl_no: collegeAfflNo,
-        chest_no: chestNo,
-        code_letter: codeLetter,
-        round,
-      });
+      const [{ error: insErr }, syncErr] = await Promise.all([
+        auth.db.from('code_letters').insert({
+          item_id: itemId,
+          college_affl_no: collegeAfflNo,
+          chest_no: chestNo,
+          code_letter: codeLetter,
+          round,
+        }),
+        syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, codeLetter),
+      ]);
 
       if (insErr) {
         return NextResponse.json({ error: insErr.message }, { status: 500 });
       }
-
-      const syncErr = await syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, codeLetter);
       if (syncErr) {
         return NextResponse.json({ error: syncErr }, { status: 500 });
       }
@@ -270,17 +292,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'chestNo is required.' }, { status: 400 });
       }
 
-      const { error: delErr } = await auth.db
-        .from('code_letters')
-        .delete()
-        .match({ item_id: itemId, chest_no: chestNo, round });
+      const codeField = round === 2 ? 'round2_code_letter' : 'code_letter';
+      const [{ error: delErr }, syncErr] = await Promise.all([
+        auth.db
+          .from('code_letters')
+          .delete()
+          .match({ item_id: itemId, chest_no: chestNo, round }),
+        syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, null),
+      ]);
 
       if (delErr) {
         return NextResponse.json({ error: delErr.message }, { status: 500 });
       }
-
-      const codeField = round === 2 ? 'round2_code_letter' : 'code_letter';
-      const syncErr = await syncRegistrationCodeLetter(auth.db, itemId, chestNo, codeField, null);
       if (syncErr) {
         return NextResponse.json({ error: syncErr }, { status: 500 });
       }

@@ -3,8 +3,10 @@ import { requireServerRole } from '@/lib/serverAuth';
 import {
   STAGE_TOKEN_COOKIE,
   STAGE_SESSION_MAX_AGE_SEC,
+  MASTER_STAGE_NUMBER,
   getAssignedStageForUser,
   getDefaultStageAccessCode,
+  getDefaultMasterStageAccessCode,
   signStageToken,
   verifyStageToken,
 } from '@/lib/stageSession';
@@ -47,6 +49,29 @@ async function loadStagesWithAccessCodes(db: any): Promise<{
   return { stages: rows, hasAccessCodeColumn: true };
 }
 
+async function loadMasterAccessCode(db: any): Promise<{
+  masterCode: string;
+  hasMasterCodeColumn: boolean;
+}> {
+  const res = await db
+    .from('fest_settings')
+    .select('master_stage_access_code')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (res.error?.message?.includes('master_stage_access_code')) {
+    return { masterCode: getDefaultMasterStageAccessCode(), hasMasterCodeColumn: false };
+  }
+
+  const raw = res.data?.master_stage_access_code;
+  const masterCode =
+    raw && String(raw).trim()
+      ? String(raw).trim().toUpperCase()
+      : getDefaultMasterStageAccessCode();
+
+  return { masterCode, hasMasterCodeColumn: true };
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireServerRole(['stage_controller', 'admin', 'result_entry']);
   if (!auth.ok) return auth.response;
@@ -65,11 +90,18 @@ export async function GET(req: NextRequest) {
     const includeCodes = new URL(req.url).searchParams.get('includeCodes') === '1';
     let stageCodes: Array<{ id: string; stage_number: number; name: string; access_code: string }> | undefined;
     let hasAccessCodeColumn = true;
+    let masterCode: string | undefined;
+    let hasMasterCodeColumn = true;
 
     if (includeCodes && auth.role === 'admin') {
-      const loaded = await loadStagesWithAccessCodes(auth.db);
+      const [loaded, masterLoaded] = await Promise.all([
+        loadStagesWithAccessCodes(auth.db),
+        loadMasterAccessCode(auth.db),
+      ]);
       stageCodes = loaded.stages;
       hasAccessCodeColumn = loaded.hasAccessCodeColumn;
+      masterCode = masterLoaded.masterCode;
+      hasMasterCodeColumn = masterLoaded.hasMasterCodeColumn;
     }
 
     return NextResponse.json({
@@ -78,8 +110,9 @@ export async function GET(req: NextRequest) {
       isReadOnly: auth.role === 'result_entry',
       assignedStageNumber,
       verifiedStageNumber,
-      verifiedStageName: verifiedStageNumber ? token!.stageName : null,
-      ...(stageCodes ? { stageCodes, hasAccessCodeColumn } : {}),
+      isMaster: verifiedStageNumber === MASTER_STAGE_NUMBER,
+      verifiedStageName: verifiedStageNumber !== null ? token!.stageName : null,
+      ...(stageCodes ? { stageCodes, hasAccessCodeColumn, masterCode, hasMasterCodeColumn } : {}),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to check stage verification.' }, { status: 500 });
@@ -134,6 +167,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, stageNumber, accessCode: newCode });
     }
 
+    if (action === 'update_master_code') {
+      const auth = await requireServerRole(['admin']);
+      if (!auth.ok) return auth.response;
+
+      const newCode = String(body?.accessCode ?? '').trim().toUpperCase();
+      if (newCode.length < 4) {
+        return NextResponse.json(
+          { error: 'Master access code must be at least 4 characters.' },
+          { status: 400 }
+        );
+      }
+
+      const { error } = await auth.db
+        .from('fest_settings')
+        .update({ master_stage_access_code: newCode })
+        .eq('id', 1);
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true, masterCode: newCode });
+    }
+
     if (action === 'verify') {
       const auth = await requireServerRole(['stage_controller', 'admin']);
       if (!auth.ok) return auth.response;
@@ -141,7 +198,7 @@ export async function POST(req: NextRequest) {
       const stageNumber = Number(body?.stageNumber);
       const accessCode = String(body?.accessCode ?? '').trim().toUpperCase();
 
-      if (!stageNumber || Number.isNaN(stageNumber) || !accessCode) {
+      if (Number.isNaN(stageNumber) || stageNumber < 0 || !accessCode) {
         return NextResponse.json(
           { error: 'Both Stage selection and Stage Access Code are required.' },
           { status: 400 }
@@ -151,9 +208,46 @@ export async function POST(req: NextRequest) {
       const assignedStageNumber = await getAssignedStageForUser(auth);
       if (assignedStageNumber !== null && stageNumber !== assignedStageNumber) {
         return NextResponse.json(
-          { error: `Forbidden: your account is restricted to Stage ${assignedStageNumber}.` },
+          {
+            error: `Forbidden: your account is restricted to ${
+              assignedStageNumber === MASTER_STAGE_NUMBER ? 'Master Controller' : `Stage ${assignedStageNumber}`
+            }.`,
+          },
           { status: 403 }
         );
+      }
+
+      if (stageNumber === MASTER_STAGE_NUMBER) {
+        const { masterCode } = await loadMasterAccessCode(auth.db);
+        if (accessCode !== masterCode.trim().toUpperCase()) {
+          return NextResponse.json(
+            { error: 'Invalid Master Stage Access Code. Please verify with the Fest Admin.' },
+            { status: 401 }
+          );
+        }
+
+        const token = signStageToken({
+          userId: auth.userId,
+          stageNumber: MASTER_STAGE_NUMBER,
+          stageName: 'Master Controller (All Stages)',
+        });
+
+        const res = NextResponse.json({
+          success: true,
+          verifiedStageNumber: MASTER_STAGE_NUMBER,
+          verifiedStageName: 'Master Controller (All Stages)',
+          isMaster: true,
+        });
+
+        res.cookies.set(STAGE_TOKEN_COOKIE, token, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: STAGE_SESSION_MAX_AGE_SEC,
+        });
+
+        return res;
       }
 
       const { stages } = await loadStagesWithAccessCodes(auth.db);

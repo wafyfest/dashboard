@@ -40,6 +40,44 @@ interface StageControllerResultViewProps {
   onSelectStageNumber?: (stageNumber: number | null) => void;
 }
 
+function dedupeStageRegistrations<T extends {
+  id?: string | number;
+  chest_no?: string | null;
+  college_affl_no?: number | string | null;
+  code_letter?: string | null;
+  round2_code_letter?: string | null;
+  attendance_status?: string | null;
+  screening_status?: string | null;
+}>(regs: T[], isGroupEvent: boolean = false): T[] {
+  const byKey = new Map<string, T>();
+  for (const reg of regs) {
+    const cleanChest = String(reg.chest_no ?? '').trim().toUpperCase();
+    const key = isGroupEvent && reg.college_affl_no != null
+      ? `col-${reg.college_affl_no}`
+      : (cleanChest || (reg.college_affl_no != null ? `col-${reg.college_affl_no}` : `id-${reg.id ?? byKey.size}`));
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, reg);
+      continue;
+    }
+    byKey.set(key, {
+      ...existing,
+      ...reg,
+      code_letter: existing.code_letter || reg.code_letter,
+      round2_code_letter: existing.round2_code_letter || reg.round2_code_letter,
+      attendance_status:
+        existing.attendance_status && existing.attendance_status !== 'pending'
+          ? existing.attendance_status
+          : reg.attendance_status,
+      screening_status:
+        String(existing.screening_status || '').trim().toLowerCase() === 'qualified'
+          ? existing.screening_status
+          : reg.screening_status || existing.screening_status,
+    });
+  }
+  return Array.from(byKey.values());
+}
+
 export function StageControllerResultView({
   selectedStageNumber: controlledStageNumber,
   onSelectStageNumber
@@ -55,10 +93,27 @@ export function StageControllerResultView({
   const allItems = useMemo(() => festService.getItems(), [refreshKey]);
   const allRegistrations = useMemo(() => festService.getRegistrations(), [refreshKey, eventDataVersion]);
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
-  const students = useMemo(() => festService.getStudents(), [refreshKey, eventDataVersion]);
+  const students = useMemo(() => festService.getStudents(), [refreshKey]);
   const codeLetters = useMemo(() => festService.getCodeLetters(), [refreshKey, eventDataVersion]);
-  const chestNosMapping = useMemo(() => festService.getChestNos(), [refreshKey, eventDataVersion]);
-  const submissions = useMemo(() => festService.getSubmissionEntries(), [refreshKey, eventDataVersion]);
+  const chestNosMapping = useMemo(() => festService.getChestNos(), [refreshKey]);
+  const submissions = useMemo(() => festService.getSubmissionEntries(), [refreshKey]);
+
+  const collegeMap = useMemo(
+    () => new Map(colleges.map(c => [Number(c.affl_no), c])),
+    [colleges]
+  );
+  const chestMappingByChest = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const cm of chestNosMapping as any[]) {
+      const ch = String(cm.chest_no ?? '').trim().toUpperCase();
+      if (ch) map.set(ch, cm);
+    }
+    return map;
+  }, [chestNosMapping]);
+
+  const [optimisticAttendance, setOptimisticAttendance] = useState<Record<string, AttendanceStatus>>({});
+  const [optimisticCodeLetters, setOptimisticCodeLetters] = useState<Record<string, string | null>>({});
+  const [poppingAttendance, setPoppingAttendance] = useState<string | null>(null);
 
   // Stage selection state (null = Outdoor / Off-Stage)
   const [internalStageNumber, setInternalStageNumber] = useState<number | null>(() => {
@@ -88,15 +143,21 @@ export function StageControllerResultView({
       return debateItems
         .map(item => {
           const existingSch = schedules.find(s => Number(s.item_id) === Number(item.item_id));
-          const rawRegs = allRegistrations.filter(r => Number(r.item_id) === Number(item.item_id));
+          const isGroup = item?.point_type === 'group' || item?.item_type === 'Group';
+          const rawRegs = dedupeStageRegistrations(
+            allRegistrations.filter(r => Number(r.item_id) === Number(item.item_id)),
+            isGroup
+          );
           const regs = isScreeningEvent(item)
-            ? rawRegs.filter(r => r.screening_status === 'qualified')
+            ? rawRegs.filter(r => String(r.screening_status || '').trim().toLowerCase() === 'qualified')
             : rawRegs;
           const itemCodeLetters = codeLetters.filter(cl => Number(cl.item_id) === Number(item.item_id));
           const allocatedCount = regs.filter(r => {
             const cleanChest = (r.chest_no || '').trim().toUpperCase();
             return Boolean(r.code_letter) || itemCodeLetters.some(cl => (cl.chest_no || '').trim().toUpperCase() === cleanChest);
           }).length;
+
+          const presentCount = regs.filter(r => r.attendance_status === 'present').length;
 
           return {
             ...(existingSch || {
@@ -111,6 +172,7 @@ export function StageControllerResultView({
             item,
             registrationsCount: regs.length,
             totalRegisteredCount: rawRegs.length,
+            presentCount,
             allocatedCount,
           };
         })
@@ -128,9 +190,13 @@ export function StageControllerResultView({
     return filteredSchedules
       .map(s => {
         const item = s.item || allItems.find(i => Number(i.item_id) === Number(s.item_id));
-        const rawRegs = allRegistrations.filter(r => Number(r.item_id) === Number(s.item_id));
+        const isGroup = item?.point_type === 'group' || item?.item_type === 'Group';
+        const rawRegs = dedupeStageRegistrations(
+          allRegistrations.filter(r => Number(r.item_id) === Number(s.item_id)),
+          isGroup
+        );
         const regs = isScreeningEvent(item)
-          ? rawRegs.filter(r => r.screening_status === 'qualified')
+          ? rawRegs.filter(r => String(r.screening_status || '').trim().toLowerCase() === 'qualified')
           : rawRegs;
         const itemCodeLetters = codeLetters.filter(cl => Number(cl.item_id) === Number(s.item_id));
         const allocatedCount = regs.filter(r => {
@@ -138,11 +204,14 @@ export function StageControllerResultView({
           return Boolean(r.code_letter) || itemCodeLetters.some(cl => (cl.chest_no || '').trim().toUpperCase() === cleanChest);
         }).length;
 
+        const presentCount = regs.filter(r => r.attendance_status === 'present').length;
+
         return {
           ...s,
           item,
           registrationsCount: regs.length,
           totalRegisteredCount: rawRegs.length,
+          presentCount,
           allocatedCount
         };
       })
@@ -159,7 +228,6 @@ export function StageControllerResultView({
 
   // Live per-event loading state
   const [isLoadingParticipants, setIsLoadingParticipants] = useState<boolean>(false);
-  const [showAllScreening, setShowAllScreening] = useState<boolean>(false);
   const [eventWorkflowTab, setEventWorkflowTab] = useState<'attendance' | 'code_letters'>('attendance');
   const [activeRound, setActiveRound] = useState<1 | 2>(1);
   const [showRound2Selector, setShowRound2Selector] = useState<boolean>(false);
@@ -174,6 +242,8 @@ export function StageControllerResultView({
     setActiveRound(1);
     setShowRound2Selector(false);
     setSwapCandidate(null);
+    setOptimisticAttendance({});
+    setOptimisticCodeLetters({});
   }, [selectedEventId]);
 
   // Fetch event-specific registrations, chest numbers, and code letters only when selectedEventId changes
@@ -200,58 +270,80 @@ export function StageControllerResultView({
     };
   }, [selectedEventId]);
 
+  const isSelectedGroupEvent =
+    selectedItem?.point_type === 'group' || selectedItem?.item_type === 'Group';
+
   const allEventRegistrations = useMemo(() => {
     if (!selectedEventId) return [];
-    return allRegistrations.filter(r => Number(r.item_id) === Number(selectedEventId));
-  }, [selectedEventId, allRegistrations]);
+    return dedupeStageRegistrations(
+      allRegistrations.filter(r => Number(r.item_id) === Number(selectedEventId)),
+      isSelectedGroupEvent
+    );
+  }, [selectedEventId, allRegistrations, isSelectedGroupEvent]);
 
   const screeningSummary = useMemo(() => {
     const total = allEventRegistrations.length;
-    const qualified = allEventRegistrations.filter(r => r.screening_status === 'qualified').length;
-    const eliminated = allEventRegistrations.filter(r => r.screening_status === 'eliminated').length;
+    const qualified = allEventRegistrations.filter(
+      r => String(r.screening_status || '').trim().toLowerCase() === 'qualified'
+    ).length;
+    const eliminated = allEventRegistrations.filter(
+      r => String(r.screening_status || '').trim().toLowerCase() === 'eliminated'
+    ).length;
     const pending = total - qualified - eliminated;
     return { total, qualified, eliminated, pending };
   }, [allEventRegistrations]);
 
-  // Registered participants for selected event (only Qualified finalists by default for screening events)
+  // Registered participants for selected event (strictly Qualified finalists only for screening events)
   const allRoundParticipants = useMemo(() => {
     if (!selectedEventId) return [];
     const screeningActive = isScreeningEvent(selectedItem);
-    const eventRegs = screeningActive && !showAllScreening
-      ? allEventRegistrations.filter(r => r.screening_status === 'qualified')
+    const eventRegs = screeningActive
+      ? allEventRegistrations.filter(
+          r => String(r.screening_status || '').trim().toLowerCase() === 'qualified'
+        )
       : allEventRegistrations;
 
     const isGroupItem =
       selectedItem?.point_type === 'group' ||
       selectedItem?.item_type === 'Group';
     const itemSubs = submissions.filter(s => Number(s.item_id) === Number(selectedEventId));
+    const eventCodeMap = new Map<string, string>();
+    const groupCodeMap = new Map<string, string>();
+    for (const cl of codeLetters) {
+      if (Number(cl.item_id) === Number(selectedEventId) && cl.code_letter) {
+        const roundNum = Number(cl.round || 1);
+        const clChest = (cl.chest_no || '').trim().toUpperCase();
+        if (clChest) {
+          eventCodeMap.set(`${roundNum}:${clChest}`, cl.code_letter);
+        }
+        if (cl.college_affl_no != null) {
+          groupCodeMap.set(`${roundNum}:col-${cl.college_affl_no}`, cl.code_letter);
+        }
+      }
+    }
 
     return eventRegs.map(reg => {
-      const col = colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
+      const col = collegeMap.get(Number(reg.college_affl_no));
       const stu = reg.student || findStudentByIdentifier(students, reg.cic_no || reg.chest_no, reg.college_affl_no);
       const cleanChest = (reg.chest_no || '').trim().toUpperCase();
-      const letterEntryR1 = codeLetters.find(
-        cl =>
-          Number(cl.item_id) === Number(selectedEventId) &&
-          Number(cl.round || 1) === 1 &&
-          (cl.chest_no || '').trim().toUpperCase() === cleanChest
-      );
-      const letterEntryR2 = codeLetters.find(
-        cl =>
-          Number(cl.item_id) === Number(selectedEventId) &&
-          Number(cl.round || 1) === 2 &&
-          (cl.chest_no || '').trim().toUpperCase() === cleanChest
-      );
-      const r1CodeLetter = reg.code_letter || letterEntryR1?.code_letter || null;
-      const r2CodeLetter = reg.round2_code_letter || letterEntryR2?.code_letter || null;
-      const r1Attendance: AttendanceStatus = reg.attendance_status || 'pending';
-      const r2Attendance: AttendanceStatus = reg.round2_attendance_status || 'pending';
+      const optCodeR1 = optimisticCodeLetters[`${selectedEventId}:${cleanChest}:1`];
+      const optCodeR2 = optimisticCodeLetters[`${selectedEventId}:${cleanChest}:2`];
+      const r1CodeLetter =
+        optCodeR1 !== undefined
+          ? optCodeR1
+          : (reg.code_letter || eventCodeMap.get(`1:${cleanChest}`) || (isGroupItem ? groupCodeMap.get(`1:col-${reg.college_affl_no}`) : undefined) || null);
+      const r2CodeLetter =
+        optCodeR2 !== undefined
+          ? optCodeR2
+          : (reg.round2_code_letter || eventCodeMap.get(`2:${cleanChest}`) || (isGroupItem ? groupCodeMap.get(`2:col-${reg.college_affl_no}`) : undefined) || null);
+      const optR1 = optimisticAttendance[`${selectedEventId}:${cleanChest}:1`];
+      const optR2 = optimisticAttendance[`${selectedEventId}:${cleanChest}:2`];
+      const r1Attendance: AttendanceStatus = optR1 ?? (reg.attendance_status || 'pending');
+      const r2Attendance: AttendanceStatus = optR2 ?? (reg.round2_attendance_status || 'pending');
       const round2Qualified = Boolean(reg.round2_qualified);
 
       // Chest mapping lookup for cic_no
-      const chestMapping = chestNosMapping.find(
-        (cm: any) => String(cm.chest_no ?? '').trim().toUpperCase() === cleanChest
-      );
+      const chestMapping = chestMappingByChest.get(cleanChest);
 
       // Submission / screening pre-fest link lookup
       const regCandidates = [
@@ -287,7 +379,7 @@ export function StageControllerResultView({
         submissionEntry
       };
     });
-  }, [selectedEventId, selectedItem, showAllScreening, effectiveRound, allEventRegistrations, colleges, students, codeLetters, chestNosMapping, submissions]);
+  }, [selectedEventId, selectedItem, effectiveRound, allEventRegistrations, collegeMap, students, codeLetters, chestMappingByChest, submissions, optimisticAttendance, optimisticCodeLetters]);
 
   const round2QualifiedCount = useMemo(
     () => allRoundParticipants.filter(p => p.round2Qualified).length,
@@ -347,33 +439,65 @@ export function StageControllerResultView({
     setTimeout(() => setActionErrorMessage(null), 4500);
   };
 
-  // Single participant code letter allocation via sliding letter picker
+  // Single participant code letter allocation via sliding letter picker (persists safely in background)
   const handleSpinDraw = async (chestNo: string, collegeAfflNo: number, chosenLetter?: string): Promise<string | null> => {
     if (!selectedEventId) return null;
     if (isReadOnlyViewer) {
       showErrorMessage('Read-only mode: Result Entry users cannot assign code letters.');
       return null;
     }
-    setIsProcessing(true);
+    const cleanChest = chestNo.trim().toUpperCase();
+    const optKey = `${selectedEventId}:${cleanChest}:${effectiveRound}`;
     try {
-      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound, chosenLetter);
+      const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound, chosenLetter, false);
       if (res.success && res.codeLetter) {
-        return res.codeLetter;
+        const serverLetter = res.codeLetter.trim().toUpperCase();
+        if (chosenLetter && serverLetter !== chosenLetter.trim().toUpperCase()) {
+          setOptimisticCodeLetters(prev => ({ ...prev, [optKey]: serverLetter }));
+          setVerifyingParticipant((prev: any) =>
+            prev && (prev.chestNo || '').trim().toUpperCase() === cleanChest
+              ? { ...prev, codeLetter: serverLetter }
+              : prev
+          );
+          showTemporaryMessage(`Updated Chest ${chestNo} to "${serverLetter}" (slot conflict resolved).`);
+        }
+        setEventDataVersion(v => v + 1);
+        return serverLetter;
       }
+      setOptimisticCodeLetters(prev => {
+        const next = { ...prev };
+        delete next[optKey];
+        return next;
+      });
+      setVerifyingParticipant((prev: any) =>
+        prev && (prev.chestNo || '').trim().toUpperCase() === cleanChest
+          ? { ...prev, codeLetter: null }
+          : prev
+      );
       showErrorMessage(res.error || 'Failed to assign code letter');
       return null;
     } catch (err: any) {
+      setOptimisticCodeLetters(prev => {
+        const next = { ...prev };
+        delete next[optKey];
+        return next;
+      });
+      setVerifyingParticipant((prev: any) =>
+        prev && (prev.chestNo || '').trim().toUpperCase() === cleanChest
+          ? { ...prev, codeLetter: null }
+          : prev
+      );
       showErrorMessage(err.message || 'Error assigning random code letter');
       return null;
-    } finally {
-      setIsProcessing(false);
     }
   };
 
   const handleWheelRevealComplete = (chestNo: string, codeLetter: string) => {
+    const cleanChest = chestNo.trim().toUpperCase();
+    const optKey = `${selectedEventId}:${cleanChest}:${effectiveRound}`;
+    setOptimisticCodeLetters(prev => ({ ...prev, [optKey]: codeLetter }));
     showTemporaryMessage(`Assigned${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter "${codeLetter}" to Chest ${chestNo}!`);
     setEventDataVersion(v => v + 1);
-    triggerRefresh();
     setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter } : null));
   };
 
@@ -392,9 +516,16 @@ export function StageControllerResultView({
     try {
       const res = await festService.assignRandomCodeLetter(selectedEventId, collegeAfflNo, chestNo, effectiveRound, clean);
       if (res.success && res.codeLetter) {
+        const cleanChest = chestNo.trim().toUpperCase();
+        const optKey = `${selectedEventId}:${cleanChest}:${effectiveRound}`;
+        setOptimisticCodeLetters(prev => {
+          if (!(optKey in prev)) return prev;
+          const next = { ...prev };
+          delete next[optKey];
+          return next;
+        });
         showTemporaryMessage(`Saved${isDebate ? ` Round ${effectiveRound}` : ''} Code Letter "${res.codeLetter}" for Chest ${chestNo}.`);
         setEventDataVersion(v => v + 1);
-        triggerRefresh();
         setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: res.codeLetter } : null));
       } else {
         showErrorMessage(res.error || 'Failed to save manual code letter');
@@ -406,47 +537,55 @@ export function StageControllerResultView({
     }
   };
 
-  // Mark participant attendance (present / absent / pending) for active round
+  // Mark participant attendance (present / absent / pending) with instant optimistic UI
   const handleMarkAttendance = async (chestNo: string, status: AttendanceStatus) => {
     if (!selectedEventId || !chestNo) return;
     if (isReadOnlyViewer) {
       showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
       return;
     }
-    setIsProcessing(true);
+    const cleanChest = chestNo.trim().toUpperCase();
+    const optKey = `${selectedEventId}:${cleanChest}:${effectiveRound}`;
+    const prevOpt = optimisticAttendance[optKey];
+
+    const popAction = status === 'absent' ? 'absent' : 'present';
+    const popId = `${cleanChest}:${popAction}`;
+    setPoppingAttendance(popId);
+    setTimeout(() => {
+      setPoppingAttendance(prev => (prev === popId ? null : prev));
+    }, 220);
+
+    setOptimisticAttendance(prev => ({ ...prev, [optKey]: status }));
+    setVerifyingParticipant((prev: any) =>
+      prev && (prev.chestNo || '').trim().toUpperCase() === cleanChest
+        ? { ...prev, attendanceStatus: status }
+        : prev
+    );
+
+    const label = status === 'present' ? 'Present' : status === 'absent' ? 'Absent' : 'Pending';
+    showTemporaryMessage(`Marked Chest ${chestNo} as ${label}${isDebate ? ` (Round ${effectiveRound})` : ''}.`);
+
     try {
       const res = await festService.updateRegistrationAttendance(selectedEventId, chestNo, status, effectiveRound);
       if (res.success) {
-        const label = status === 'present' ? 'Present' : status === 'absent' ? 'Absent' : 'Pending';
-        showTemporaryMessage(`Marked Chest ${chestNo} as ${label}${isDebate ? ` (Round ${effectiveRound})` : ''}.`);
         setEventDataVersion(v => v + 1);
-        setVerifyingParticipant((prev: any) =>
-          prev
-            ? {
-              ...prev,
-              attendanceStatus: status,
-              registration: {
-                ...prev.registration,
-                ...(effectiveRound === 2
-                  ? {
-                    round2_attendance_status: status,
-                    round2_attendance_marked_at: res.attendance_marked_at ?? null,
-                  }
-                  : {
-                    attendance_status: status,
-                    attendance_marked_at: res.attendance_marked_at ?? null,
-                  }),
-              },
-            }
-            : null
-        );
       } else {
+        setOptimisticAttendance(prev => {
+          const next = { ...prev };
+          if (prevOpt !== undefined) next[optKey] = prevOpt;
+          else delete next[optKey];
+          return next;
+        });
         showErrorMessage(res.error || 'Failed to update attendance');
       }
     } catch (err: any) {
+      setOptimisticAttendance(prev => {
+        const next = { ...prev };
+        if (prevOpt !== undefined) next[optKey] = prevOpt;
+        else delete next[optKey];
+        return next;
+      });
       showErrorMessage(err.message || 'Error updating attendance');
-    } finally {
-      setIsProcessing(false);
     }
   };
 
@@ -568,13 +707,21 @@ export function StageControllerResultView({
     }
   };
 
-  // Bulk mark attendance (e.g., Mark All Present or Mark Remaining Absent)
+  // Bulk mark attendance with instant optimistic UI
   const handleBulkMarkAttendance = async (chestNos: string[], status: AttendanceStatus, successMsg: string) => {
     if (!selectedEventId || chestNos.length === 0) return;
     if (isReadOnlyViewer) {
       showErrorMessage('Read-only mode: Result Entry users cannot modify attendance.');
       return;
     }
+    const cleanChests = chestNos.map(c => c.trim().toUpperCase()).filter(Boolean);
+    setOptimisticAttendance(prev => {
+      const next = { ...prev };
+      for (const ch of cleanChests) {
+        next[`${selectedEventId}:${ch}:${effectiveRound}`] = status;
+      }
+      return next;
+    });
     setIsProcessing(true);
     try {
       const res = await festService.bulkUpdateRegistrationAttendance(selectedEventId, chestNos, status, effectiveRound);
@@ -582,9 +729,11 @@ export function StageControllerResultView({
         showTemporaryMessage(successMsg);
         setEventDataVersion(v => v + 1);
       } else {
+        setOptimisticAttendance({});
         showErrorMessage(res.error || 'Failed to update attendance in bulk');
       }
     } catch (err: any) {
+      setOptimisticAttendance({});
       showErrorMessage(err.message || 'Error updating bulk attendance');
     } finally {
       setIsProcessing(false);
@@ -630,21 +779,35 @@ export function StageControllerResultView({
       confirmLabel: 'Reset Code Letter',
       tone: 'danger',
       onConfirm: async () => {
-        setIsProcessing(true);
+        const cleanChest = chestNo.trim().toUpperCase();
+        const optKey = `${selectedEventId}:${cleanChest}:${effectiveRound}`;
+        setOptimisticCodeLetters(prev => ({ ...prev, [optKey]: null }));
+        setVerifyingParticipant((prev: any) =>
+          prev && (prev.chestNo || '').trim().toUpperCase() === cleanChest
+            ? { ...prev, codeLetter: null }
+            : prev
+        );
+        showTemporaryMessage(`Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter for Chest ${chestNo}.`);
+
         try {
           const res = await festService.removeCodeLetter(selectedEventId, chestNo, effectiveRound);
           if (res.success) {
-            showTemporaryMessage(`Reset${isDebate ? ` Round ${effectiveRound}` : ''} code letter for Chest ${chestNo}.`);
-            triggerRefresh();
             setEventDataVersion(v => v + 1);
-            setVerifyingParticipant((prev: any) => (prev ? { ...prev, codeLetter: null } : null));
           } else {
+            setOptimisticCodeLetters(prev => {
+              const next = { ...prev };
+              delete next[optKey];
+              return next;
+            });
             showErrorMessage(res.error || 'Failed to reset code letter');
           }
         } catch (err: any) {
+          setOptimisticCodeLetters(prev => {
+            const next = { ...prev };
+            delete next[optKey];
+            return next;
+          });
           showErrorMessage(err.message || 'Error resetting code letter');
-        } finally {
-          setIsProcessing(false);
         }
       },
     });
@@ -716,9 +879,11 @@ export function StageControllerResultView({
     }
   }, [selectedEventId, isLoadingParticipants, effectiveRound]);
 
-  // Remaining unallocated letters for the Spin Wheel (sized strictly to Present participants, shuffled with no pattern)
+  const letterPoolSize = Math.max(8, eventParticipants.length);
+
+  // Remaining unallocated letters for the Spin Wheel (minimum 8 letters A-H, increments with participants)
   const availableLetters = useMemo(() => {
-    const poolSize = Math.max(presentCount, 1);
+    const poolSize = letterPoolSize;
     const used = new Set(
       eventParticipants
         .map(p => (p.codeLetter || '').trim().toUpperCase())
@@ -742,7 +907,7 @@ export function StageControllerResultView({
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     return pool;
-  }, [eventParticipants, presentCount]);
+  }, [eventParticipants, letterPoolSize]);
 
   // Check if an event has overrun its scheduled ending time
   const checkIsOverrun = (endingTime?: string | null, effectiveStatus?: string) => {
@@ -830,7 +995,108 @@ export function StageControllerResultView({
               </div>
             </CardHeader>
 
-            <CardContent className="p-0 overflow-x-auto">
+            <CardContent className="p-0">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                {stageSchedules.length === 0 ? (
+                  <div className="text-center py-10 px-4 text-[var(--text-muted)] text-sm font-sans">
+                    No events are currently scheduled for this stage in the schedule table.
+                  </div>
+                ) : (
+                  stageSchedules.map((sch, idx) => {
+                    const item = sch.item;
+                    const isComplete = sch.registrationsCount > 0 && sch.allocatedCount >= sch.registrationsCount;
+                    const effStatus = getEffectiveScheduleStatus(sch, nowMs);
+                    const isOverrun = checkIsOverrun(sch.ending, effStatus);
+
+                    return (
+                      <div
+                        key={sch.id}
+                        onClick={() => setSelectedEventId(Number(sch.item_id))}
+                        className="p-4 space-y-3 hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[11px] font-mono text-[var(--text-muted)]">#{idx + 1}</span>
+                              <span className="font-mono font-bold text-xs text-[var(--f-saffron-text)] bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-md">
+                                {item?.item_code || item?.code || `ITM-${sch.item_id}`}
+                              </span>
+                              <CategoryBadge category={item?.phase || item?.category || 'General'} />
+                            </div>
+                            <div className="font-heading font-bold text-sm text-[var(--text-primary)] leading-snug">
+                              {item?.name_eng || item?.name || 'Fest Event'}
+                            </div>
+                            {item?.name_mal && (
+                              <div className="text-[11px] font-sans text-[var(--text-muted)]">
+                                {item.name_mal}
+                              </div>
+                            )}
+                          </div>
+                          <div className="shrink-0 flex flex-col items-end gap-1">
+                            {sch.registrationsCount > 0 && (
+                              <Badge
+                                variant={sch.presentCount > 0 ? 'success' : 'outline'}
+                                size="sm"
+                                className="font-mono font-bold text-[10px]"
+                              >
+                                {sch.presentCount}/{sch.registrationsCount} Present
+                              </Badge>
+                            )}
+                            {sch.registrationsCount === 0 ? (
+                              <span className="text-[11px] text-[var(--text-muted)] font-mono">0/0</span>
+                            ) : isComplete ? (
+                              <Badge variant="saffron" size="sm" className="font-mono font-bold text-[10px]">
+                                {sch.allocatedCount}/{sch.registrationsCount} Codes
+                              </Badge>
+                            ) : sch.allocatedCount > 0 ? (
+                              <Badge variant="amber" size="sm" className="font-mono font-bold text-[10px]">
+                                {sch.allocatedCount}/{sch.registrationsCount} Codes
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" size="sm" className="text-[var(--text-muted)] font-mono font-bold text-[10px]">
+                                0/{sch.registrationsCount} Codes
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="text-xs font-mono text-[var(--text-secondary)] flex items-center gap-1.5 flex-wrap">
+                            <span>{formatDate(sch.starting)}</span>
+                            <span>·</span>
+                            <span className="font-semibold text-[var(--f-saffron-text)]">{formatTime(sch.starting)} - {formatTime(sch.ending)}</span>
+                            {isOverrun && (
+                              <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[9px] px-1 py-0 animate-pulse font-mono">
+                                OVERRUN
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                            <select
+                              value={effStatus}
+                              onChange={(e) => handleStatusChange(Number(sch.item_id), e.target.value)}
+                              disabled={isProcessing}
+                              className="text-xs font-heading font-semibold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none shadow-2xs"
+                            >
+                              {sch.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
+                              <option value="Upcoming">Upcoming</option>
+                              <option value="Starting_Soon">Starting Soon</option>
+                              <option value="Next_Item">Next Event</option>
+                              <option value="On_Going">On Going (Live)</option>
+                              <option value="Ended">Ended</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -921,27 +1187,35 @@ export function StageControllerResultView({
                                 <option value="On_Going">On Going (Live)</option>
                                 <option value="Ended">Ended</option>
                               </select>
-                              <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${sch.status_override ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25' : 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'}`}>
-                                {sch.status_override ? 'Manual' : 'Auto'}
-                              </span>
                             </div>
                           </TableCell>
                           <TableCell className="text-center">
-                            {sch.registrationsCount === 0 ? (
-                              <span className="text-[11px] text-[var(--text-muted)] font-mono">0/0</span>
-                            ) : isComplete ? (
-                              <Badge variant="saffron" size="sm" className="font-mono font-bold">
-                                {sch.allocatedCount}/{sch.registrationsCount}
-                              </Badge>
-                            ) : sch.allocatedCount > 0 ? (
-                              <Badge variant="amber" size="sm" className="font-mono font-bold">
-                                {sch.allocatedCount}/{sch.registrationsCount}
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" size="sm" className="text-[var(--text-muted)] font-mono font-bold">
-                                0/{sch.registrationsCount}
-                              </Badge>
-                            )}
+                            <div className="inline-flex flex-col items-center gap-1">
+                              {sch.registrationsCount > 0 && (
+                                <Badge
+                                  variant={sch.presentCount > 0 ? 'success' : 'outline'}
+                                  size="sm"
+                                  className="font-mono font-bold text-[10px]"
+                                >
+                                  {sch.presentCount}/{sch.registrationsCount} Present
+                                </Badge>
+                              )}
+                              {sch.registrationsCount === 0 ? (
+                                <span className="text-[11px] text-[var(--text-muted)] font-mono">0/0</span>
+                              ) : isComplete ? (
+                                <Badge variant="saffron" size="sm" className="font-mono font-bold">
+                                  {sch.allocatedCount}/{sch.registrationsCount} Codes
+                                </Badge>
+                              ) : sch.allocatedCount > 0 ? (
+                                <Badge variant="amber" size="sm" className="font-mono font-bold">
+                                  {sch.allocatedCount}/{sch.registrationsCount} Codes
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" size="sm" className="text-[var(--text-muted)] font-mono font-bold">
+                                  0/{sch.registrationsCount} Codes
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -949,6 +1223,7 @@ export function StageControllerResultView({
                   )}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -956,18 +1231,19 @@ export function StageControllerResultView({
 
       {/* VIEW 2: Selected Event Details & Code Letter Allotment Console */}
       {selectedEventId && selectedItem && (
-        <div className="space-y-6 animate-in fade-in duration-200">
+        <div className="space-y-3 sm:space-y-4 animate-in fade-in duration-200">
           {/* Back Navigation Bar */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <button
               onClick={() => setSelectedEventId(null)}
-              className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to {stageDisplayName}</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="sm:hidden">Back</span>
+              <span className="hidden sm:inline">Back to {stageDisplayName}</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={async () => {
@@ -990,11 +1266,12 @@ export function StageControllerResultView({
                   await downloadDebateAttendancePdf(selectedItem, rows);
                 }}
                 disabled={isLoadingParticipants || allRoundParticipants.length === 0}
-                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                 title="Download A4 Attendance & Code Letter PDF"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                <span>Attendance PDF</span>
+                <span className="sm:hidden">PDF</span>
+                <span className="hidden sm:inline">Attendance PDF</span>
               </button>
 
               <button
@@ -1008,45 +1285,45 @@ export function StageControllerResultView({
                   }
                 }}
                 disabled={isLoadingParticipants}
-                className="inline-flex items-center gap-2 text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-heading font-semibold text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-[var(--f-saffron)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] shadow-2xs transition-colors cursor-pointer"
                 title="Refresh participants and code letters"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoadingParticipants ? 'animate-spin text-[var(--f-saffron)]' : ''}`} />
-                <span>Refresh Roster</span>
+                <span className="sm:hidden">Refresh</span>
+                <span className="hidden sm:inline">Refresh Roster</span>
               </button>
             </div>
           </div>
 
           {/* Event Header Card */}
-          <div className="relative overflow-hidden bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] p-6 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron-text)] flex items-center justify-center font-bold text-xl shadow-2xs shrink-0">
-                  <Dices className="w-7 h-7 text-[var(--f-saffron-text)]" />
+          <div className="relative overflow-hidden bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-subtle)] p-3.5 sm:p-5 [box-shadow:var(--shadow-card),var(--glass-highlight)] backdrop-blur-md">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-5">
+              <div className="flex items-start gap-3 sm:gap-4">
+                <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron-text)] items-center justify-center font-bold shadow-2xs shrink-0">
+                  <Dices className="w-6 h-6 text-[var(--f-saffron-text)]" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-[var(--f-saffron-text)] bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-lg">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-[11px] font-bold text-[var(--f-saffron-text)] bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-md">
                       {selectedItem.item_code || selectedItem.code}
                     </span>
                     <CategoryBadge category={selectedItem.phase || selectedItem.category} />
-                    <Badge variant={selectedItem.point_type === 'group' ? 'purple' : 'secondary'}>
-                      {selectedItem.point_type === 'group' ? 'Group Event' : 'Single Event'}
-                    </Badge>
-                    {requiresPreFestSubmission(selectedItem) && (
-                      <ItemModeBadge
-                        mode={selectedItem.mode}
-                        isSubmission={isSubmissionEvent(selectedItem)}
-                        isScreening={isScreeningEvent(selectedItem)}
-                        size="sm"
-                      />
+                    {isScreeningEvent(selectedItem) && (
+                      <Badge variant="amber" size="sm" className="text-[10px] font-semibold">
+                        Screening
+                      </Badge>
+                    )}
+                    {selectedItem.point_type === 'group' && (
+                      <Badge variant="purple" size="sm" className="text-[10px] font-semibold">
+                        Group
+                      </Badge>
                     )}
                   </div>
-                  <h2 className="text-2xl font-heading font-extrabold text-[var(--text-primary)] mt-1.5 tracking-tight">
+                  <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-[var(--text-primary)] mt-1 tracking-tight leading-snug">
                     {selectedItem.name_eng || selectedItem.name}
                   </h2>
                   {selectedItem.name_mal && (
-                    <p className="text-sm font-sans text-[var(--text-secondary)] mt-0.5">
+                    <p className="text-xs sm:text-sm font-sans text-[var(--text-secondary)]">
                       {selectedItem.name_mal}
                     </p>
                   )}
@@ -1054,53 +1331,49 @@ export function StageControllerResultView({
               </div>
 
               {/* Event Timing & Allocation Stats */}
-              <div className="flex items-center gap-4 bg-[var(--bg-subtle)] p-4 rounded-xl border border-[var(--border-subtle)] flex-wrap sm:flex-nowrap">
+              <div className="grid grid-cols-3 sm:flex sm:items-center gap-2 sm:gap-4 bg-[var(--bg-subtle)] p-2.5 sm:p-3.5 rounded-xl border border-[var(--border-subtle)] w-full lg:w-auto">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">Time</span>
+                  <span className="text-[11px] sm:text-xs font-mono font-bold text-[var(--text-primary)] flex items-center gap-1 mt-0.5 truncate">
+                    <Clock className="w-3 h-3 text-[var(--f-saffron)] shrink-0 hidden sm:inline" />
+                    <span className="truncate">{formatTime(selectedSchedule?.starting)}</span>
+                  </span>
+                  {checkIsOverrun(selectedSchedule?.ending, getEffectiveScheduleStatus(selectedSchedule, nowMs)) && (
+                    <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/40 animate-pulse mt-0.5">
+                      Overrun
+                    </span>
+                  )}
+                </div>
+                <div className="h-7 w-px bg-[var(--border-subtle)] hidden sm:block" />
                 <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Scheduled Time</span>
-                  <span className="text-xs font-mono font-bold text-[var(--text-primary)] flex items-center gap-1.5 mt-0.5">
-                    <Clock className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                    {formatTime(selectedSchedule?.starting)} - {formatTime(selectedSchedule?.ending)}
-                    {checkIsOverrun(selectedSchedule?.ending, getEffectiveScheduleStatus(selectedSchedule, nowMs)) && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/40 animate-pulse">
-                        <AlertTriangle className="w-3 h-3 text-amber-500" /> Overrun
-                      </span>
-                    )}
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">Pool</span>
+                  <span className="text-[11px] sm:text-xs font-mono font-bold text-[var(--text-primary)] mt-0.5 block">
+                    {`A-${formatLetterPoolEnd(letterPoolSize)} (${letterPoolSize})`}
                   </span>
                 </div>
-                <div className="h-8 w-px bg-[var(--border-subtle)] hidden sm:block" />
+                <div className="h-7 w-px bg-[var(--border-subtle)] hidden sm:block" />
                 <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Letter Pool (Present)</span>
-                  <span className="text-xs font-mono font-bold text-[var(--text-primary)]">
-                    {presentCount > 0
-                      ? `A to ${formatLetterPoolEnd(presentCount)} (${presentCount})`
-                      : 'None (0 Present)'}
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">Allocated</span>
+                  <span className="text-[11px] sm:text-xs font-mono font-bold text-[var(--f-saffron-text)] mt-0.5 block">
+                    {eventParticipants.filter(p => Boolean(p.codeLetter)).length}/{eventParticipants.length}
                   </span>
                 </div>
-                <div className="h-8 w-px bg-[var(--border-subtle)] hidden sm:block" />
-                <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Allocated</span>
-                  <span className="text-xs font-mono font-bold text-[var(--f-saffron-text)]">
-                    {eventParticipants.filter(p => Boolean(p.codeLetter)).length} / {eventParticipants.length}
-                  </span>
-                </div>
-                <div className="h-8 w-px bg-[var(--border-subtle)] hidden sm:block" />
-                <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block mb-1">Stage Status</span>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={getEffectiveScheduleStatus(selectedSchedule, nowMs)}
-                      onChange={(e) => handleStatusChange(Number(selectedItem.item_id), e.target.value)}
-                      disabled={isProcessing}
-                      className="text-xs font-heading font-bold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer shadow-2xs focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none"
-                    >
-                      {selectedSchedule?.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
-                      <option value="Upcoming">Upcoming</option>
-                      <option value="Starting_Soon">Starting Soon</option>
-                      <option value="Next_Item">Next Event</option>
-                      <option value="On_Going">On Going (Live)</option>
-                      <option value="Ended">Ended</option>
-                    </select>
-                  </div>
+                <div className="h-7 w-px bg-[var(--border-subtle)] hidden sm:block" />
+                <div className="col-span-3 sm:col-span-1 pt-1 sm:pt-0 border-t sm:border-t-0 border-[var(--border-subtle)]">
+                  <select
+                    value={getEffectiveScheduleStatus(selectedSchedule, nowMs)}
+                    onChange={(e) => handleStatusChange(Number(selectedItem.item_id), e.target.value)}
+                    disabled={isProcessing}
+                    aria-label="Stage Status"
+                    className="w-full sm:w-auto text-xs font-heading font-bold rounded-xl px-2.5 py-1.5 border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer shadow-2xs focus:border-[var(--f-saffron)] focus:ring-2 focus:ring-amber-500/30 focus:outline-none"
+                  >
+                    {selectedSchedule?.status_override && <option value="__AUTO__">↺ Reset to Auto (Time)</option>}
+                    <option value="Upcoming">Upcoming</option>
+                    <option value="Starting_Soon">Starting Soon</option>
+                    <option value="Next_Item">Next Event</option>
+                    <option value="On_Going">On Going (Live)</option>
+                    <option value="Ended">Ended</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -1235,19 +1508,19 @@ export function StageControllerResultView({
             </div>
           )}
 
-          {/* 2-Step Workflow Switcher: 1. Attendance Roll Call | 2. Code Letter Allotment */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[var(--bg-surface)] p-2 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
-            <div className="flex items-center gap-2">
+          {/* 2-Step Workflow Switcher: 1. Attendance | 2. Code Letters */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[var(--bg-surface)] p-1.5 sm:p-2 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setEventWorkflowTab('attendance')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'attendance'
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'attendance'
                   ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   }`}
               >
-                <span>1. Attendance Roll Call</span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'attendance'
+                <span className="truncate">1. Attendance</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono shrink-0 ${eventWorkflowTab === 'attendance'
                   ? 'bg-black/15 text-[#090d1a]'
                   : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
                   }`}>
@@ -1258,14 +1531,14 @@ export function StageControllerResultView({
               <button
                 type="button"
                 onClick={() => setEventWorkflowTab('code_letters')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'code_letters'
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-heading font-bold transition-all cursor-pointer ${eventWorkflowTab === 'code_letters'
                   ? 'bg-[var(--f-saffron)] text-[#090d1a] shadow-sm'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   }`}
               >
-                <Dices className="w-3.5 h-3.5" />
-                <span>2. Code Letter Allotment</span>
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${eventWorkflowTab === 'code_letters'
+                <Dices className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+                <span className="truncate">2. Code Letters</span>
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono shrink-0 ${eventWorkflowTab === 'code_letters'
                   ? 'bg-black/15 text-[#090d1a]'
                   : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
                   }`}>
@@ -1274,7 +1547,7 @@ export function StageControllerResultView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 px-2 text-[11px] font-mono text-[var(--text-muted)]">
+            <div className="hidden sm:flex items-center gap-2 px-2 text-[11px] font-mono text-[var(--text-muted)]">
               <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{presentCount} Present</span>
               <span>·</span>
               <span className="text-rose-600 dark:text-rose-400 font-semibold">{absentCount} Absent</span>
@@ -1286,13 +1559,13 @@ export function StageControllerResultView({
           {/* STEP 1: Separate Attendance Roll Call Card */}
           {eventWorkflowTab === 'attendance' && (
             <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
-              <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4">
+              <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4 p-3 sm:p-6 pb-2.5 sm:pb-4">
                 <div>
-                  <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
+                  <CardTitle className="text-sm sm:text-base font-heading font-extrabold flex items-center gap-2">
                     <UserCheck className="w-4 h-4 text-[var(--f-saffron)]" />
-                    Step 1: Confirm Participant Attendance
+                    Step 1: Confirm Attendance
                   </CardTitle>
-                  <CardDescription className="text-xs font-sans">
+                  <CardDescription className="hidden sm:block text-xs font-sans">
                     {isScreeningEvent(selectedItem)
                       ? `Screening round event: ${screeningSummary.qualified} Qualified · ${screeningSummary.pending} Pending · ${screeningSummary.eliminated} Eliminated.`
                       : 'Mark each participant Present or Absent first. The code letter pool (A to N) is sized strictly to Present participants.'}
@@ -1300,18 +1573,6 @@ export function StageControllerResultView({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
-                  {isScreeningEvent(selectedItem) && (
-                    <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] bg-[var(--bg-subtle)] px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] cursor-pointer shrink-0">
-                      <input
-                        type="checkbox"
-                        checked={showAllScreening}
-                        onChange={(e) => setShowAllScreening(e.target.checked)}
-                        className="rounded border-[var(--border-medium)] text-[var(--f-saffron)] h-3.5 w-3.5 cursor-pointer"
-                      />
-                      <span>Show all ({screeningSummary.total})</span>
-                    </label>
-                  )}
-
                   <Button
                     type="button"
                     size="xs"
@@ -1344,7 +1605,7 @@ export function StageControllerResultView({
                 </div>
               </CardHeader>
 
-              <CardContent className="p-0 overflow-x-auto">
+              <CardContent className="p-0">
                 {isLoadingParticipants ? (
                   <div className="py-16 text-center space-y-3">
                     <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
@@ -1353,6 +1614,106 @@ export function StageControllerResultView({
                     </p>
                   </div>
                 ) : (
+                  <>
+                  {/* Mobile Attendance Cards (< md) */}
+                  <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                    {eventParticipants.length === 0 ? (
+                      <div className="text-center py-10 px-4 text-[var(--text-muted)] text-sm font-sans">
+                        {effectiveRound === 2
+                          ? 'No participants assigned to Group B yet. Use "Auto-Split" or "Manage Groups" above.'
+                          : 'No students are currently registered for this event in the registrations table.'}
+                      </div>
+                    ) : (
+                      eventParticipants.map((p, idx) => {
+                        const student = p.student;
+                        const college = p.college;
+                        const hasCode = Boolean(p.codeLetter);
+                        const attendanceStatus: AttendanceStatus = p.attendanceStatus || 'pending';
+                        const isPresent = attendanceStatus === 'present';
+
+                        return (
+                          <div key={p.registration.id || p.chestNo} className="p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[11px] font-mono text-[var(--text-muted)]">#{idx + 1}</span>
+                                  <span className="font-mono font-bold text-xs text-[var(--f-saffron-text)]">
+                                    Chest {p.canonicalChestNo}
+                                  </span>
+                                  {hasCode && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-[var(--f-saffron-text)] border border-amber-500/30">
+                                      Code: {p.codeLetter}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-heading font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                                  {isSelectedGroupEvent
+                                    ? (college?.name || `College #${p.registration.college_affl_no}`)
+                                    : (student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`)}
+                                </div>
+                                {!isSelectedGroupEvent && (
+                                  <div className="text-xs text-[var(--text-secondary)] truncate">
+                                    {college?.name || `College #${p.registration.college_affl_no}`}
+                                  </div>
+                                )}
+                                <div className="text-[11px] font-mono text-[var(--text-muted)] mt-0.5">
+                                  CIC/Adm: {p.admissionNo} · Affl #{p.registration.college_affl_no}
+                                </div>
+                              </div>
+                              {isDebate && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing || Boolean(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter)}
+                                  onClick={() => handleToggleRound2Qualified(p.chestNo, effectiveRound === 1)}
+                                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors ${(effectiveRound === 2 ? p.r2CodeLetter : p.r1CodeLetter) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)]`}
+                                >
+                                  {effectiveRound === 2 ? 'Move to A' : 'Move to B'}
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                onClick={() => handleMarkAttendance(p.chestNo, isPresent ? 'pending' : 'present')}
+                                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-heading font-semibold border transition-all duration-150 active:scale-95 cursor-pointer ${
+                                  poppingAttendance === `${(p.chestNo || '').trim().toUpperCase()}:present`
+                                    ? 'scale-105 ring-2 ring-emerald-400/70 shadow-md'
+                                    : ''
+                                } ${isPresent
+                                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-emerald-600'
+                                  }`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Present</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isProcessing || hasCode}
+                                onClick={() => handleMarkAttendance(p.chestNo, attendanceStatus === 'absent' ? 'pending' : 'absent')}
+                                className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-heading font-semibold border transition-all duration-150 active:scale-95 ${hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'} ${
+                                  poppingAttendance === `${(p.chestNo || '').trim().toUpperCase()}:absent`
+                                    ? 'scale-105 ring-2 ring-rose-400/70 shadow-md'
+                                    : ''
+                                } ${attendanceStatus === 'absent'
+                                  ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
+                                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] border-[var(--border-subtle)] hover:text-rose-600'
+                                  }`}
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                                <span>Absent</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Desktop Attendance Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1391,11 +1752,13 @@ export function StageControllerResultView({
                               </TableCell>
                               <TableCell>
                                 <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
-                                  {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
+                                  {isSelectedGroupEvent
+                                    ? (college?.name || `College #${p.registration.college_affl_no}`)
+                                    : (student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`)}
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                                   <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                                    {student?.category || student?.phase || selectedItem.phase || 'Senior'}
+                                    {isSelectedGroupEvent ? 'Group Team' : (student?.category || student?.phase || selectedItem.phase || 'Senior')}
                                   </span>
                                   {isScreeningEvent(selectedItem) && (
                                     <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
@@ -1447,7 +1810,11 @@ export function StageControllerResultView({
                                     onClick={() =>
                                       handleMarkAttendance(p.chestNo, isPresent ? 'pending' : 'present')
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors cursor-pointer ${isPresent
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
+                                      poppingAttendance === `${(p.chestNo || '').trim().toUpperCase()}:present`
+                                        ? 'scale-110 ring-2 ring-emerald-400/70 shadow-md'
+                                        : ''
+                                    } ${isPresent
                                       ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
                                       : 'text-[var(--text-muted)] hover:text-emerald-600 hover:bg-emerald-500/10'
                                       }`}
@@ -1465,7 +1832,11 @@ export function StageControllerResultView({
                                       )
                                     }
                                     title={hasCode ? 'Reset code letter before marking absent' : 'Mark Absent'}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-colors ${hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold transition-all duration-150 active:scale-95 ${hasCode ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                                      } ${
+                                        poppingAttendance === `${(p.chestNo || '').trim().toUpperCase()}:absent`
+                                          ? 'scale-110 ring-2 ring-rose-400/70 shadow-md'
+                                          : ''
                                       } ${attendanceStatus === 'absent'
                                         ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40'
                                         : 'text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10'
@@ -1482,6 +1853,8 @@ export function StageControllerResultView({
                       )}
                     </TableBody>
                   </Table>
+                  </div>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1490,14 +1863,14 @@ export function StageControllerResultView({
           {/* STEP 2: Code Letter Allotment (Present Participants Only) */}
           {eventWorkflowTab === 'code_letters' && (
             <Card className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)] overflow-hidden">
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
-                <div>
-                  <CardTitle className="text-base font-heading font-extrabold flex items-center gap-2">
-                    <Dices className="w-4 h-4 text-[var(--f-saffron)]" />
-                    Step 2: Present Participants &amp; Code Letter Allotment
+              <CardHeader className="flex flex-row items-center justify-between gap-2 p-3 sm:p-6 pb-2.5 sm:pb-4">
+                <div className="min-w-0">
+                  <CardTitle className="text-sm sm:text-base font-heading font-extrabold flex items-center gap-2">
+                    <Dices className="w-4 h-4 text-[var(--f-saffron)] shrink-0" />
+                    <span className="truncate">Step 2: Code Letters</span>
                   </CardTitle>
-                  <CardDescription className="text-xs font-sans">
-                    Showing {presentCount} confirmed Present participant(s). Letter Pool: {presentCount > 0 ? `A to ${formatLetterPoolEnd(presentCount)}` : 'None'}.
+                  <CardDescription className="text-[11px] sm:text-xs font-sans">
+                    {presentCount} Present · Pool: A–{formatLetterPoolEnd(letterPoolSize)}
                   </CardDescription>
                 </div>
                 <Button
@@ -1512,7 +1885,7 @@ export function StageControllerResultView({
                 </Button>
               </CardHeader>
 
-              <CardContent className="p-0 overflow-x-auto">
+              <CardContent className="p-0">
                 {isLoadingParticipants ? (
                   <div className="py-16 text-center space-y-3">
                     <Loader2 className="w-8 h-8 text-[var(--f-saffron)] animate-spin mx-auto" />
@@ -1521,6 +1894,101 @@ export function StageControllerResultView({
                     </p>
                   </div>
                 ) : (
+                  <>
+                  {/* Mobile Code Letter Cards (< md) */}
+                  <div className="md:hidden divide-y divide-[var(--border-subtle)]">
+                    {presentParticipants.length === 0 ? (
+                      <div className="text-center py-10 px-4 text-[var(--text-muted)] text-sm font-sans">
+                        No participants are marked Present yet. Go to <strong>1. Attendance</strong> to confirm attendance.
+                      </div>
+                    ) : (
+                      presentParticipants.map((p, idx) => {
+                        const student = p.student;
+                        const college = p.college;
+                        const hasCode = Boolean(p.codeLetter);
+
+                        return (
+                          <div
+                            key={p.registration.id || p.chestNo}
+                            onClick={() => setVerifyingParticipant(p)}
+                            className="p-4 space-y-3 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[11px] font-mono text-[var(--text-muted)]">#{idx + 1}</span>
+                                  <span className="font-mono font-bold text-xs text-[var(--f-saffron-text)]">
+                                    Chest {p.canonicalChestNo}
+                                  </span>
+                                </div>
+                                <div className="font-heading font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                                  {isSelectedGroupEvent
+                                    ? (college?.name || `College #${p.registration.college_affl_no}`)
+                                    : (student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`)}
+                                </div>
+                                {!isSelectedGroupEvent && (
+                                  <div className="text-xs text-[var(--text-secondary)] truncate">
+                                    {college?.name || `College #${p.registration.college_affl_no}`}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="shrink-0">
+                                {hasCode ? (
+                                  <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[var(--f-saffron-text)]">
+                                    <Sparkles className="w-3 h-3 text-[var(--f-saffron)]" />
+                                    <span className="font-mono text-sm font-extrabold">{p.codeLetter}</span>
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] font-mono text-[var(--text-muted)] italic">Unassigned</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                              {hasCode ? (
+                                <>
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() => setVerifyingParticipant(p)}
+                                    className="flex-1 gap-1.5 font-heading font-semibold border-amber-500/40 text-[var(--f-saffron-text)] hover:bg-amber-500/10 rounded-xl"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+                                    <span>Verified ({p.codeLetter})</span>
+                                  </Button>
+                                  <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={isProcessing || isReadOnlyViewer}
+                                    onClick={() => handleResetCodeLetter(p.chestNo, p.codeLetter)}
+                                    aria-label={`Reset code letter for Chest ${p.canonicalChestNo}`}
+                                    className="px-2.5 font-heading font-semibold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 rounded-xl cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  size="xs"
+                                  variant="saffron"
+                                  disabled={isProcessing || isReadOnlyViewer}
+                                  onClick={() => setVerifyingParticipant(p)}
+                                  className="w-full gap-1.5 font-heading font-bold shadow-sm cursor-pointer rounded-xl disabled:opacity-50"
+                                >
+                                  <Dices className="w-3.5 h-3.5" />
+                                  <span>Draw Code Letter</span>
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Desktop Code Letter Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1557,11 +2025,13 @@ export function StageControllerResultView({
                               </TableCell>
                               <TableCell>
                                 <div className="font-heading font-bold text-xs text-[var(--text-primary)]">
-                                  {student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`}
+                                  {isSelectedGroupEvent
+                                    ? (college?.name || `College #${p.registration.college_affl_no}`)
+                                    : (student?.full_name || student?.name || `Participant (${p.canonicalChestNo || p.chestNo})`)}
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                                   <span className="text-[11px] font-sans text-[var(--text-muted)]">
-                                    {student?.category || student?.phase || selectedItem.phase || 'Senior'}
+                                    {isSelectedGroupEvent ? 'Group Team' : (student?.category || student?.phase || selectedItem.phase || 'Senior')}
                                   </span>
                                   {isScreeningEvent(selectedItem) && (
                                     <ScreeningStatusBadge status={p.registration.screening_status} size="sm" />
@@ -1642,6 +2112,8 @@ export function StageControllerResultView({
                       )}
                     </TableBody>
                   </Table>
+                  </div>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1651,26 +2123,26 @@ export function StageControllerResultView({
 
       {/* Participant Verification & Single Lot Draw Modal Popup */}
       {activeVerifyingParticipant && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-[var(--bg-elevated)] w-full max-w-lg my-auto rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-elevated),var(--glass-highlight)] overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-[var(--bg-elevated)] w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-elevated),var(--glass-highlight)] overflow-hidden animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
-            <div className="p-5 border-b border-[var(--border-subtle)] flex items-center justify-between bg-gradient-to-r from-amber-500/10 via-[var(--bg-subtle)] to-transparent">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-[var(--f-saffron-text)] border border-amber-500/30 flex items-center justify-center">
-                  <UserCheck className="w-5 h-5" />
+            <div className="shrink-0 px-4 py-3 sm:p-4 border-b border-[var(--border-subtle)] flex items-center justify-between bg-gradient-to-r from-amber-500/10 via-[var(--bg-subtle)] to-transparent">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/15 text-[var(--f-saffron-text)] border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-heading font-bold text-[var(--text-primary)]">
+                  <h3 className="text-sm sm:text-base font-heading font-bold text-[var(--text-primary)] leading-tight">
                     Participant Verification
                   </h3>
-                  <p className="text-xs font-sans text-[var(--text-muted)]">
+                  <p className="hidden sm:block text-xs font-sans text-[var(--text-muted)]">
                     Confirm scholar identity before drawing random code letter
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setVerifyingParticipant(null)}
-                className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                className="p-1.5 sm:p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 aria-label="Close participant verification"
               >
                 <X className="w-4 h-4" />
@@ -1678,101 +2150,41 @@ export function StageControllerResultView({
             </div>
 
             {/* Modal Body: Verified Credentials */}
-            <div className="p-6 space-y-5">
-              <div className="grid grid-cols-2 gap-3.5 p-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
-                <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Candidate Name</span>
-                  <span className="font-heading font-bold text-[var(--text-primary)] text-sm mt-0.5 block">
-                    {activeVerifyingParticipant.student?.full_name || activeVerifyingParticipant.student?.name || `Participant (${activeVerifyingParticipant.canonicalChestNo})`}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2.5 sm:space-y-4">
+              <div className="grid grid-cols-2 gap-2 sm:gap-3 p-2.5 sm:p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
+                <div className="col-span-2 sm:col-span-1">
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">
+                    {isSelectedGroupEvent ? 'College / Team' : 'Candidate Name'}
+                  </span>
+                  <span className="font-heading font-bold text-[var(--text-primary)] text-xs sm:text-sm block truncate">
+                    {isSelectedGroupEvent
+                      ? (activeVerifyingParticipant.college?.name || `College #${activeVerifyingParticipant.registration.college_affl_no}`)
+                      : (activeVerifyingParticipant.student?.full_name || activeVerifyingParticipant.student?.name || `Participant (${activeVerifyingParticipant.canonicalChestNo})`)}
                   </span>
                 </div>
-                <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">College / Institution</span>
-                  <span className="font-semibold text-[var(--text-primary)] font-sans mt-0.5 block truncate">
+                <div className="col-span-2 sm:col-span-1">
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">College (#{activeVerifyingParticipant.registration.college_affl_no})</span>
+                  <span className="font-semibold text-[var(--text-primary)] font-sans block truncate">
                     {activeVerifyingParticipant.college?.name || `College #${activeVerifyingParticipant.registration.college_affl_no}`}
                   </span>
-                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                    Affiliation: #{activeVerifyingParticipant.registration.college_affl_no}
-                  </span>
                 </div>
                 <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">Chest Number</span>
-                  <span className="font-mono font-bold text-sm text-[var(--f-saffron-text)] mt-0.5 block">
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">Chest Number</span>
+                  <span className="font-mono font-bold text-xs sm:text-sm text-[var(--f-saffron-text)] block">
                     {activeVerifyingParticipant.canonicalChestNo || activeVerifyingParticipant.chestNo}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">CIC / Admission No</span>
-                  <span className="font-mono font-semibold text-[var(--text-primary)] mt-0.5 block">
+                  <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">CIC / Adm No</span>
+                  <span className="font-mono font-semibold text-[var(--text-primary)] block">
                     {activeVerifyingParticipant.admissionNo || 'N/A'}
                   </span>
                 </div>
-                <div className="col-span-2 pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
-                  <div>
-                    <span className="text-[10px] font-heading font-semibold text-[var(--text-muted)] block">Event</span>
-                    <span className="font-sans font-semibold text-[var(--text-primary)]">
-                      {selectedItem?.item_code}: {selectedItem?.name_eng || selectedItem?.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <CategoryBadge category={selectedItem?.phase || selectedItem?.category || 'General'} />
-                  </div>
-                </div>
-              </div>
-
-              {/* Attendance Control Section */}
-              <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                <div>
-                  <span className="text-[11px] font-heading font-semibold text-[var(--text-muted)] block">
-                    {isDebate ? `Round ${effectiveRound} Attendance` : 'Stage Attendance'}
+                <div className="col-span-2 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-sans font-semibold text-[var(--text-primary)] truncate">
+                    {selectedItem?.item_code}: {selectedItem?.name_eng || selectedItem?.name}
                   </span>
-                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
-                    {activeVerifyingParticipant.attendanceStatus === 'present'
-                      ? 'Present (Eligible for Code Draw)'
-                      : activeVerifyingParticipant.attendanceStatus === 'absent'
-                        ? 'Absent'
-                        : 'Pending Verification'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={isProcessing}
-                    onClick={() =>
-                      handleMarkAttendance(
-                        activeVerifyingParticipant.chestNo,
-                        activeVerifyingParticipant.attendanceStatus === 'present' ? 'pending' : 'present'
-                      )
-                    }
-                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'present'
-                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                      : ''
-                      }`}
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Present</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={isProcessing || Boolean(activeVerifyingParticipant.codeLetter)}
-                    onClick={() =>
-                      handleMarkAttendance(
-                        activeVerifyingParticipant.chestNo,
-                        activeVerifyingParticipant.attendanceStatus === 'absent' ? 'pending' : 'absent'
-                      )
-                    }
-                    className={`gap-1 font-heading font-semibold cursor-pointer ${activeVerifyingParticipant.attendanceStatus === 'absent'
-                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
-                      : ''
-                      }`}
-                  >
-                    <UserX className="w-3.5 h-3.5" />
-                    <span>Absent</span>
-                  </Button>
+                  <CategoryBadge category={selectedItem?.phase || selectedItem?.category || 'General'} />
                 </div>
               </div>
 
@@ -1810,10 +2222,11 @@ export function StageControllerResultView({
                   key={`${selectedEventId}-r${effectiveRound}-${activeVerifyingParticipant.chestNo}`}
                   availableLetters={availableLetters}
                   disabled={isProcessing}
-                  onSpinDraw={() =>
+                  onSpinDraw={(chosenLetter) =>
                     handleSpinDraw(
                       activeVerifyingParticipant.chestNo,
-                      activeVerifyingParticipant.registration.college_affl_no
+                      activeVerifyingParticipant.registration.college_affl_no,
+                      chosenLetter
                     )
                   }
                   onRevealComplete={(letter) =>

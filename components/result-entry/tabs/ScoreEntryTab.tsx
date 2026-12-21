@@ -177,7 +177,7 @@ export function ScoreEntryTab({
 
                 <TableCell className="text-center">
                   <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
-                    {codesCount > 0 ? `${codesCount} Codes` : `${registrationsCount} Registered`}
+                    {registrationsCount} Registered
                   </span>
                 </TableCell>
 

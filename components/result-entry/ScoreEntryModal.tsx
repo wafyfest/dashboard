@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Check
 } from 'lucide-react';
-import { Item, isScreeningEvent, isNonTabulationEvent, requiresBlindCodeLetter } from '@/lib/types/fest';
+import { Item, isScreeningEvent, isNonTabulationEvent } from '@/lib/types/fest';
 import { ScoreEntryRow } from './tabs/ScoreEntryTab';
 
 interface ScoreEntryModalProps {
@@ -378,10 +378,10 @@ export function ScoreEntryModal({
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-1 px-4">
-              {scoreRows.length === 0 && requiresBlindCodeLetter(selectedEvent) && !modalSearch.trim() ? (
+              {scoreRows.length === 0 && !modalSearch.trim() ? (
                 <>
-                  <p className="font-semibold text-sm text-[var(--text-primary)]">No blind code letters allotted yet.</p>
-                  <p>Mark participant attendance and draw blind code letters in the <strong>Stage Controller</strong> portal before entering scores.</p>
+                  <p className="font-semibold text-sm text-[var(--text-primary)]">No registered participants found.</p>
+                  <p>No participants are registered for this event yet.</p>
                 </>
               ) : (
                 <>

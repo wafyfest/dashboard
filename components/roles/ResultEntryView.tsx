@@ -24,7 +24,6 @@ import {
   isSubmissionEvent,
   isNonTabulationEvent,
   isSpecialGroupEvent,
-  requiresBlindCodeLetter,
   getEffectiveStageMode,
   normalizeCategoryKey,
 } from '@/lib/types/fest';
@@ -224,108 +223,77 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
     ]).then(([participantsData, fetchedResults]) => {
       if (isCancelled) return;
 
-      const needsBlindCode = requiresBlindCodeLetter(selectedScoringItem);
       const codeLetters = festService.getCodeLetters(selectedEventId);
       const existingResults = (fetchedResults || []).filter(r => Number(r.item_id) === Number(selectedEventId));
 
-      let initialRows: ScoreEntryRow[] = [];
+      // Build rows directly from registered participants / chest numbers (attach code_letter if allotted)
+      const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
+      const regs = (participantsData?.registrations || allRegistrations).filter(
+        r => Number(r.item_id) === Number(selectedEventId) &&
+          (!isScreeningEvent(selectedScoringItem) || r.screening_status === 'qualified')
+      );
 
-      if (needsBlindCode && codeLetters.length > 0) {
-        // ON-STAGE: Build rows for each assigned blind code letter
-        const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
-        const distinctLetters = Array.from(
-          new Set(codeLetters.map(cl => (cl.code_letter || '').trim().toUpperCase()).filter(Boolean))
-        ).sort();
+      // Deduplicate by college_affl_no for group events, or chest_no for single events
+      const seen = new Set<string>();
+      const uniqueRegs = regs.filter(r => {
+        const key = isGroup && r.college_affl_no != null
+          ? `col-${r.college_affl_no}`
+          : ((r.chest_no || '').trim().toUpperCase() || `col-${r.college_affl_no}`);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
 
-        initialRows = distinctLetters.map(letter => {
-          const existing = existingResults.find(r => (r.code_letter || '').trim().toUpperCase() === letter);
-          const matchingCode = codeLetters.find(c => (c.code_letter || '').trim().toUpperCase() === letter);
-          const cleanChest = existing?.chest_no || matchingCode?.chest_no || undefined;
-          const stu = cleanChest ? findStudentByIdentifier(students, cleanChest) : undefined;
-          const col = matchingCode?.college_affl_no ? colleges.find(c => Number(c.affl_no) === Number(matchingCode.college_affl_no)) : undefined;
+      // Sort unique registrations by numeric or string chest number (or college affl no)
+      uniqueRegs.sort((a, b) => {
+        const chestA = parseInt((a.chest_no || '').replace(/\D/g, ''), 10);
+        const chestB = parseInt((b.chest_no || '').replace(/\D/g, ''), 10);
+        if (!isNaN(chestA) && !isNaN(chestB)) return chestA - chestB;
+        return (a.chest_no || '').localeCompare(b.chest_no || '');
+      });
 
-          const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
-          const grade = existing?.grade || 'None';
-          const rank = existing?.rank ? Number(existing.rank) : null;
-          const pts = isNonTabulationEvent(selectedScoringItem)
-            ? 0
-            : existing?.points !== null && existing?.points !== undefined
-              ? Number(existing.points)
-              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
+      const initialRows: ScoreEntryRow[] = uniqueRegs.map(reg => {
+        const cleanChest = (reg.chest_no || '').trim().toUpperCase();
+        const matchingCode = isGroup
+          ? codeLetters.find(c => Number(c.college_affl_no) === Number(reg.college_affl_no))
+          : (cleanChest ? codeLetters.find(c => (c.chest_no || '').trim().toUpperCase() === cleanChest) : undefined);
+        const allottedCode = ((reg.code_letter || matchingCode?.code_letter || '') as string).trim().toUpperCase();
 
-          return {
-            code_letter: letter,
-            chest_no: cleanChest,
-            college_affl_no: matchingCode?.college_affl_no || existing?.college_affl_no || undefined,
-            studentName: stu?.full_name || stu?.name,
-            collegeName: col?.name,
-            collegeCode: col?.short_name || col?.code,
-            mark_percentage: marks,
-            grade,
-            rank,
-            points: pts,
-          };
-        });
-      } else if (needsBlindCode && codeLetters.length === 0) {
-        // ON-STAGE with no code letters allotted yet: do not fall back to unallotted/absent registrations
-        initialRows = [];
-      } else {
-        // OFF-STAGE, Expo (SE092), and Live Art (SE093): Build rows directly from registered participants / chest numbers
-        const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
-        const regs = (participantsData?.registrations || allRegistrations).filter(
-          r => Number(r.item_id) === Number(selectedEventId) &&
-            (!isScreeningEvent(selectedScoringItem) || r.screening_status === 'qualified')
+        const existing = existingResults.find(r =>
+          (isGroup && Number(r.college_affl_no) === Number(reg.college_affl_no)) ||
+          (cleanChest && (r.chest_no || '').trim().toUpperCase() === cleanChest) ||
+          (allottedCode && (r.code_letter || '').trim().toUpperCase() === allottedCode) ||
+          (Number(r.college_affl_no) === Number(reg.college_affl_no) && isSpecialGroupEvent(selectedScoringItem))
         );
+        const stu = isGroup
+          ? undefined
+          : (reg.student || (cleanChest ? findStudentByIdentifier(students, reg.cic_no || cleanChest, reg.college_affl_no) : undefined));
+        const col = reg.college || colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
 
-        // Deduplicate by chest_no (or college_affl_no for special group items)
-        const seen = new Set<string>();
-        const uniqueRegs = regs.filter(r => {
-          const key = (r.chest_no || '').trim().toUpperCase() || `col-${r.college_affl_no}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        });
+        const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
+        const grade = existing?.grade || 'None';
+        const rank = existing?.rank ? Number(existing.rank) : null;
+        const pts = isNonTabulationEvent(selectedScoringItem)
+          ? 0
+          : existing?.points !== null && existing?.points !== undefined
+            ? Number(existing.points)
+            : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
 
-        // Sort unique registrations by numeric or string chest number
-        uniqueRegs.sort((a, b) => {
-          const chestA = parseInt((a.chest_no || '').replace(/\D/g, ''), 10);
-          const chestB = parseInt((b.chest_no || '').replace(/\D/g, ''), 10);
-          if (!isNaN(chestA) && !isNaN(chestB)) return chestA - chestB;
-          return (a.chest_no || '').localeCompare(b.chest_no || '');
-        });
-
-        initialRows = uniqueRegs.map(reg => {
-          const cleanChest = (reg.chest_no || '').trim().toUpperCase();
-          const existing = existingResults.find(r =>
-            (cleanChest && (r.chest_no || '').trim().toUpperCase() === cleanChest) ||
-            (Number(r.college_affl_no) === Number(reg.college_affl_no) && isSpecialGroupEvent(selectedScoringItem))
-          );
-          const stu = reg.student || (cleanChest ? findStudentByIdentifier(students, reg.cic_no || cleanChest, reg.college_affl_no) : undefined);
-          const col = reg.college || colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
-
-          const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
-          const grade = existing?.grade || 'None';
-          const rank = existing?.rank ? Number(existing.rank) : null;
-          const pts = isNonTabulationEvent(selectedScoringItem)
-            ? 0
-            : existing?.points !== null && existing?.points !== undefined
-              ? Number(existing.points)
-              : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
-
-          return {
-            code_letter: existing?.code_letter || '',
-            chest_no: cleanChest || undefined,
-            college_affl_no: Number(reg.college_affl_no),
-            studentName: stu?.full_name || stu?.name || (isSpecialGroupEvent(selectedScoringItem) ? col?.name : undefined),
-            collegeName: col?.name,
-            collegeCode: col?.short_name || col?.code,
-            mark_percentage: marks,
-            grade,
-            rank,
-            points: pts,
-          };
-        });
-      }
+        return {
+          code_letter: existing?.code_letter || allottedCode || '',
+          chest_no: cleanChest || undefined,
+          college_affl_no: Number(reg.college_affl_no),
+          studentName: isGroup
+            ? (col?.name || `College #${reg.college_affl_no}`)
+            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(selectedScoringItem) ? col?.name : undefined)),
+          collegeName: col?.name,
+          collegeCode: col?.short_name || col?.code,
+          mark_percentage: marks,
+          grade,
+          rank,
+          points: pts,
+        };
+      });
 
       setScoreRows(initialRows);
       setIsLoadingEventData(false);

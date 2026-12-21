@@ -4480,14 +4480,15 @@ class FestService {
     collegeAfflNo: number,
     chestNo: string,
     round: 1 | 2 = 1,
-    chosenLetter?: string
+    chosenLetter?: string,
+    isManualOverride?: boolean
   ): Promise<{ success: boolean; codeLetter?: string; error?: string }> {
     const numItemId = Number(itemId);
     const numAffl = Number(collegeAfflNo);
     const cleanChestNo = chestNo.trim().toUpperCase();
 
     const cleanChosen = chosenLetter ? chosenLetter.trim().toUpperCase() : '';
-    const isManual = Boolean(cleanChosen);
+    const isManual = isManualOverride !== undefined ? isManualOverride : Boolean(cleanChosen);
 
     // 0. Check if this participant already has a code letter assigned for this round (One-time only rule unless manual edit)
     const existingCodeLetters = this.getStorage<CodeLetter[]>('code_letters', []);
@@ -4526,10 +4527,22 @@ class FestService {
       };
     }
 
-    const presentRegs = scopedRegs.filter(r => (round === 2 ? r.round2_attendance_status : r.attendance_status) === 'present');
+    const itemMeta = this.getItem(numItemId);
+    const isGroupEvent = itemMeta?.point_type === 'group' || itemMeta?.item_type === 'Group';
+    const isScreening = Boolean(itemMeta?.is_screening);
+    const poolRegs = isScreening && round === 1
+      ? scopedRegs.filter(r => String(r.screening_status || '').trim().toLowerCase() === 'qualified')
+      : scopedRegs;
+    const uniqueKeys = new Set<string>();
+    poolRegs.forEach(r => {
+      const key = isGroupEvent && r.college_affl_no != null
+        ? `col-${r.college_affl_no}`
+        : ((r.chest_no || '').trim().toUpperCase() || `col-${r.college_affl_no}`);
+      uniqueKeys.add(key);
+    });
 
-    // Determine the alphabet pool strictly from Present participants count (zero wastage)
-    const poolSize = Math.max(presentRegs.length, 1);
+    // Minimum 8 letters (A-H), incrementing when participants/colleges exceed 8
+    const poolSize = Math.max(8, uniqueKeys.size);
     const alphabetPool: string[] = [];
     for (let i = 0; i < poolSize; i++) {
       alphabetPool.push(this.getLetterForIndex(i));
@@ -4576,11 +4589,11 @@ class FestService {
       }
     }
 
-    let assignedLetter = isManual
+    let assignedLetter = cleanChosen
       ? cleanChosen
       : available[getCryptoRandomIndex(available.length)];
 
-    // 1. Persist to Supabase via server API first (server draws with crypto.randomInt & enforces uniqueness)
+    // 1. Persist to Supabase via server API first (server enforces uniqueness & locks slot)
     if (supabase) {
       try {
         const res: any = await this.postServerApi('/api/code-letters', {
@@ -4588,7 +4601,7 @@ class FestService {
           itemId: numItemId,
           collegeAfflNo: numAffl,
           chestNo: cleanChestNo,
-          codeLetter: isManual ? assignedLetter : 'AUTO',
+          codeLetter: cleanChosen || 'AUTO',
           manual: isManual,
           round,
         });

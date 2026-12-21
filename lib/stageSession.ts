@@ -4,6 +4,7 @@ import type { ServerAuthResult } from '@/lib/serverAuth';
 
 export const STAGE_TOKEN_COOKIE = 'arts_fest_stage_token';
 export const STAGE_SESSION_MAX_AGE_SEC = 86400; // 24 hours
+export const MASTER_STAGE_NUMBER = 0;
 
 export interface StageTokenPayload {
   userId: string;
@@ -38,6 +39,16 @@ export function getDefaultStageAccessCode(stageNumber: number): string {
     .slice(0, 4)
     .toUpperCase();
   return `STG${stageNumber}-${digest}`;
+}
+
+export function getDefaultMasterStageAccessCode(): string {
+  const digest = crypto
+    .createHmac('sha256', getSigningSecret())
+    .update('wsf-master-stage-code')
+    .digest('hex')
+    .slice(0, 4)
+    .toUpperCase();
+  return `MASTER-${digest}`;
 }
 
 export function signStageToken(data: {
@@ -86,7 +97,9 @@ export function verifyStageToken(
     if (
       !parsed ||
       !parsed.userId ||
-      !parsed.stageNumber ||
+      typeof parsed.stageNumber !== 'number' ||
+      Number.isNaN(parsed.stageNumber) ||
+      parsed.stageNumber < 0 ||
       typeof parsed.exp !== 'number'
     ) {
       return null;
@@ -119,6 +132,7 @@ export async function getAssignedStageForUser(
   if (error || data?.stage_number == null) return null;
 
   const num = Number(data.stage_number);
+  if (num === MASTER_STAGE_NUMBER) return MASTER_STAGE_NUMBER;
   return Number.isFinite(num) && num > 0 ? num : null;
 }
 
@@ -136,7 +150,6 @@ export async function assertStageControllerAccess(
   if (auth.role !== 'stage_controller') return null;
 
   const token = verifyStageToken(req.cookies.get(STAGE_TOKEN_COOKIE)?.value);
-  const assignedStage = await getAssignedStageForUser(auth);
 
   if (!token || token.userId !== auth.userId) {
     return NextResponse.json(
@@ -145,18 +158,33 @@ export async function assertStageControllerAccess(
     );
   }
 
+  // Master Stage Controller (stageNumber === 0): only verify account-level restriction, skip schedule lookup
+  if (token.stageNumber === MASTER_STAGE_NUMBER) {
+    const assignedStage = await getAssignedStageForUser(auth);
+    if (assignedStage !== null && assignedStage !== MASTER_STAGE_NUMBER) {
+      return NextResponse.json(
+        { error: `Forbidden: your account is restricted to Stage ${assignedStage}.` },
+        { status: 403 }
+      );
+    }
+    return null;
+  }
+
+  const [assignedStage, { data: scheduleRow, error: schErr }] = await Promise.all([
+    getAssignedStageForUser(auth),
+    auth.db
+      .from('schedules')
+      .select('stage_number')
+      .eq('item_id', itemId)
+      .maybeSingle(),
+  ]);
+
   if (assignedStage !== null && token.stageNumber !== assignedStage) {
     return NextResponse.json(
-      { error: `Forbidden: your account is restricted to Stage ${assignedStage}.` },
+      { error: `Forbidden: your account is restricted to ${assignedStage === MASTER_STAGE_NUMBER ? 'Master Controller' : `Stage ${assignedStage}`}.` },
       { status: 403 }
     );
   }
-
-  const { data: scheduleRow, error: schErr } = await auth.db
-    .from('schedules')
-    .select('stage_number')
-    .eq('item_id', itemId)
-    .maybeSingle();
 
   if (schErr) {
     return NextResponse.json({ error: schErr.message }, { status: 500 });
