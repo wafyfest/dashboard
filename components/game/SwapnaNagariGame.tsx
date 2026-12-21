@@ -256,6 +256,8 @@ export function SwapnaNagariGame() {
   const [editingGuest, setEditingGuest] = useState(false);
 
   // Live Run HUD
+  const [startSpeedMult, setStartSpeedMult] = useState<number>(1.0);
+  const startSpeedMultRef = useRef<number>(1.0);
   const [score, setScore] = useState(0);
   const [speedMult, setSpeedMult] = useState(1);
   const [wordIndex, setWordIndex] = useState(0);
@@ -308,6 +310,10 @@ export function SwapnaNagariGame() {
   useEffect(() => {
     highScoreRef.current = highScore;
   }, [highScore]);
+
+  useEffect(() => {
+    startSpeedMultRef.current = startSpeedMult;
+  }, [startSpeedMult]);
 
   // Preload initial leaderboard, saved CIC, and pre-download 3 game music tracks into browser memory
   useEffect(() => {
@@ -1016,8 +1022,8 @@ export function SwapnaNagariGame() {
       velY = 0;
       slideTimer = 0;
       runTime = 0;
-      speed = 15;
-      currentMult = 1;
+      speed = 15.5 * startSpeedMultRef.current;
+      currentMult = startSpeedMultRef.current;
       wordSlowTimer = 0;
       nextLetterScoreGate = Math.round(
         (letterIndexRef.current + 1) * getBaseWordStep(wordIndexRef.current)
@@ -1058,7 +1064,10 @@ export function SwapnaNagariGame() {
       }
 
       runTime += dt;
-      const targetMult = computeTargetSpeedMultiplier(scoreRef.current);
+      const targetMult = Math.max(
+        startSpeedMultRef.current,
+        computeTargetSpeedMultiplier(scoreRef.current)
+      );
       if (wordSlowTimer > 0) {
         wordSlowTimer = Math.max(0, wordSlowTimer - dt);
         currentMult = 1;
@@ -1897,6 +1906,34 @@ export function SwapnaNagariGame() {
                       {topLeader.college_name}
                     </p>
                   )}
+                </div>
+              </div>
+
+              {/* Starting Speed Selector */}
+              <div className="rounded-2xl bg-white/90 border border-[#FFB800]/40 p-2.5 space-y-1.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#9A5B13]">
+                  Starting Speed (Faster = Faster Points!)
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { val: 1.0, label: 'Normal' },
+                    { val: 1.5, label: '1.5x' },
+                    { val: 1.8, label: '1.8x' },
+                    { val: 2.2, label: '2.2x' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setStartSpeedMult(opt.val)}
+                      className={`py-1.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                        startSpeedMult === opt.val
+                          ? 'bg-[#E62E2D] text-white border-[#E62E2D] shadow-xs'
+                          : 'bg-[#FFFDF5] text-[#4A2C0A] border-[#FFB800]/35 hover:bg-[#FFB800]/20'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
