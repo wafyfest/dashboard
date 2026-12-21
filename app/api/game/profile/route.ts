@@ -16,15 +16,18 @@ export async function GET(req: NextRequest) {
   const cicno = String(req.nextUrl.searchParams.get('cicno') || '')
     .trim()
     .toUpperCase();
+  const isGuestLookup = cicno.startsWith('GUEST-');
 
   const [leaderboardRes, studentRes, scoreRes] = await Promise.all([
     db
       .from('game_scores')
-      .select('cicno, student_name, college_name, aff_no, high_score, words_completed')
+      .select(
+        'cicno, student_name, college_name, aff_no, player_type, photo_url, high_score, words_completed'
+      )
       .order('high_score', { ascending: false })
       .order('words_completed', { ascending: false })
       .limit(20),
-    cicno
+    cicno && !isGuestLookup
       ? db
           .from('students_cache')
           .select('cicno, student_name, college_name, aff_no')
@@ -35,55 +38,54 @@ export async function GET(req: NextRequest) {
       ? db
           .from('game_scores')
           .select(
-            'high_score, words_completed, current_word_index, current_letter_index, total_runs'
+            'cicno, student_name, college_name, aff_no, player_type, photo_url, high_score, words_completed, current_word_index, current_letter_index, total_runs'
           )
           .eq('cicno', cicno)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);
 
-  if (cicno && !studentRes.data) {
+  if (cicno && !isGuestLookup && !studentRes.data) {
     return NextResponse.json(
       { error: `CIC "${cicno}" not found in Wafy student records.` },
       { status: 404 }
     );
   }
 
-  const leaderboard = leaderboardRes.data || [];
-  const myHighScore = Number(scoreRes.data?.high_score || 0);
+  const rawLeaderboard = leaderboardRes.data || [];
+  // Only Top 3 ranks show photo_url; rank 4+ hides photo_url
+  const leaderboard = rawLeaderboard.map((row, idx) => ({
+    ...row,
+    rank: idx + 1,
+    photo_url: idx < 3 ? row.photo_url || null : null,
+  }));
 
-  // Next high score target: the closest score strictly higher than myHighScore
-  const higherEntries = leaderboard
-    .filter((r) => Number(r.high_score) > myHighScore)
-    .sort((a, b) => Number(a.high_score) - Number(b.high_score));
-
-  const nextEntry = higherEntries[0] || null;
-  const nextTarget = nextEntry
-    ? Number(nextEntry.high_score)
-    : myHighScore > 0
-    ? myHighScore + 500
-    : leaderboard.length > 0
-    ? Number(leaderboard[leaderboard.length - 1].high_score)
-    : 500;
-
-  const nextTargetHolder = nextEntry
-    ? {
-        student_name: String(nextEntry.student_name),
-        college_name: String(nextEntry.college_name),
-      }
+  const playerProfile = isGuestLookup
+    ? scoreRes.data
+      ? {
+          cicno: scoreRes.data.cicno,
+          student_name: scoreRes.data.student_name,
+          college_name: scoreRes.data.college_name,
+          aff_no: scoreRes.data.aff_no || 'GUEST',
+          player_type: scoreRes.data.player_type || 'common',
+        }
+      : null
+    : studentRes.data
+    ? { ...studentRes.data, player_type: 'cic' }
     : null;
 
   return NextResponse.json({
-    student: studentRes.data || null,
+    student: playerProfile,
     progress: scoreRes.data || {
       high_score: 0,
       words_completed: 0,
       current_word_index: 0,
       current_letter_index: 0,
       total_runs: 0,
+      photo_url: null,
     },
-    nextTarget,
-    nextTargetHolder,
+    hasPhoto: Boolean(scoreRes.data?.photo_url),
+    topLeader: leaderboard[0] || null,
     leaderboard,
   });
 }

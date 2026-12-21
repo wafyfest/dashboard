@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Send, MapPin, Phone, Mail, Sparkles, Loader2 } from 'lucide-react';
+import { Send, MapPin, Phone, Mail, Loader2 } from 'lucide-react';
 import { AppuppanTaadiSeedSVG } from './SunlitArtwork';
 
 interface SavedWish {
@@ -202,7 +202,6 @@ export function WishWindFooter() {
               <div className="absolute bottom-3 left-3 right-3 sm:left-5 sm:right-auto sm:max-w-md z-30 rounded-2xl bg-[#FFFDF5]/95 backdrop-blur-md border border-[#F59E0B]/35 px-4 py-3 shadow-md">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-body font-bold uppercase tracking-wider text-[#E62E2D] mb-0.5">
                   <span className="inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3" />
                     {activeWish.author} • {activeWish.campus}
                   </span>
                   <span className="text-[#9A5B13]/70 font-normal">Tap any seed</span>

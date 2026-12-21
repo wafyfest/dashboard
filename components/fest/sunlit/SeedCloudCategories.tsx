@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, MapPin, ArrowUpRight } from 'lucide-react';
+import { MapPin, ArrowUpRight } from 'lucide-react';
 import { CATEGORY_CLOUDS, CategoryCloud } from './festData';
 
 interface SeedCloudCategoriesProps {
@@ -86,7 +86,6 @@ export function SeedCloudCategories({
                   {/* Event count capsule */}
                   <div className="flex items-center justify-between gap-2 mb-4">
                     <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold text-[#6E4110]">
-                      <Sparkles className="w-3 h-3 text-[#E62E2D]" />
                       {cloud.eventCount} Events
                     </span>
                     <span className="w-2.5 h-2.5 rounded-full bg-[#569E26] ring-4 ring-[#569E26]/20" />

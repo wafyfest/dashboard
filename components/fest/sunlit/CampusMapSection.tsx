@@ -6,7 +6,6 @@ import {
   MapPin,
   Navigation,
   Calendar,
-  Sparkles,
   ExternalLink,
   Globe,
 } from 'lucide-react';
@@ -222,7 +221,7 @@ export function CampusMapSection() {
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-body font-bold text-[#FFFDF5]"
                   style={{ backgroundColor: selectedNode.accent }}
                 >
-                  <Sparkles className="w-3 h-3" />
+                  <MapPin className="w-3 h-3" />
                   <span>{selectedNode.subtitle}</span>
                 </span>
               </div>

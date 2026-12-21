@@ -6,7 +6,6 @@ import {
   Camera,
   ShieldCheck,
   Download,
-  Sparkles,
   ExternalLink,
   ArrowLeft,
   Cpu,
@@ -95,7 +94,7 @@ export default function GalleryPage() {
           {/* Hero Card */}
           <section className="rounded-[2.5rem] bg-[#FFF8E7]/80 backdrop-blur-xl border border-[#FFFDF5]/85 p-7 sm:p-12 shadow-[0_24px_70px_rgba(146,64,14,0.14)] text-center">
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFFDF5]/90 border border-[#F59E0B]/30 shadow-sm mb-5">
-              <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
+              <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />
               <span className="text-xs font-bold uppercase tracking-widest text-[#9A5B13]">
                 Wafy Fest 2026 · AI Photo Finder
               </span>

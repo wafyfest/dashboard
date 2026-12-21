@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, GraduationCap, LogIn, Sparkles, Camera, Zap } from 'lucide-react';
+import { Menu, X, GraduationCap, LogIn, Camera, Zap, ChevronDown, Gamepad2 } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 const NAV_LINKS = [
@@ -24,6 +24,7 @@ function scrollToSection(href: string) {
 export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => void }) {
   const { isAuthenticated, currentRole } = useFest();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
   const pathname = usePathname();
   const isHome = pathname === '/';
 
@@ -125,20 +126,63 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               </button>
             )}
 
-            <a
-              href="#competitions"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('#competitions');
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-body font-bold text-[#FFFDF5] shadow-[0_6px_20px_rgba(230,46,45,0.35)] hover:shadow-[0_8px_26px_rgba(230,46,45,0.48)] transition-all duration-300 hover:-translate-y-0.5"
-              style={{
-                background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 100%)',
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Explore Fest</span>
-            </a>
+            {/* Shining Explore Fest Dropdown (Festgram & Head to Swapna Nagari) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setExploreOpen((prev) => !prev)}
+                className="relative overflow-hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] shadow-[0_6px_22px_rgba(230,46,45,0.42)] hover:shadow-[0_8px_28px_rgba(230,46,45,0.58)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+                style={{
+                  background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 55%, #FFB800 100%)',
+                }}
+              >
+                <span className="pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_2.4s_infinite] bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+                <span>Explore Fest</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    exploreOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {exploreOpen && (
+                <div className="absolute right-0 mt-2.5 w-56 rounded-3xl bg-[#FFF8E7]/95 backdrop-blur-xl border border-[#FFB800]/50 shadow-[0_18px_45px_rgba(146,64,14,0.22)] p-2 space-y-1.5 z-50">
+                  <Link
+                    href="/fest-mood"
+                    onClick={() => setExploreOpen(false)}
+                    className="relative overflow-hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-extrabold text-[#FFFDF5] shadow-sm transition-transform hover:scale-[1.02]"
+                    style={{
+                      background: 'linear-gradient(135deg, #059669 0%, #0D9488 100%)',
+                    }}
+                  >
+                    <Zap className="w-4 h-4 fill-amber-300 text-amber-300 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="leading-none">Festgram</p>
+                      <p className="text-[10px] font-medium text-emerald-100 mt-0.5">
+                        Stories, Highlights &amp; Live Cheers
+                      </p>
+                    </div>
+                  </Link>
+
+                  <Link
+                    href="/game"
+                    onClick={() => setExploreOpen(false)}
+                    className="relative overflow-hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-extrabold text-[#FFFDF5] shadow-sm transition-transform hover:scale-[1.02]"
+                    style={{
+                      background: 'linear-gradient(135deg, #E62E2D 0%, #FF8A00 100%)',
+                    }}
+                  >
+                    <Gamepad2 className="w-4 h-4 text-amber-200 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="leading-none">Head to Swapna Nagari</p>
+                      <p className="text-[10px] font-medium text-amber-100 mt-0.5">
+                        Play 3D Runner &amp; Leaderboard
+                      </p>
+                    </div>
+                  </Link>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

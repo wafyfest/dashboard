@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { Calendar, MapPin, ArrowDown, Sparkles, Camera } from 'lucide-react';
+import { Calendar, MapPin, ArrowDown, Camera } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 interface HeroWindStageProps {
@@ -79,7 +79,6 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           transition={{ duration: 0.65, delay: 0.06, ease: EASE_GENTLE }}
           className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#FFF8E7]/70 backdrop-blur-md border border-[#F59E0B]/30 shadow-sm mb-4"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
           <span className="font-malayalam text-xs sm:text-sm font-semibold text-[#3D2409]">
             ഇസ്ലാം: ലളിതം സുന്ദരം
           </span>

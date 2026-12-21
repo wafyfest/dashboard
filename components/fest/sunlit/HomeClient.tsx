@@ -93,19 +93,21 @@ export function HomeClient({
       {/* Top Minimal Glassmorphic Warm-Cream Pill Navigation */}
       <FloatingPillNav />
 
-      {/* Floating Rounded Fest Mood Icon (Bottom-Left) */}
+      {/* Floating Rounded Festgram / Fest Mood Icon (Bottom-Left, Animated Pulse & Glow) */}
       <Link
         href="/fest-mood"
-        aria-label="Open Fest Mood"
-        title="Fest Mood"
-        className="fixed bottom-5 left-5 sm:bottom-6 sm:left-6 z-40 group inline-flex items-center justify-center w-12 h-12 rounded-full text-[#FFFDF5] border-2 border-[#FFF8E7]/90 shadow-[0_10px_28px_rgba(230,46,45,0.38)] hover:scale-105 hover:shadow-[0_14px_34px_rgba(230,46,45,0.5)] transition-all duration-300"
+        aria-label="Open Festgram"
+        title="Festgram • Live Mood"
+        className="fixed bottom-5 left-5 sm:bottom-6 sm:left-6 z-40 group inline-flex items-center justify-center w-14 h-14 rounded-full text-[#FFFDF5] border-2 border-[#FFF8E7] shadow-[0_12px_32px_rgba(5,150,105,0.45)] hover:scale-110 active:scale-95 transition-all duration-300"
         style={{
-          background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 55%, #FFB800 100%)',
+          background: 'linear-gradient(135deg, #059669 0%, #10B981 55%, #F59E0B 100%)',
+          animation: 'sunlit-float 3.2s ease-in-out infinite',
         }}
       >
-        <Zap className="w-5 h-5 fill-[#FFFDF5] text-[#FFFDF5] drop-shadow-sm" />
-        <span className="pointer-events-none hidden sm:block absolute left-full ml-2.5 px-3 py-1 rounded-full bg-[#FFF8E7]/95 border border-[#F59E0B]/40 text-[#2D1B06] text-[11px] font-body font-bold whitespace-nowrap opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 shadow-md">
-          Fest Mood
+        <span className="pointer-events-none absolute -inset-1 rounded-full bg-emerald-400/35 animate-ping" />
+        <Zap className="relative w-6 h-6 fill-[#FFFDF5] text-[#FFFDF5] drop-shadow-sm group-hover:rotate-12 transition-transform" />
+        <span className="pointer-events-none hidden sm:block absolute left-full ml-3 px-3 py-1 rounded-full bg-[#FFF8E7]/95 border border-emerald-500/40 text-[#2D1B06] text-[11px] font-body font-extrabold whitespace-nowrap opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 shadow-md">
+          Festgram Live
         </span>
       </Link>
 

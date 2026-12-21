@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Building2, Users, Layers, Award, Filter, Sparkles } from 'lucide-react';
+import { Building2, Users, Layers, Award, Filter } from 'lucide-react';
 
 const PHASE_COUNTS = [
   { label: 'Foundation', count: 47, color: '#569E26' },
@@ -22,7 +22,6 @@ export function FestKeyNumbers() {
         {/* Section Header */}
         <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#FFF8E7]/80 backdrop-blur-sm border border-[#F59E0B]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#9A5B13] mb-3">
-            <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
             At a Glance
           </span>
           <h2

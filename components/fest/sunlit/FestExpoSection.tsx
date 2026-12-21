@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Compass, Palette, HeartHandshake, Sparkles } from 'lucide-react';
+import { Compass, Palette, HeartHandshake } from 'lucide-react';
 
 export function FestExpoSection() {
   return (
@@ -16,7 +16,6 @@ export function FestExpoSection() {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-2">
               <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#569E26]/15 border border-[#569E26]/30 text-[11px] font-body font-bold uppercase tracking-widest text-[#3F7D18]">
-                <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
                 Beyond the Stage
               </span>
               <h2

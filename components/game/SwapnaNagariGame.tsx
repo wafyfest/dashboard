@@ -19,13 +19,19 @@ import {
   Volume2,
   VolumeX,
   Home,
+  Camera,
+  Crown,
 } from 'lucide-react';
+import { Top3PhotoCropperModal } from './Top3PhotoCropperModal';
 
 interface LeaderboardRow {
+  rank?: number;
   cicno: string;
   student_name: string;
   college_name: string;
   aff_no: string;
+  player_type?: string;
+  photo_url?: string | null;
   high_score: number;
   words_completed: number;
 }
@@ -35,26 +41,51 @@ interface StudentProfile {
   student_name: string;
   college_name: string;
   aff_no: string;
+  player_type?: string;
 }
 
-interface TargetHolder {
-  student_name: string;
-  college_name: string;
-}
-
-type GamePhase = 'loading' | 'auth' | 'tutorial' | 'playing' | 'gameover';
+type GamePhase =
+  | 'loading'
+  | 'auth'
+  | 'leaderboard'
+  | 'guest-form'
+  | 'tutorial'
+  | 'playing'
+  | 'gameover';
 
 const WORDS = [
   'PEACE',
   'CHARITY',
+  'SIMPLICITY',
+  'HARMONY',
+  'CALLIGRAPHY',
+  'GRATITUDE',
+  'PATIENCE',
   'WAFYFEST',
   'VIBEINVALUES',
   'SWAPNANAGARI',
 ];
 
 const LANE_X = [-2.4, 0, 2.4];
-const LOCAL_GUEST_KEY = 'wafy_swapna_guest_progress_v1';
+const LOCAL_GUEST_ID_KEY = 'wafy_swapna_guest_id_v2';
 const LOCAL_CIC_KEY = 'wafy_swapna_last_cic_v1';
+
+/**
+ * Progressive speed curve:
+ * - 0 -> 1.0x
+ * - ramps smoothly up to ~2.3x around 20k, 2.4x at 50k, 2.5x at 60k,
+ *   2.7x at 100k, 2.9x at 105k, and 3.0x at 110k+
+ */
+function computeTargetSpeedMultiplier(s: number): number {
+  if (s <= 0) return 1.0;
+  if (s < 20000) return 1.0 + (s / 20000) * 1.3; // 1.0 -> 2.3
+  if (s < 50000) return 2.3 + ((s - 20000) / 30000) * 0.1; // 2.3 -> 2.4
+  if (s < 60000) return 2.4 + ((s - 50000) / 10000) * 0.1; // 2.4 -> 2.5
+  if (s < 100000) return 2.5 + ((s - 60000) / 40000) * 0.2; // 2.5 -> 2.7
+  if (s < 105000) return 2.7 + ((s - 100000) / 5000) * 0.2; // 2.7 -> 2.9
+  if (s < 110000) return 2.9 + ((s - 105000) / 5000) * 0.1; // 2.9 -> 3.0
+  return 3.0;
+}
 
 function createBackShirtTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -211,9 +242,18 @@ export function SwapnaNagariGame() {
   const [isGuest, setIsGuest] = useState(false);
 
   const [highScore, setHighScore] = useState(0);
-  const [nextTarget, setNextTarget] = useState(500);
-  const [nextTargetHolder, setNextTargetHolder] = useState<TargetHolder | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [myRank, setMyRank] = useState<number | null>(null);
+  const [cropperOpen, setCropperOpen] = useState(false);
+
+  // Guest registration state
+  const [savedGuestId, setSavedGuestId] = useState<string | null>(null);
+  const [guestName, setGuestName] = useState('');
+  const [guestType, setGuestType] = useState<'student' | 'teacher' | 'common'>('student');
+  const [guestOrgOrPlace, setGuestOrgOrPlace] = useState('');
+  const [savingGuest, setSavingGuest] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
+  const [editingGuest, setEditingGuest] = useState(false);
 
   // Live Run HUD
   const [score, setScore] = useState(0);
@@ -282,10 +322,11 @@ export function SwapnaNagariGame() {
           if (!cancelled && res.ok) {
             const data = await res.json();
             setLeaderboard(data.leaderboard || []);
-            setNextTarget(Number(data.nextTarget || 500));
-            setNextTargetHolder(data.nextTargetHolder || null);
           }
         });
+
+        const storedGuest = localStorage.getItem(LOCAL_GUEST_ID_KEY);
+        if (storedGuest) setSavedGuestId(storedGuest);
 
         const tracks = [
           '/game-music/song1.mp3',
@@ -416,8 +457,6 @@ export function SwapnaNagariGame() {
       const wDone = Number(prog.words_completed || 0);
 
       setHighScore(Number(prog.high_score || 0));
-      setNextTarget(Number(data.nextTarget || 500));
-      setNextTargetHolder(data.nextTargetHolder || null);
       setLeaderboard(data.leaderboard || []);
 
       wordIndexRef.current = wIdx;
@@ -435,28 +474,89 @@ export function SwapnaNagariGame() {
     }
   };
 
-  const handleGuestPlay = () => {
-    setStudent(null);
-    setIsGuest(true);
-    try {
-      const raw = localStorage.getItem(LOCAL_GUEST_KEY);
-      if (raw) {
-        const g = JSON.parse(raw);
-        setHighScore(Number(g.high_score || 0));
-        const wIdx = Math.min(WORDS.length - 1, Number(g.current_word_index || 0));
-        const lIdx = Number(g.current_letter_index || 0);
-        const wDone = Number(g.words_completed || 0);
-        wordIndexRef.current = wIdx;
-        letterIndexRef.current = lIdx;
-        wordsCompletedRef.current = wDone;
-        setWordIndex(wIdx);
-        setLetterIndex(lIdx);
-        setWordsCompleted(wDone);
+  const handleOpenGuestScreen = async () => {
+    setGuestError(null);
+    const gid = savedGuestId || localStorage.getItem(LOCAL_GUEST_ID_KEY);
+    if (gid) {
+      try {
+        const res = await fetch(`/api/game/profile?cicno=${encodeURIComponent(gid)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.student) {
+            setStudent(data.student);
+            setIsGuest(true);
+            setGuestName(data.student.student_name || '');
+            setGuestType(
+              (data.student.player_type as 'student' | 'teacher' | 'common') || 'student'
+            );
+            setGuestOrgOrPlace(data.student.college_name || '');
+
+            const prog = data.progress || {};
+            const wIdx = Math.min(WORDS.length - 1, Number(prog.current_word_index || 0));
+            const lIdx = Number(prog.current_letter_index || 0);
+            const wDone = Number(prog.words_completed || 0);
+            setHighScore(Number(prog.high_score || 0));
+            setLeaderboard(data.leaderboard || []);
+            wordIndexRef.current = wIdx;
+            letterIndexRef.current = lIdx;
+            wordsCompletedRef.current = wDone;
+            setWordIndex(wIdx);
+            setLetterIndex(lIdx);
+            setWordsCompleted(wDone);
+            setEditingGuest(false);
+            setPhase('guest-form');
+            return;
+          }
+        }
+      } catch {
+        // Fall through to blank guest form
       }
-    } catch {
-      // Ignore
     }
-    setPhase('tutorial');
+    setEditingGuest(true);
+    setPhase('guest-form');
+  };
+
+  const handleSaveGuestAndContinue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGuestError(null);
+    setSavingGuest(true);
+    try {
+      const res = await fetch('/api/game/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guest_id: savedGuestId || undefined,
+          name: guestName.trim(),
+          player_type: guestType,
+          org_or_place: guestOrgOrPlace.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setGuestError(data.error || 'Could not save guest details.');
+        return;
+      }
+      localStorage.setItem(LOCAL_GUEST_ID_KEY, data.student.cicno);
+      setSavedGuestId(data.student.cicno);
+      setStudent(data.student);
+      setIsGuest(true);
+      const prog = data.progress || {};
+      const wIdx = Math.min(WORDS.length - 1, Number(prog.current_word_index || 0));
+      const lIdx = Number(prog.current_letter_index || 0);
+      const wDone = Number(prog.words_completed || 0);
+      setHighScore(Number(prog.high_score || 0));
+      wordIndexRef.current = wIdx;
+      letterIndexRef.current = lIdx;
+      wordsCompletedRef.current = wDone;
+      setWordIndex(wIdx);
+      setLetterIndex(lIdx);
+      setWordsCompleted(wDone);
+      setPhase('tutorial');
+    } catch {
+      setGuestError('Network error. Please try again.');
+    } finally {
+      setSavingGuest(false);
+    }
   };
 
   const saveRunProgress = useCallback(async (finalScore: number) => {
@@ -464,26 +564,7 @@ export function SwapnaNagariGame() {
     const lIdx = letterIndexRef.current;
     const wDone = wordsCompletedRef.current;
 
-    if (isGuestRef.current || !studentRef.current) {
-      setHighScore((prev) => {
-        const nextBest = Math.max(prev, finalScore);
-        try {
-          localStorage.setItem(
-            LOCAL_GUEST_KEY,
-            JSON.stringify({
-              high_score: nextBest,
-              words_completed: wDone,
-              current_word_index: wIdx,
-              current_letter_index: lIdx,
-            })
-          );
-        } catch {
-          // Ignore
-        }
-        return nextBest;
-      });
-      return;
-    }
+    if (!studentRef.current) return;
 
     try {
       const res = await fetch('/api/game/score', {
@@ -491,6 +572,10 @@ export function SwapnaNagariGame() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           cicno: studentRef.current.cicno,
+          student_name: studentRef.current.student_name,
+          college_name: studentRef.current.college_name,
+          aff_no: studentRef.current.aff_no,
+          player_type: studentRef.current.player_type || (isGuestRef.current ? 'common' : 'cic'),
           score: finalScore,
           words_completed: wDone,
           current_word_index: wIdx,
@@ -501,8 +586,10 @@ export function SwapnaNagariGame() {
         const data = await res.json();
         setHighScore(Number(data.high_score || finalScore));
         setLeaderboard(data.leaderboard || []);
-        setNextTarget(Number(data.nextTarget || finalScore + 500));
-        setNextTargetHolder(data.nextTargetHolder || null);
+        setMyRank(data.myRank ?? null);
+        if (data.needsPhoto) {
+          setCropperOpen(true);
+        }
       }
     } catch {
       // Offline resilient
@@ -971,7 +1058,7 @@ export function SwapnaNagariGame() {
       }
 
       runTime += dt;
-      const targetMult = Math.min(2.35, 1 + scoreRef.current / 1800);
+      const targetMult = computeTargetSpeedMultiplier(scoreRef.current);
       if (wordSlowTimer > 0) {
         wordSlowTimer = Math.max(0, wordSlowTimer - dt);
         currentMult = 1;
@@ -1234,6 +1321,18 @@ export function SwapnaNagariGame() {
 
   const currentWord = WORDS[wordIndex % WORDS.length];
 
+  // Dynamic Next Target from Top 20 Leaderboard:
+  // Starts at #20 (lowest rank still above current live score) and steps up to #1 as score rises!
+  const dynamicTargetEntry = React.useMemo(() => {
+    const sorted = [...leaderboard]
+      .map((r, i) => ({ ...r, rank: r.rank ?? i + 1 }))
+      .filter((r) => Number(r.high_score) > score)
+      .sort((a, b) => Number(a.high_score) - Number(b.high_score));
+    return sorted[0] || null;
+  }, [leaderboard, score]);
+
+  const topLeader = leaderboard[0] || null;
+
   return (
     <div className="fixed inset-0 bg-[#F3E2A9]/40 flex items-center justify-center overflow-hidden select-none">
       {/* Portrait Game Frame */}
@@ -1282,20 +1381,29 @@ export function SwapnaNagariGame() {
               </p>
             </div>
 
-            {/* Right-Side Next Target (with Holder Name) + Mystery Word Letters */}
+            {/* Right-Side Dynamic Next Target (Top 20 -> #1) + Mystery Word Letters */}
             <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5">
-              <div className="rounded-2xl bg-[#FFF8E7]/90 backdrop-blur-md border border-[#FFB800]/60 px-3 py-1.5 text-right text-[#2D1B06] shadow-sm max-w-[175px]">
+              <div className="rounded-2xl bg-[#FFF8E7]/90 backdrop-blur-md border border-[#FFB800]/60 px-3 py-1.5 text-right text-[#2D1B06] shadow-sm max-w-[185px]">
                 <p className="text-[9px] uppercase tracking-wider text-[#B45309] font-extrabold flex items-center justify-end gap-1">
                   <Target className="w-3 h-3 text-[#E62E2D]" />
-                  <span>Next Target</span>
+                  <span>
+                    {dynamicTargetEntry
+                      ? `Target #${dynamicTargetEntry.rank}`
+                      : 'Top Leader!'}
+                  </span>
                 </p>
                 <p className="text-sm font-extrabold tabular-nums leading-tight">
-                  {Math.max(nextTarget, score)}
+                  {dynamicTargetEntry ? dynamicTargetEntry.high_score : score}
                 </p>
-                {nextTargetHolder && (
-                  <p className="text-[9px] font-bold text-[#4A2C0A] truncate">
-                    {nextTargetHolder.student_name}
-                  </p>
+                {dynamicTargetEntry && (
+                  <>
+                    <p className="text-[9px] font-bold text-[#2D1B06] truncate">
+                      {dynamicTargetEntry.student_name}
+                    </p>
+                    <p className="text-[8px] font-semibold text-[#8A4B08] truncate">
+                      {dynamicTargetEntry.college_name}
+                    </p>
+                  </>
                 )}
               </div>
 
@@ -1469,12 +1577,243 @@ export function SwapnaNagariGame() {
 
               <button
                 type="button"
-                onClick={handleGuestPlay}
+                onClick={handleOpenGuestScreen}
                 className="w-full py-2.5 rounded-2xl bg-white hover:bg-[#FFFDF5] border border-[#FFB800]/40 text-xs font-bold text-[#2D1B06] cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <User className="w-3.5 h-3.5 text-[#569E26]" />
                 <span>Play as Guest (For Fun)</span>
               </button>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPhase('leaderboard')}
+                  className="flex-1 py-2.5 rounded-2xl bg-[#FFB800]/25 hover:bg-[#FFB800]/40 border border-[#FFB800]/50 text-xs font-extrabold text-[#9A5B13] cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#D97706]" />
+                  <span>Leaderboard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/')}
+                  className="flex-1 py-2.5 rounded-2xl bg-white/80 hover:bg-white border border-[#F59E0B]/30 text-xs font-bold text-[#4A2C0A] cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <Home className="w-3.5 h-3.5 text-[#E62E2D]" />
+                  <span>Fest Website</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PHASE 2B: STANDALONE LEADERBOARD FROM AUTH SCREEN */}
+        {phase === 'leaderboard' && (
+          <div
+            className="absolute inset-0 z-40 flex flex-col p-4 pt-6 text-[#2D1B06] overflow-y-auto"
+            style={{
+              background:
+                'linear-gradient(160deg, #FFFDF5 0%, #FFF8E7 50%, #F3E2A9 100%)',
+            }}
+          >
+            <SunlitVectorPattern />
+            <div className="relative z-10 flex flex-col flex-1">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <button
+                  type="button"
+                  onClick={() => setPhase('auth')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-[#FFB800]/40 text-xs font-bold text-[#2D1B06] cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/')}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#FFFDF5] border border-[#E62E2D]/30 text-xs font-bold text-[#B91C1C] cursor-pointer"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Fest Website</span>
+                </button>
+              </div>
+
+              <div className="rounded-3xl bg-white/90 border border-[#FFB800]/35 p-3.5 flex-1 overflow-y-auto shadow-xs">
+                <h3 className="font-display font-bold text-sm text-[#B45309] flex items-center gap-1.5 mb-3">
+                  <Trophy className="w-4 h-4 text-[#FFB800]" />
+                  <span>Swapna Nagari Top 20</span>
+                </h3>
+                {leaderboard.length === 0 ? (
+                  <p className="text-xs text-[#8A4B08] text-center py-8">
+                    No scores recorded yet. Be the first!
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {leaderboard.map((row, idx) => (
+                      <div
+                        key={row.cicno}
+                        className={`rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                          idx < 3
+                            ? 'bg-gradient-to-r from-[#FFF8E7] to-[#FEF3C7] border border-[#FFB800]/50'
+                            : 'bg-[#FFF8E7]/70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-5 text-center font-extrabold text-[#B45309] shrink-0">
+                            {idx < 3 ? <Crown className="w-4 h-4 text-[#D97706] mx-auto" /> : idx + 1}
+                          </span>
+                          {idx < 3 && row.photo_url && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={row.photo_url}
+                              alt={row.student_name}
+                              className="w-8 h-8 rounded-full object-cover border-2 border-[#FFB800] shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#2D1B06] truncate">
+                              {row.student_name}
+                            </p>
+                            <p className="text-[10px] text-[#8A4B08] truncate">
+                              {row.college_name}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-extrabold text-[#E62E2D] tabular-nums shrink-0">
+                          {row.high_score}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PHASE 2C: GUEST PROFILE SETUP / RETURNING GUEST */}
+        {phase === 'guest-form' && (
+          <div
+            className="absolute inset-0 z-40 flex flex-col items-center justify-center p-6 text-[#2D1B06] overflow-y-auto"
+            style={{
+              background:
+                'linear-gradient(160deg, #FFFDF5 0%, #FFF8E7 50%, #F3E2A9 100%)',
+            }}
+          >
+            <SunlitVectorPattern />
+            <div className="relative z-10 w-full max-w-xs space-y-4">
+              <button
+                type="button"
+                onClick={() => setPhase('auth')}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-[#FFB800]/40 text-xs font-bold text-[#2D1B06] cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+
+              {!editingGuest && student && isGuest ? (
+                <div className="rounded-3xl bg-white/95 border border-[#FFB800]/40 p-5 text-center space-y-3 shadow-sm">
+                  <span className="inline-block px-3 py-0.5 rounded-full bg-[#569E26]/15 text-[10px] font-extrabold text-[#3F7D18] uppercase">
+                    Welcome Back, {student.player_type || 'Guest'}
+                  </span>
+                  <h2 className="font-display font-extrabold text-xl text-[#2D1B06]">
+                    {student.student_name}
+                  </h2>
+                  <p className="text-xs text-[#8A4B08]">{student.college_name}</p>
+                  <p className="text-xs font-bold text-[#B45309]">
+                    Best Score: {highScore} • Words: {wordsCompleted}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setPhase('tutorial')}
+                    className="w-full py-3 rounded-2xl bg-[#569E26] hover:bg-[#3F7D18] text-white font-extrabold text-sm cursor-pointer shadow-md"
+                  >
+                    Start Play
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingGuest(true)}
+                    className="text-xs font-bold text-[#8A4B08] underline cursor-pointer"
+                  >
+                    Edit Guest Details
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSaveGuestAndContinue}
+                  className="rounded-3xl bg-white/95 border border-[#FFB800]/40 p-5 space-y-3 shadow-sm"
+                >
+                  <h2 className="font-display font-extrabold text-lg text-center">
+                    Guest Runner Details
+                  </h2>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A2C0A] mb-1">
+                      Your Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      placeholder="Enter your name"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF5] border border-[#FFB800]/40 text-sm font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A2C0A] mb-1">
+                      I am a
+                    </label>
+                    <select
+                      value={guestType}
+                      onChange={(e) =>
+                        setGuestType(e.target.value as 'student' | 'teacher' | 'common')
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF5] border border-[#FFB800]/40 text-sm font-semibold"
+                    >
+                      <option value="student">Student</option>
+                      <option value="teacher">Teacher</option>
+                      <option value="common">Common (Public)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A2C0A] mb-1">
+                      {guestType === 'student'
+                        ? 'College or School'
+                        : guestType === 'teacher'
+                        ? 'Teaching College or School'
+                        : 'Place'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={guestOrgOrPlace}
+                      onChange={(e) => setGuestOrgOrPlace(e.target.value)}
+                      placeholder={
+                        guestType === 'student'
+                          ? 'Enter college or school name'
+                          : guestType === 'teacher'
+                          ? 'Enter teaching college or school'
+                          : 'Enter your city / place'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFDF5] border border-[#FFB800]/40 text-sm font-semibold"
+                    />
+                  </div>
+
+                  {guestError && (
+                    <p className="text-xs font-bold text-[#E62E2D]">{guestError}</p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={savingGuest}
+                    className="w-full py-3 rounded-2xl bg-[#569E26] hover:bg-[#3F7D18] text-white font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {savingGuest && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>Start Play</span>
+                  </button>
+                </form>
+              )}
             </div>
           </div>
         )}
@@ -1547,14 +1886,17 @@ export function SwapnaNagariGame() {
 
                 <div className="rounded-2xl bg-white/90 border border-[#FFB800]/35 p-2.5">
                   <div className="flex items-center gap-1 text-[#E62E2D] font-extrabold">
-                    <Target className="w-3.5 h-3.5" />
-                    <span>Target: {nextTarget}</span>
+                    <Trophy className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span>High: {topLeader ? topLeader.high_score : 0}</span>
                   </div>
-                  <p className="text-[10px] text-[#4A2C0A] truncate mt-0.5">
-                    {nextTargetHolder
-                      ? nextTargetHolder.student_name
-                      : 'Set a record!'}
+                  <p className="text-[10px] text-[#4A2C0A] truncate mt-0.5 font-bold">
+                    {topLeader ? topLeader.student_name : 'Be the #1!'}
                   </p>
+                  {topLeader && (
+                    <p className="text-[9px] text-[#8A4B08] truncate">
+                      {topLeader.college_name}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1595,6 +1937,16 @@ export function SwapnaNagariGame() {
                   Best: <strong className="text-[#B45309]">{Math.max(highScore, score)}</strong>{' '}
                   • Words Discovered: <strong className="text-[#3F7D18]">{wordsCompleted}</strong>
                 </p>
+                {myRank && myRank <= 3 && student && (
+                  <button
+                    type="button"
+                    onClick={() => setCropperOpen(true)}
+                    className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FFB800]/30 border border-[#D97706]/40 text-[11px] font-extrabold text-[#9A5B13] cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Rank #{myRank} • Upload / Update Photo</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex gap-2 mt-4">
@@ -1611,7 +1963,7 @@ export function SwapnaNagariGame() {
                   onClick={() => setPhase('auth')}
                   className="px-3.5 py-3 rounded-2xl bg-white border border-[#FFB800]/40 font-bold text-xs text-[#2D1B06] cursor-pointer"
                 >
-                  Switch CIC
+                  Switch Player
                 </button>
                 <button
                   type="button"
@@ -1623,7 +1975,7 @@ export function SwapnaNagariGame() {
                 </button>
               </div>
 
-              {/* Leaderboard (College Name only, no AFF No) */}
+              {/* Leaderboard (College/Place only, Top 3 show cropped photo) */}
               <div className="mt-4 rounded-3xl bg-white/90 border border-[#FFB800]/35 p-3.5 flex-1 overflow-y-auto shadow-xs">
                 <h3 className="font-display font-bold text-xs text-[#B45309] flex items-center gap-1.5 mb-2.5">
                   <Trophy className="w-4 h-4 text-[#FFB800]" />
@@ -1645,9 +1997,17 @@ export function SwapnaNagariGame() {
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-5 text-center font-extrabold text-[#B45309]">
+                          <span className="w-5 text-center font-extrabold text-[#B45309] shrink-0">
                             {idx + 1}
                           </span>
+                          {idx < 3 && row.photo_url && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={row.photo_url}
+                              alt={row.student_name}
+                              className="w-7 h-7 rounded-full object-cover border border-[#FFB800] shrink-0"
+                            />
+                          )}
                           <div className="min-w-0">
                             <p className="font-bold text-[#2D1B06] truncate">
                               {row.student_name}
@@ -1666,6 +2026,18 @@ export function SwapnaNagariGame() {
                 )}
               </div>
             </div>
+
+            {cropperOpen && student && myRank && myRank <= 3 && (
+              <Top3PhotoCropperModal
+                cicno={student.cicno}
+                rank={myRank}
+                onSuccess={(_url, updatedLb) => {
+                  setLeaderboard(updatedLb as LeaderboardRow[]);
+                  setCropperOpen(false);
+                }}
+                onClose={() => setCropperOpen(false)}
+              />
+            )}
           </div>
         )}
       </div>
