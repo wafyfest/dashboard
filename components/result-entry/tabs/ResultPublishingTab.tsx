@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Globe, CheckCircle2 } from 'lucide-react';
 import { Item, Result } from '@/lib/types/fest';
+import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
 export interface AggregatedEventResult {
   item_id: number;
@@ -20,14 +21,27 @@ export interface AggregatedEventResult {
 
 interface ResultPublishingTabProps {
   aggregatedResults: AggregatedEventResult[];
+  phases: string[];
   onTogglePublish: (itemId: number, currentPublishedState: boolean) => void;
 }
 
 export function ResultPublishingTab({
   aggregatedResults,
+  phases,
   onTogglePublish,
 }: ResultPublishingTabProps) {
-  const publishedCount = aggregatedResults.filter(a => a.is_published).length;
+  const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
+  const filteredResults = useMemo(
+    () =>
+      aggregatedResults.filter(agg =>
+        matchesEventFilters(agg.item, filters, {
+          isScored: agg.results.length > 0,
+          isPublished: agg.is_published,
+        })
+      ),
+    [aggregatedResults, filters]
+  );
+  const publishedCount = filteredResults.filter(a => a.is_published).length;
 
   return (
     <Card>
@@ -41,10 +55,11 @@ export function ResultPublishingTab({
             Toggle publication of scored events. Published results immediately reflect on public scoreboards and college dashboards.
           </CardDescription>
         </div>
-        <span className="text-xs font-mono text-[var(--text-muted)]">
-          {publishedCount} Published / {aggregatedResults.length} Scored
+        <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+          {publishedCount} Published / {filteredResults.length} Scored
         </span>
       </CardHeader>
+      <EventFilterBar filters={filters} onChange={setFilters} phases={phases} />
       <CardContent className="p-0 overflow-x-auto">
         <Table>
           <TableHeader>
@@ -60,14 +75,14 @@ export function ResultPublishingTab({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {aggregatedResults.length === 0 ? (
+            {filteredResults.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} className="text-center py-12 text-[var(--text-muted)] text-sm">
-                  No scored events available yet. Enter scores in the Score Entry tab to make them available for publishing.
+                  No scored events match the current filter. Enter results in Score Entry tab first.
                 </TableCell>
               </TableRow>
             ) : (
-              aggregatedResults.map((agg, idx) => {
+              filteredResults.map((agg, idx) => {
                 const item = agg.item;
                 const isPub = agg.is_published;
 

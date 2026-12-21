@@ -24,6 +24,7 @@ import {
   isSubmissionEvent,
   isNonTabulationEvent,
   isSpecialGroupEvent,
+  requiresBlindCodeLetter,
   getEffectiveStageMode,
   normalizeCategoryKey,
 } from '@/lib/types/fest';
@@ -35,8 +36,9 @@ import { ScoreEntryTab, ScoreEntryRow } from '../result-entry/tabs/ScoreEntryTab
 import { ResultPublishingTab } from '../result-entry/tabs/ResultPublishingTab';
 import { ResultVerificationTab } from '../result-entry/tabs/ResultVerificationTab';
 import { PointTableTab } from '../result-entry/tabs/PointTableTab';
+import { StudentPointsTab } from '../result-entry/tabs/StudentPointsTab';
 
-export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'point-table';
+export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'student-points' | 'point-table';
 export type ResultEntryTabType = ResultEntryTab;
 
 interface ResultEntryViewProps {
@@ -57,29 +59,6 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   const students = useMemo(() => festService.getStudents(), [refreshKey]);
   const allResults = useMemo(() => festService.getResults(), [refreshKey]);
   const aggregatedResults = useMemo(() => festService.getAggregatedEventResults(), [refreshKey, allResults]);
-
-  // State: Search & Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedPhase, setSelectedPhase] = useState<string>('all');
-  const [selectedMode, setSelectedMode] = useState<string>('all');
-  const [selectedType, setSelectedType] = useState<string>('all');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-
-  const hasActiveFilters = Boolean(
-    searchQuery.trim() ||
-    selectedPhase !== 'all' ||
-    selectedMode !== 'all' ||
-    selectedType !== 'all' ||
-    selectedStatus !== 'all'
-  );
-
-  const resetAllFilters = () => {
-    setSearchQuery('');
-    setSelectedPhase('all');
-    setSelectedMode('all');
-    setSelectedType('all');
-    setSelectedStatus('all');
-  };
 
   // State: Score Entry Console
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
@@ -131,63 +110,6 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
     };
   }, [items, allResults]);
 
-  // Master multi-criteria filter helper
-  const matchesItemFilters = (
-    item: Item | undefined,
-    query: string,
-    phase: string,
-    mode: string,
-    type: string,
-    statusFilter: string,
-    isScored?: boolean,
-    isPublished?: boolean
-  ) => {
-    if (!item) return false;
-
-    // 1. Search Query
-    if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      const code = (item.item_code || item.code || '').toLowerCase();
-      const eng = (item.name_eng || item.name || '').toLowerCase();
-      const mal = (item.name_mal || '').toLowerCase();
-      if (!code.includes(q) && !eng.includes(q) && !mal.includes(q)) {
-        return false;
-      }
-    }
-
-    // 2. Phase Filter
-    if (phase !== 'all') {
-      const itemPhase = item.phase || item.category || 'General';
-      if (normalizeCategoryKey(itemPhase) !== normalizeCategoryKey(phase)) {
-        return false;
-      }
-    }
-
-    // 3. Event Mode Filter (onstage, offstage, screening, submission)
-    if (mode !== 'all') {
-      if (mode === 'screening' && !isScreeningEvent(item)) return false;
-      if (mode === 'submission' && !isSubmissionEvent(item)) return false;
-      if (mode === 'onstage' && getEffectiveStageMode(item) !== 'onstage') return false;
-      if (mode === 'offstage' && getEffectiveStageMode(item) !== 'offstage') return false;
-    }
-
-    // 4. Participation Type Filter (single vs group)
-    if (type !== 'all') {
-      const isGroup = item.point_type === 'group' || item.item_type === 'Group';
-      if (type === 'group' && !isGroup) return false;
-      if (type === 'single' && isGroup) return false;
-    }
-
-    // 5. Scoring / Publishing Status Filter
-    if (statusFilter !== 'all') {
-      if (statusFilter === 'published' && !isPublished) return false;
-      if (statusFilter === 'scored' && (!isScored || isPublished)) return false;
-      if (statusFilter === 'pending' && isScored) return false;
-    }
-
-    return true;
-  };
-
   // Initial live sync for results and points matrix
   useEffect(() => {
     festService.fetchResults();
@@ -228,15 +150,12 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           isPublished,
         };
       })
-      .filter(({ item, isScored, isPublished }) =>
-        matchesItemFilters(item, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus, isScored, isPublished)
-      )
       .sort((a, b) => {
         const codeA = a.item.item_code || a.item.code || '';
         const codeB = b.item.item_code || b.item.code || '';
         return codeA.localeCompare(codeB);
       });
-  }, [items, schedules, stages, allResults, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus]);
+  }, [items, schedules, stages, allResults]);
 
   const handleUpdateEventStatus = async (itemId: number, value: string) => {
     try {
@@ -282,11 +201,8 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           status: sch?.status || 'Upcoming',
         };
       })
-      .filter(({ item, isScored, isPublished }) =>
-        matchesItemFilters(item, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus, isScored, isPublished)
-      )
       .sort((a, b) => (a.item.item_code || '').localeCompare(b.item.item_code || ''));
-  }, [items, schedules, allRegistrations, allCodeLetters, allResults, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus]);
+  }, [items, schedules, allRegistrations, allCodeLetters, allResults]);
 
   const selectedScoringItem = items.find(i => Number(i.item_id) === Number(selectedEventId));
   const isSelectedEventPublished = useMemo(() => {
@@ -308,13 +224,13 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
     ]).then(([participantsData, fetchedResults]) => {
       if (isCancelled) return;
 
-      const isOffStage = selectedScoringItem ? getEffectiveStageMode(selectedScoringItem) === 'offstage' : false;
+      const needsBlindCode = requiresBlindCodeLetter(selectedScoringItem);
       const codeLetters = festService.getCodeLetters(selectedEventId);
       const existingResults = (fetchedResults || []).filter(r => Number(r.item_id) === Number(selectedEventId));
 
       let initialRows: ScoreEntryRow[] = [];
 
-      if (!isOffStage && codeLetters.length > 0) {
+      if (needsBlindCode && codeLetters.length > 0) {
         // ON-STAGE: Build rows for each assigned blind code letter
         const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
         const distinctLetters = Array.from(
@@ -350,11 +266,11 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
             points: pts,
           };
         });
-      } else if (!isOffStage && codeLetters.length === 0) {
+      } else if (needsBlindCode && codeLetters.length === 0) {
         // ON-STAGE with no code letters allotted yet: do not fall back to unallotted/absent registrations
         initialRows = [];
       } else {
-        // OFF-STAGE: Build rows directly from registered participants / chest numbers
+        // OFF-STAGE, Expo (SE092), and Live Art (SE093): Build rows directly from registered participants / chest numbers
         const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
         const regs = (participantsData?.registrations || allRegistrations).filter(
           r => Number(r.item_id) === Number(selectedEventId) &&
@@ -492,13 +408,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   // -------------------------------------------------------------
   // TAB 3: RESULT PUBLISHING DATA
   // -------------------------------------------------------------
-  const filteredPublishingList = useMemo(() => {
-    return aggregatedResults.filter(agg => {
-      const isScored = agg.results.length > 0;
-      const isPublished = agg.is_published;
-      return matchesItemFilters(agg.item, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus, isScored, isPublished);
-    });
-  }, [aggregatedResults, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus]);
+  const filteredPublishingList = aggregatedResults;
 
   const handleTogglePublish = async (itemId: number, currentPublishedState: boolean) => {
     try {
@@ -524,11 +434,6 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   // -------------------------------------------------------------
   const filteredVerificationList = useMemo(() => {
     return aggregatedResults
-      .filter(agg => {
-        const isScored = agg.results.length > 0;
-        const isPublished = agg.is_published;
-        return matchesItemFilters(agg.item, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus, isScored, isPublished);
-      })
       .map(agg => {
         const enrichedParticipants = agg.results.map(res => {
           const col = colleges.find(c => Number(c.affl_no) === Number(res.college_affl_no));
@@ -555,7 +460,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           totalPoints,
         };
       });
-  }, [aggregatedResults, colleges, students, searchQuery, selectedPhase, selectedMode, selectedType, selectedStatus]);
+  }, [aggregatedResults, colleges, students]);
 
   return (
     <div className="space-y-6">
@@ -569,9 +474,9 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         </div>
       )}
 
-      {/* Global Search & Multi-Filter Header */}
-      {(!selectedEventId || activeTab !== 'score-entry') && (
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 [box-shadow:var(--shadow-card),var(--glass-highlight)] space-y-4">
+      {/* Division Header (individual filters live inside each tab) */}
+      {activeTab !== 'point-table' && activeTab !== 'student-points' && (!selectedEventId || activeTab !== 'score-entry') && (
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 [box-shadow:var(--shadow-card),var(--glass-highlight)]">
           <TilePattern id="result-entry-hero-pattern" className="opacity-10 text-[var(--f-saffron)]" />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -579,7 +484,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                 {activeTab === 'event-status' && <Radio className="w-6 h-6 text-emerald-500" />}
                 {activeTab === 'score-entry' && <ClipboardPen className="w-6 h-6 text-[var(--f-saffron-text)]" />}
                 {activeTab === 'result-publishing' && <Globe className="w-6 h-6 text-sky-500" />}
-                {activeTab === 'result-verification' && <FileCheck2 className="w-6 h-6 text-indigo-500" />}
+                {activeTab === 'result-verification' && <FileCheck2 className="w-6 h-6 text-teal-600 dark:text-teal-400" />}
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -593,14 +498,14 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                     {activeTab === 'result-verification' && 'AUDIT & VERIFICATION'}
                   </Badge>
                 </div>
-                <h2 className="text-xl font-heading font-black text-[var(--text-primary)] tracking-tight mt-0.5">
+                <h2 className="text-xl font-heading font-black text-[var(--text-primary)] tracking-tight mt-0.5 text-balance">
                   {activeTab === 'event-status' && 'Event Status Management'}
                   {activeTab === 'score-entry' && 'Score Entry Console'}
                   {activeTab === 'result-publishing' && 'Result Publishing Registry'}
                   {activeTab === 'result-verification' && 'Result Verification & Standings'}
                 </h2>
                 {/* Live Status Counts Pill Summary */}
-                <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                <div className="flex items-center gap-1.5 mt-2 flex-wrap tabular-nums">
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
                     Total: {globalStatusCounts.total}
                   </span>
@@ -630,136 +535,6 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
               <span>Refresh Fest Data</span>
             </button>
           </div>
-
-          {/* Multi-Criteria Filters Bar */}
-          <div className="relative z-10 space-y-3 pt-3 border-t border-[var(--border-subtle)]">
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-              {/* 1. Search Query */}
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search code or title..."
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none placeholder:text-[var(--text-muted)]"
-                />
-              </div>
-
-              {/* 2. Phase Filter */}
-              <div className="relative">
-                <Filter className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                <select
-                  value={selectedPhase}
-                  onChange={e => setSelectedPhase(e.target.value)}
-                  aria-label="Filter by Phase"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
-                >
-                  <option value="all">All Phases</option>
-                  {distinctPhases.map(phase => (
-                    <option key={phase} value={phase}>
-                      {phase}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* 3. Event Mode Filter (On-Stage / Off-Stage / Submission / Screening) */}
-              <div className="relative">
-                <Radio className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                <select
-                  value={selectedMode}
-                  onChange={e => setSelectedMode(e.target.value)}
-                  aria-label="Filter by Stage Mode"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
-                >
-                  <option value="all">All Event Modes</option>
-                  <option value="onstage">On-Stage (Live)</option>
-                  <option value="offstage">Off-Stage (Hall/Direct)</option>
-                  <option value="screening">Pre-Fest Screening</option>
-                  <option value="submission">Digital Submission</option>
-                </select>
-              </div>
-
-              {/* 4. Participation Type Filter (Single vs Group) */}
-              <div className="relative">
-                <Users className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                <select
-                  value={selectedType}
-                  onChange={e => setSelectedType(e.target.value)}
-                  aria-label="Filter by Participation Type"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
-                >
-                  <option value="all">All Types (Single / Group)</option>
-                  <option value="single">Single / Individual</option>
-                  <option value="group">Group Events</option>
-                </select>
-              </div>
-
-              {/* 5. Scoring / Publishing Status Filter */}
-              <div className="relative">
-                <Layers className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-                <select
-                  value={selectedStatus}
-                  onChange={e => setSelectedStatus(e.target.value)}
-                  aria-label="Filter by Scoring Status"
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
-                >
-                  <option value="all">All Scoring Status</option>
-                  <option value="pending">Pending Scoring</option>
-                  <option value="scored">Scored (Draft)</option>
-                  <option value="published">Official Published</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Active Filters Pill Bar & Reset button */}
-            {hasActiveFilters && (
-              <div className="flex items-center justify-between pt-1 text-xs">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">Active filters:</span>
-                  {selectedPhase !== 'all' && (
-                    <Badge variant="outline" size="sm" className="font-mono text-[10px] gap-1">
-                      <span>Phase: {selectedPhase}</span>
-                      <button onClick={() => setSelectedPhase('all')} className="hover:text-red-500 cursor-pointer">×</button>
-                    </Badge>
-                  )}
-                  {selectedMode !== 'all' && (
-                    <Badge variant="outline" size="sm" className="font-mono text-[10px] gap-1">
-                      <span>Mode: {selectedMode}</span>
-                      <button onClick={() => setSelectedMode('all')} className="hover:text-red-500 cursor-pointer">×</button>
-                    </Badge>
-                  )}
-                  {selectedType !== 'all' && (
-                    <Badge variant="outline" size="sm" className="font-mono text-[10px] gap-1">
-                      <span>Type: {selectedType}</span>
-                      <button onClick={() => setSelectedType('all')} className="hover:text-red-500 cursor-pointer">×</button>
-                    </Badge>
-                  )}
-                  {selectedStatus !== 'all' && (
-                    <Badge variant="outline" size="sm" className="font-mono text-[10px] gap-1">
-                      <span>Status: {selectedStatus}</span>
-                      <button onClick={() => setSelectedStatus('all')} className="hover:text-red-500 cursor-pointer">×</button>
-                    </Badge>
-                  )}
-                  {searchQuery && (
-                    <Badge variant="outline" size="sm" className="font-mono text-[10px] gap-1">
-                      <span>Query: "{searchQuery}"</span>
-                      <button onClick={() => setSearchQuery('')} className="hover:text-red-500 cursor-pointer">×</button>
-                    </Badge>
-                  )}
-                </div>
-
-                <button
-                  onClick={resetAllFilters}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--f-saffron-text)] transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset All</span>
-                </button>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -767,6 +542,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       {activeTab === 'event-status' && (
         <EventStatusTab
           events={filteredEventStatusList}
+          phases={distinctPhases}
           onUpdateStatus={handleUpdateEventStatus}
           formatDate={formatDate}
           formatTime={formatTime}
@@ -776,6 +552,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       {activeTab === 'score-entry' && (
         <ScoreEntryTab
           items={filteredScoreEntryItems}
+          phases={distinctPhases}
           selectedEventId={selectedEventId}
           selectedScoringItem={selectedScoringItem}
           isSelectedEventPublished={isSelectedEventPublished}
@@ -792,6 +569,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       {activeTab === 'result-publishing' && (
         <ResultPublishingTab
           aggregatedResults={filteredPublishingList}
+          phases={distinctPhases}
           onTogglePublish={handleTogglePublish}
         />
       )}
@@ -799,6 +577,16 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       {activeTab === 'result-verification' && (
         <ResultVerificationTab
           verificationList={filteredVerificationList}
+          phases={distinctPhases}
+        />
+      )}
+
+      {activeTab === 'student-points' && (
+        <StudentPointsTab
+          students={students}
+          colleges={colleges}
+          items={items}
+          results={allResults}
         />
       )}
 
@@ -807,6 +595,8 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           colleges={colleges}
           items={items}
           results={allResults}
+          includeDrafts
+          showVisibilityControls
         />
       )}
     </div>

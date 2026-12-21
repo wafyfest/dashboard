@@ -48,7 +48,8 @@ import {
   isSpecialEvent,
   isSpecialGroupEvent,
   getEffectiveStageMode,
-  isFestCommitteeBlock
+  isFestCommitteeBlock,
+  hasResultPlaceOrGrade
 } from '@/lib/types/fest';
 import { registrationContainsStudent, checkStudentQuota, getCanonicalChestNo, isSameStudent, findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 import { evaluateLinkSubmissionDeadline } from '@/lib/utils/istDate';
@@ -223,7 +224,7 @@ export default function CollegePortalPage() {
     if (!affl) return [];
     const allResults = festService.getResults();
     return allResults.filter(
-      r => Boolean(r.published) && Number(r.college_affl_no) === affl
+      r => Boolean(r.published) && hasResultPlaceOrGrade(r) && Number(r.college_affl_no) === affl
     );
   }, [currentCollegeAfflNo, college?.affl_no, refreshKey]);
 
@@ -977,6 +978,8 @@ export default function CollegePortalPage() {
               college={college}
               collegeAfflNo={currentCollegeAfflNo || college?.affl_no || 0}
               results={publishedCollegeResults}
+              allResults={festService.getResults()}
+              colleges={festService.getColleges()}
               registrations={registrations}
               students={students}
               allItems={allItems}

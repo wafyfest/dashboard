@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { CategoryBadge, ScreeningBadge } from '@/components/ui/badge';
 import { Radio } from 'lucide-react';
 import { Item, StageStatus, Schedule, Stage, isScreeningEvent } from '@/lib/types/fest';
 import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
+import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
 interface EventStatusItem {
   item: Item;
@@ -17,6 +18,7 @@ interface EventStatusItem {
 
 interface EventStatusTabProps {
   events: EventStatusItem[];
+  phases: string[];
   onUpdateStatus: (itemId: number, value: string) => void;
   formatDate: (dateStr?: string | null) => string;
   formatTime: (dateStr?: string | null) => string;
@@ -24,11 +26,18 @@ interface EventStatusTabProps {
 
 export function EventStatusTab({
   events,
+  phases,
   onUpdateStatus,
   formatDate,
   formatTime,
 }: EventStatusTabProps) {
   const nowMs = useCurrentTimeMs();
+  const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
+  const filteredEvents = useMemo(
+    () => events.filter(({ item }) => matchesEventFilters(item, filters)),
+    [events, filters]
+  );
+
   return (
     <Card>
       <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4">
@@ -41,10 +50,11 @@ export function EventStatusTab({
             Inspect schedule and update live event status. Only the status dropdown is editable.
           </CardDescription>
         </div>
-        <span className="text-xs font-mono text-[var(--text-muted)]">
-          Showing {events.length} Events
+        <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+          Showing {filteredEvents.length} / {events.length} Events
         </span>
       </CardHeader>
+      <EventFilterBar filters={filters} onChange={setFilters} phases={phases} showStatusFilter={false} />
       <CardContent className="p-0 overflow-x-auto">
         <Table>
           <TableHeader>
@@ -60,14 +70,14 @@ export function EventStatusTab({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {events.length === 0 ? (
+            {filteredEvents.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} className="text-center py-12 text-[var(--text-muted)] text-sm">
                   No events match the search or filter criteria.
                 </TableCell>
               </TableRow>
             ) : (
-              events.map(({ item, schedule, stage, status }, idx) => (
+              filteredEvents.map(({ item, schedule, stage, status }, idx) => (
                 <TableRow key={item.id} className="hover:bg-[var(--bg-hover)]">
                   <TableCell className="text-center font-medium text-[var(--text-muted)] text-xs">
                     {idx + 1}

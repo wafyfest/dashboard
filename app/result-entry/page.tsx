@@ -6,7 +6,8 @@ import {
   ClipboardPen,
   Globe,
   FileCheck2,
-  Trophy
+  Trophy,
+  Users
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
@@ -27,6 +28,7 @@ export default function ResultEntryPage() {
     { id: 'score-entry', label: 'Score Entry', icon: ClipboardPen },
     { id: 'result-publishing', label: 'Result Publishing', icon: Globe },
     { id: 'result-verification', label: 'Result Verification', icon: FileCheck2 },
+    { id: 'student-points', label: 'Student Points', icon: Users },
     { id: 'point-table', label: 'Points Table', icon: Trophy }
   ];
 

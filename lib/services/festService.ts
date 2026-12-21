@@ -1413,6 +1413,39 @@ class FestService {
     return this.updateFestSettings({ appeal_locked: locked });
   }
 
+  public async setPointTableVisibility(
+    pointTableLocked: boolean,
+    hiddenSections: string[]
+  ): Promise<FestSettings> {
+    const current = this.getFestSettings();
+    const updated: FestSettings = {
+      ...current,
+      point_table_locked: pointTableLocked,
+      point_table_hidden_sections: hiddenSections,
+    };
+    this.setStorage('festSettings', updated);
+    this.broadcastGlobalSync('festSettings', { settings: updated });
+    if (typeof window !== 'undefined') {
+      try {
+        if ('BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('wsf_settings_sync');
+          bc.postMessage({ type: 'SETTINGS_UPDATED', settings: updated });
+          setTimeout(() => bc.close(), 100);
+        }
+        window.dispatchEvent(new CustomEvent('wsf_settings_updated', { detail: updated }));
+      } catch { }
+    }
+    if (supabase) {
+      await this.postServerApi('/api/admin/settings', {
+        settings: {
+          point_table_locked: pointTableLocked,
+          point_table_hidden_sections: hiddenSections,
+        },
+      });
+    }
+    return updated;
+  }
+
   private async postServerApi<T = { success: boolean; error?: string }>(
     url: string,
     payload: Record<string, unknown>

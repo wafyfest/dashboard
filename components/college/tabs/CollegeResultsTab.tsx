@@ -22,23 +22,28 @@ import {
   Filter,
   ArrowUpRight,
   ArrowRight,
-  Crown
+  Crown,
+  Lock
 } from 'lucide-react';
-import { College, Item, Registration, Result, Student, LeaderboardEntry } from '@/lib/types/fest';
+import { College, Item, Registration, Result, Student, LeaderboardEntry, hasResultPlaceOrGrade } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
+import { computeChampionshipStandings, ChampionshipSection } from '@/lib/utils/championshipStandings';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { generateCollegeResultsPdf, CollegeResultPdfRow } from '@/lib/utils/collegeResultsPdf';
 import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
+import { StudentPointsTab } from '@/components/result-entry/tabs/StudentPointsTab';
 
 interface CollegeResultsTabProps {
   college?: College;
   collegeAfflNo: number;
   results: Result[];
+  allResults?: Result[];
+  colleges?: College[];
   registrations: Registration[];
   students: Student[];
   allItems: Item[];
   leaderboard?: LeaderboardEntry[];
-  initialSubView?: 'points_table' | 'my_results';
+  initialSubView?: 'points_table' | 'my_results' | 'student_points';
   onRefresh?: () => void;
 }
 
@@ -46,6 +51,8 @@ export function CollegeResultsTab({
   college,
   collegeAfflNo,
   results = [],
+  allResults,
+  colleges,
   registrations = [],
   students = [],
   allItems = [],
@@ -53,8 +60,14 @@ export function CollegeResultsTab({
   initialSubView = 'points_table',
   onRefresh
 }: CollegeResultsTabProps) {
-  // Subview toggle: Championship Point Table vs My College Results
-  const [subView, setSubView] = useState<'points_table' | 'my_results'>(initialSubView);
+  // Subview toggle: Championship Point Table vs My College Results vs Student Points
+  const [subView, setSubView] = useState<'points_table' | 'my_results' | 'student_points'>(initialSubView);
+  const [phaseSection, setPhaseSection] = useState<ChampionshipSection>('overall');
+
+  const ownStudents = useMemo(
+    () => students.filter(s => Number(s.college_affl_no) === Number(collegeAfflNo)),
+    [students, collegeAfflNo]
+  );
 
   // Point Table search & filter state
   const [pointTableSearch, setPointTableSearch] = useState('');
@@ -66,33 +79,83 @@ export function CollegeResultsTab({
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [gradeFilter, setGradeFilter] = useState('All');
 
-  // Effective Leaderboard
-  const effectiveLeaderboard = useMemo(() => {
-    if (leaderboard && leaderboard.length > 0) return leaderboard;
-    return festService.getLeaderboard();
-  }, [leaderboard]);
+  const festSettings = festService.getFestSettings();
+  const isPointTableLocked = Boolean(festSettings.point_table_locked);
+  const hiddenPointSections = festSettings.point_table_hidden_sections || [];
+  const visiblePhaseTabs = useMemo(
+    () =>
+      (
+        [
+          { id: 'overall', label: 'Overall Championship (%)' },
+          { id: 'foundation', label: 'Foundation' },
+          { id: 'thamheediyya', label: 'Thamheediyya' },
+          { id: 'aliya', label: 'Aliya' },
+          { id: 'general', label: 'General' },
+          { id: 'special', label: 'Special Events' },
+        ] as const
+      ).filter(t => !hiddenPointSections.includes(t.id)),
+    [hiddenPointSections]
+  );
+  const effectivePhaseSection: ChampionshipSection =
+    visiblePhaseTabs.some(t => t.id === phaseSection)
+      ? phaseSection
+      : (visiblePhaseTabs[0]?.id ?? 'overall');
+
+  // Effective Percentage-Based Standings
+  const effectiveStandings = useMemo(() => {
+    const resolvedColleges = colleges && colleges.length > 0 ? colleges : festService.getColleges();
+    const resolvedResults = allResults && allResults.length > 0 ? allResults : festService.getResults();
+    if (resolvedColleges.length > 0 && allItems.length > 0) {
+      return computeChampionshipStandings({
+        colleges: resolvedColleges,
+        items: allItems,
+        results: resolvedResults,
+        section: effectivePhaseSection,
+      });
+    }
+    const fb = leaderboard && leaderboard.length > 0 ? leaderboard : festService.getLeaderboard();
+    return fb.map((e, idx) => ({
+      rank: e.rank || idx + 1,
+      college: e.college,
+      points: e.points,
+      gold: e.gold,
+      silver: e.silver,
+      bronze: e.bronze,
+      totalMedals: e.total_medals ?? (e.gold + e.silver + e.bronze),
+      eventsCount: 0,
+      eligibleEventsCount: 0,
+      maxPossibleMarks: 0,
+      percentage: 0,
+      onstagePoints: 0,
+      onstageMaxMarks: 0,
+      onstagePercentage: 0,
+      offstagePoints: 0,
+      offstageMaxMarks: 0,
+      offstagePercentage: 0,
+    }));
+  }, [colleges, allResults, allItems, effectivePhaseSection, leaderboard]);
 
   // Current College Standing in Leaderboard
   const myCollegeEntry = useMemo(() => {
-    return effectiveLeaderboard.find(
+    return effectiveStandings.find(
       e => Number(e.college.affl_no) === Number(collegeAfflNo) || (college?.id && e.college.id === college.id)
     );
-  }, [effectiveLeaderboard, collegeAfflNo, college]);
+  }, [effectiveStandings, collegeAfflNo, college]);
 
   // 1st Place Leader
   const firstPlaceEntry = useMemo(() => {
-    return effectiveLeaderboard[0] || null;
-  }, [effectiveLeaderboard]);
+    return effectiveStandings[0] || null;
+  }, [effectiveStandings]);
 
-  // Points behind leader
-  const pointsBehindLeader = useMemo(() => {
+  // Percentage behind leader
+  const pctBehindLeader = useMemo(() => {
     if (!firstPlaceEntry || !myCollegeEntry) return 0;
-    return Math.max(0, firstPlaceEntry.points - myCollegeEntry.points);
+    return Math.max(0, firstPlaceEntry.percentage - myCollegeEntry.percentage);
   }, [firstPlaceEntry, myCollegeEntry]);
 
   // Filtered leaderboard rows
   const filteredLeaderboard = useMemo(() => {
-    return effectiveLeaderboard.filter(entry => {
+    return effectiveStandings.filter(entry => {
       // Type filter
       if (pointTableType === 'wafy' && entry.college.type?.toLowerCase() !== 'wafy') return false;
       if (pointTableType === 'prof' && entry.college.type?.toLowerCase() !== 'prof' && !entry.college.type?.toLowerCase().includes('prof')) return false;
@@ -108,11 +171,11 @@ export function CollegeResultsTab({
       }
       return true;
     });
-  }, [effectiveLeaderboard, pointTableType, pointTableSearch]);
+  }, [effectiveStandings, pointTableType, pointTableSearch]);
 
-  // Compute enriched rows for college results
+  // Compute enriched rows for college results (only entries with a place or grade)
   const enrichedResults = useMemo(() => {
-    return results.map(res => {
+    return results.filter(r => hasResultPlaceOrGrade(r)).map(res => {
       const itm = res.item || allItems.find(i => Number(i.item_id) === Number(res.item_id));
       const colAffl = Number(res.college_affl_no || collegeAfflNo);
 
@@ -293,268 +356,175 @@ export function CollegeResultsTab({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      {/* Top Banner & Header */}
-      <div className="relative overflow-hidden rounded-3xl bg-[var(--bg-surface)] p-6 sm:p-7 border border-[var(--border-subtle)] border-l-4 border-l-[var(--f-saffron)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)]">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] text-[11px] font-heading font-bold uppercase tracking-wider">
-              {subView === 'points_table' ? (
-                <>
-                  <Trophy className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                  <span>Championship Point Table</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-                  <span>Official College Results</span>
-                </>
-              )}
-            </div>
-            <h2 className="text-xl sm:text-2xl font-heading font-extrabold tracking-tight text-[var(--text-primary)]">
-              {subView === 'points_table'
-                ? 'Festival Championship Leaderboard'
-                : `${college?.name || `College #${collegeAfflNo}`} — Published Results`}
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] max-w-2xl font-sans leading-relaxed">
-              {subView === 'points_table'
-                ? 'Live inter-collegiate point table, medal tallies, and overall championship standings across all institutions competing in Wafy Arts Fest.'
-                : 'Verified scores, awards, grades, and championship points published by the Tabulation Committee exclusively for your registered students and teams.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-            {subView === 'my_results' && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleDownloadPdf}
-                disabled={filteredRows.length === 0}
-                className="gap-1.5 text-xs font-heading font-bold hover:border-[var(--f-saffron)] hover:text-[var(--f-saffron-text)] disabled:opacity-50"
-                title="Download print-ready official PDF report"
-              >
-                <Download className="w-3.5 h-3.5 text-[var(--f-saffron-text)]" />
-                <span>Download Results PDF</span>
-              </Button>
-            )}
-            {onRefresh && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onRefresh}
-                className="gap-1 text-xs"
-                title="Refresh standings and results"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </Button>
-            )}
-          </div>
+    <div className="space-y-4 max-w-7xl mx-auto">
+      {/* Compact Header Row: Title + Subview Switcher + Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-heading font-extrabold tracking-tight text-[var(--text-primary)] text-balance">
+            {subView === 'points_table'
+              ? 'Festival Championship Leaderboard'
+              : `${college?.name || `College #${collegeAfflNo}`} — Published Results`}
+          </h2>
+          <p className="text-xs text-[var(--text-muted)] font-sans truncate">
+            {subView === 'points_table'
+              ? 'Inter-collegiate standings, On-Stage & Off-Stage percentages, and medal tallies.'
+              : 'Verified scores, places, and grades published for your college.'}
+          </p>
         </div>
-      </div>
 
-      {/* Subview Segmented View Switcher */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="inline-flex items-center p-1 bg-[var(--bg-subtle)] rounded-2xl border border-[var(--border-subtle)]">
-          <button
-            type="button"
-            onClick={() => setSubView('points_table')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all ${
-              subView === 'points_table'
-                ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-sm border border-[var(--border-subtle)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Trophy className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
-            <span>Championship Point Table</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono font-bold">
-              {effectiveLeaderboard.length} Colleges
-            </span>
-          </button>
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <div className="inline-flex items-center p-1 bg-[var(--bg-subtle)] rounded-xl border border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setSubView('points_table')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-bold transition-all cursor-pointer ${
+                subView === 'points_table'
+                  ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-xs border border-[var(--border-subtle)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 text-[var(--f-saffron)]" />
+              <span>Point Table</span>
+              <span className="text-[10px] px-1.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono font-bold tabular-nums">
+                {effectiveStandings.length}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setSubView('my_results')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold transition-all ${
-              subView === 'my_results'
-                ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-sm border border-[var(--border-subtle)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>My College Results</span>
-            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-subtle)] font-mono font-bold">
-              {enrichedResults.length} Events
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setSubView('my_results')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-bold transition-all cursor-pointer ${
+                subView === 'my_results'
+                  ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-xs border border-[var(--border-subtle)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>My College</span>
+              <span className="text-[10px] px-1.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-subtle)] font-mono font-bold tabular-nums">
+                {enrichedResults.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubView('student_points')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-bold transition-all cursor-pointer ${
+                subView === 'student_points'
+                  ? 'bg-[var(--bg-surface)] text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shadow-xs border border-[var(--border-subtle)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Student Points</span>
+            </button>
+          </div>
+
+          {subView === 'my_results' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadPdf}
+              disabled={filteredRows.length === 0}
+              className="gap-1.5 text-xs font-heading font-bold hover:border-[var(--f-saffron)] hover:text-[var(--f-saffron-text)] disabled:opacity-50"
+              title="Download print-ready official PDF report"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--f-saffron-text)]" />
+              <span>PDF</span>
+            </Button>
+          )}
+          {onRefresh && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRefresh}
+              className="gap-1 text-xs"
+              title="Refresh standings and results"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </Button>
+          )}
         </div>
       </div>
 
       {/* VIEW 1: CHAMPIONSHIP POINT TABLE */}
       {subView === 'points_table' && (
-        <div className="space-y-6">
-          {/* 1. YOUR STANDING SPOTLIGHT BANNER */}
+        isPointTableLocked || visiblePhaseTabs.length === 0 ? (
+          <Card className="border-[var(--border-subtle)] p-10 text-center space-y-2">
+            <Lock className="w-8 h-8 text-amber-500 mx-auto opacity-80" />
+            <div className="font-heading font-bold text-sm text-[var(--text-primary)]">
+              Championship Point Table Locked
+            </div>
+            <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto">
+              The championship point table is currently hidden from public view by the tabulation committee. Check <strong>My College</strong> or <strong>Student Points</strong> for your published results.
+            </p>
+          </Card>
+        ) : (
+        <div className="space-y-3">
+          {/* Phase / Championship Section Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {visiblePhaseTabs.map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPhaseSection(tab.id)}
+                className={`px-3 py-1.5 text-xs font-heading rounded-lg transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  effectivePhaseSection === tab.id
+                    ? 'bg-amber-500 text-black font-bold shadow-xs'
+                    : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Compact Single-Line Institution Standing Strip */}
           {myCollegeEntry && (
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500/10 via-[var(--bg-surface)] to-[var(--bg-surface)] p-5 sm:p-6 border border-amber-500/30 border-l-4 border-l-[var(--f-saffron)] shadow-card [box-shadow:var(--shadow-card),var(--glass-highlight)]">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-                <div className="flex items-start sm:items-center gap-4">
-                  <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/35 flex flex-col items-center justify-center text-[var(--f-saffron)] shrink-0 shadow-sm">
-                    <span className="text-[10px] uppercase font-heading font-bold tracking-wider leading-none text-amber-700 dark:text-amber-300">
-                      Rank
-                    </span>
-                    <span className="text-xl font-mono font-black text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] leading-tight">
-                      #{myCollegeEntry.rank}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-heading font-bold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] uppercase tracking-wider">
-                        Your Institution Standing
-                      </span>
-                      <Badge variant="saffron" size="sm">
-                        {college?.code || `Affl #${collegeAfflNo}`}
-                      </Badge>
-                      <span className="text-xs text-[var(--text-muted)]">
-                        • Out of {effectiveLeaderboard.length} competing colleges
-                      </span>
-                    </div>
-
-                    <h3 className="text-lg sm:text-xl font-heading font-extrabold text-[var(--text-primary)]">
-                      {college?.name || `College #${collegeAfflNo}`}
-                    </h3>
-
-                    <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] flex-wrap pt-0.5">
-                      <span className="font-mono font-bold text-amber-800 dark:text-amber-200">
-                        🥇 {myCollegeEntry.gold} Gold
-                      </span>
-                      <span>•</span>
-                      <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                        🥈 {myCollegeEntry.silver} Silver
-                      </span>
-                      <span>•</span>
-                      <span className="font-mono font-bold text-orange-700 dark:text-orange-300">
-                        🥉 {myCollegeEntry.bronze} Bronze
-                      </span>
-                      <span>•</span>
-                      <span className="font-mono font-bold text-[var(--text-primary)]">
-                        Total: {myCollegeEntry.total_medals ?? (myCollegeEntry.gold + myCollegeEntry.silver + myCollegeEntry.bronze)} Medals
-                      </span>
-                    </div>
-                  </div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 tabular-nums">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/35 font-mono font-black text-xs text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] shrink-0">
+                  #{myCollegeEntry.rank}
+                </span>
+                <div className="min-w-0">
+                  <span className="text-xs font-heading font-extrabold text-[var(--text-primary)] truncate block">
+                    {college?.short_name || college?.name || `College #${collegeAfflNo}`}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                    {myCollegeEntry.gold}G · {myCollegeEntry.silver}S · {myCollegeEntry.bronze}B
+                    {firstPlaceEntry && (
+                      <> · Leader: {firstPlaceEntry.college.short_name || firstPlaceEntry.college.name} ({firstPlaceEntry.percentage.toFixed(2)}%)</>
+                    )}
+                  </span>
                 </div>
+              </div>
 
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-[var(--bg-surface)]/90 backdrop-blur-sm p-4 rounded-2xl border border-[var(--border-subtle)] shrink-0">
-                  <div className="space-y-0.5 pr-2">
-                    <div className="text-[11px] font-heading font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                      Total Points
-                    </div>
-                    <div className="text-3xl font-mono font-black text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
-                      {myCollegeEntry.points} <span className="text-xs font-semibold text-[var(--text-muted)] uppercase">Pts</span>
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      {myCollegeEntry.rank === 1 ? (
-                        <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
-                          <Crown className="w-3 h-3" /> Leading Championship
-                        </span>
-                      ) : (
-                        <span>
-                          {pointsBehindLeader} pts behind 1st place
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSubView('my_results')}
-                    className="gap-1.5 text-xs font-heading font-bold border-amber-500/30 text-amber-800 dark:text-amber-200 hover:bg-amber-500/10 shrink-0 self-stretch sm:self-auto"
-                  >
-                    <span>View Our Entries</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="text-right">
+                  <span className="text-base font-mono font-black text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
+                    {phaseSection === 'special' ? `${myCollegeEntry.totalMedals} Medals` : `${myCollegeEntry.percentage.toFixed(2)}%`}
+                  </span>
+                  {phaseSection !== 'special' && myCollegeEntry.rank !== 1 && (
+                    <span className="text-[10px] text-[var(--text-muted)] block font-mono">
+                      -{pctBehindLeader.toFixed(2)}% from #1
+                    </span>
+                  )}
                 </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSubView('my_results')}
+                  className="gap-1 text-xs font-heading font-bold h-8"
+                >
+                  <span>Entries</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Button>
               </div>
             </div>
           )}
-
-          {/* 2. OVERVIEW METRICS */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {/* Metric 1: Current Rank */}
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)] flex items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-heading font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Current Rank
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-[var(--text-primary)]">
-                  #{myCollegeEntry?.rank || '—'}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  of {effectiveLeaderboard.length} colleges
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-[var(--f-saffron)] shrink-0">
-                <Trophy className="w-5 h-5" />
-              </div>
-            </div>
-
-            {/* Metric 2: Total Points */}
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)] flex items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-heading font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Total Points
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
-                  {myCollegeEntry?.points ?? 0}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  championship score
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-[var(--f-saffron)] shrink-0">
-                <Sparkles className="w-5 h-5" />
-              </div>
-            </div>
-
-            {/* Metric 3: Medals Won */}
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)] flex items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-[11px] font-heading font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Medals Won
-                </div>
-                <div className="text-2xl font-mono font-extrabold text-amber-600 dark:text-amber-400">
-                  {myCollegeEntry?.total_medals ?? (myCollegeEntry ? myCollegeEntry.gold + myCollegeEntry.silver + myCollegeEntry.bronze : 0)}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] font-mono">
-                  🥇{myCollegeEntry?.gold || 0} 🥈{myCollegeEntry?.silver || 0} 🥉{myCollegeEntry?.bronze || 0}
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
-                <Medal className="w-5 h-5" />
-              </div>
-            </div>
-
-            {/* Metric 4: Festival Leader */}
-            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)] flex items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <div className="text-[11px] font-heading font-bold text-[var(--text-muted)] uppercase tracking-wider">
-                  Festival Leader 🥇
-                </div>
-                <div className="text-base font-heading font-extrabold text-[var(--text-primary)] truncate">
-                  {firstPlaceEntry?.college.short_name || firstPlaceEntry?.college.name || '—'}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] font-mono font-bold text-amber-600 dark:text-amber-400">
-                  {firstPlaceEntry?.points ?? 0} Pts ({firstPlaceEntry?.gold ?? 0} Gold)
-                </div>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-                <Crown className="w-5 h-5" />
-              </div>
-            </div>
-          </div>
 
           {/* 3. CHAMPIONSHIP POINT TABLE CARD */}
           <Card className="border-[var(--border-subtle)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
@@ -566,7 +536,7 @@ export function CollegeResultsTab({
                     <span>Inter-Collegiate Championship Standings</span>
                   </CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    Showing {filteredLeaderboard.length} of {effectiveLeaderboard.length} participating colleges &amp; institutions
+                    Showing {filteredLeaderboard.length} of {effectiveStandings.length} participating colleges &amp; institutions
                   </CardDescription>
                 </div>
 
@@ -577,10 +547,10 @@ export function CollegeResultsTab({
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-[var(--text-muted)]" />
                     <input
                       type="text"
-                      placeholder="Search college name, code, affl..."
+                      placeholder="Search college name, code, affl…"
                       value={pointTableSearch}
                       onChange={e => setPointTableSearch(e.target.value)}
-                      className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-sans placeholder:text-[var(--text-muted)] w-56 sm:w-64 focus:outline-none focus:border-[var(--f-saffron)]"
+                      className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-sans placeholder:text-[var(--text-muted)] w-56 sm:w-64 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     />
                   </div>
 
@@ -588,7 +558,7 @@ export function CollegeResultsTab({
                   <select
                     value={pointTableType}
                     onChange={e => setPointTableType(e.target.value as any)}
-                    className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-sans focus:outline-none"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-medium)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-sans focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer"
                   >
                     <option value="all">All College Types</option>
                     <option value="wafy">Wafy Colleges</option>
@@ -606,18 +576,20 @@ export function CollegeResultsTab({
                       <TableHead className="w-16 text-center font-heading font-semibold py-2.5">Rank</TableHead>
                       <TableHead className="min-w-[240px] font-heading font-semibold py-2.5">College / Institution</TableHead>
                       <TableHead className="w-24 text-center font-heading font-semibold py-2.5">Type</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Gold 🥇</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Silver 🥈</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Bronze 🥉</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Gold</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Silver</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Bronze</TableHead>
                       <TableHead className="w-24 text-center font-heading font-semibold py-2.5">Medals</TableHead>
-                      <TableHead className="w-28 text-right font-heading font-semibold py-2.5 pr-5">Total Points</TableHead>
+                      <TableHead className="w-24 text-right font-heading font-semibold py-2.5">On-Stage</TableHead>
+                      <TableHead className="w-24 text-right font-heading font-semibold py-2.5">Off-Stage</TableHead>
+                      <TableHead className="w-28 text-right font-heading font-semibold py-2.5 pr-5">Percentage</TableHead>
                     </TableRow>
                   </TableHeader>
 
                   <TableBody>
                     {filteredLeaderboard.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="text-center py-12 text-[var(--text-muted)]">
+                        <TableCell colSpan={10} className="text-center py-12 text-[var(--text-muted)]">
                           <div className="max-w-md mx-auto space-y-2">
                             <Trophy className="w-8 h-8 text-[var(--text-muted)] mx-auto opacity-40" />
                             <div className="font-heading font-bold text-sm text-[var(--text-primary)]">
@@ -634,7 +606,7 @@ export function CollegeResultsTab({
                         const isCurrent =
                           Number(entry.college.affl_no) === Number(collegeAfflNo) ||
                           (college?.id && entry.college.id === college.id);
-                        const totalMedals = entry.total_medals ?? (entry.gold + entry.silver + entry.bronze);
+                        const totalMedals = entry.totalMedals;
 
                         return (
                           <TableRow
@@ -708,15 +680,25 @@ export function CollegeResultsTab({
                             </TableCell>
 
                             {/* Total Medals */}
-                            <TableCell className="py-3 text-center align-middle font-mono font-bold text-[var(--text-secondary)]">
+                            <TableCell className="py-3 text-center align-middle font-mono font-bold text-[var(--text-secondary)] tabular-nums">
                               {totalMedals}
                             </TableCell>
 
-                            {/* Total Points */}
+                            {/* On-Stage % */}
+                            <TableCell className="py-3 text-right align-middle font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                              {entry.onstagePercentage.toFixed(1)}%
+                            </TableCell>
+
+                            {/* Off-Stage % */}
+                            <TableCell className="py-3 text-right align-middle font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                              {entry.offstagePercentage.toFixed(1)}%
+                            </TableCell>
+
+                            {/* Percentage */}
                             <TableCell className="py-3 text-right pr-5 align-middle">
                               <span className="font-mono font-black text-sm text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
-                                {entry.points}
-                                <span className="text-[10px] font-sans font-semibold text-[var(--text-muted)] ml-1">Pts</span>
+                                {entry.percentage.toFixed(2)}
+                                <span className="text-[10px] font-sans font-semibold text-[var(--text-muted)] ml-0.5">%</span>
                               </span>
                             </TableCell>
                           </TableRow>
@@ -729,6 +711,7 @@ export function CollegeResultsTab({
             </CardContent>
           </Card>
         </div>
+        )
       )}
 
       {/* VIEW 2: MY COLLEGE RESULTS */}
@@ -1051,8 +1034,21 @@ export function CollegeResultsTab({
         </div>
       )}
 
+      {/* VIEW 3: OWN STUDENTS' POINTS */}
+      {subView === 'student_points' && (
+        <StudentPointsTab
+          students={ownStudents}
+          colleges={college ? [college] : []}
+          items={allItems}
+          results={results}
+          collegeScoped
+        />
+      )}
+
       {/* Published Festival Notable Stars (without exposing internal title names) */}
-      <PublicNotableStarsSection />
+      {!isPointTableLocked && !hiddenPointSections.includes('notable-stars') && (
+        <PublicNotableStarsSection />
+      )}
     </div>
   );
 }

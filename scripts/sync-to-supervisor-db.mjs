@@ -119,7 +119,7 @@ async function run() {
 
   const events = await fetchAllFromMain(
     'events',
-    'item_id,item_code,name_eng,name_mal,phase,mode,category,is_submission,is_screening,min_participants,max_participants,created_at'
+    'item_id,item_code,name_eng,name_mal,phase,mode,category,tabulation,point_type,is_submission,is_screening,min_participants,max_participants,created_at'
   );
   await upsertBatched(
     'events',
@@ -131,6 +131,8 @@ async function run() {
       phase: e.phase,
       mode: e.mode ?? 'onstage',
       category: e.category ?? 'A',
+      tabulation: e.tabulation ?? true,
+      point_type: e.point_type ?? 'individual',
       is_submission: Boolean(e.is_submission),
       is_screening: Boolean(e.is_screening),
       min_participants: e.min_participants ?? 1,

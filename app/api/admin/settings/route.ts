@@ -6,7 +6,8 @@ import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_ROLES = ['admin', 'convenor'];
+const ALLOWED_ROLES = ['admin', 'convenor', 'result_entry'];
+const POINT_TABLE_ONLY_KEYS = new Set(['point_table_locked', 'point_table_hidden_sections']);
 
 const ALLOWED_COLUMNS = new Set([
   'fest_name',
@@ -27,6 +28,8 @@ const ALLOWED_COLUMNS = new Set([
   'replacement_locked_special',
   'fine_payment_blocked',
   'appeal_locked',
+  'point_table_locked',
+  'point_table_hidden_sections',
 ]);
 
 export async function POST(req: NextRequest) {
@@ -56,11 +59,23 @@ export async function POST(req: NextRequest) {
           if (mode === 'offstage' || mode === 'onstage' || mode === 'both') {
             cleanPayload[key] = mode;
           }
-        } else if (key === 'appeal_locked') {
+        } else if (key === 'appeal_locked' || key === 'point_table_locked') {
           cleanPayload[key] = Boolean(val);
+        } else if (key === 'point_table_hidden_sections') {
+          cleanPayload[key] = Array.isArray(val) ? val.map(v => String(v)) : [];
         } else {
           cleanPayload[key] = val;
         }
+      }
+    }
+
+    if (auth.role === 'result_entry') {
+      const hasDisallowedKey = Object.keys(cleanPayload).some(k => !POINT_TABLE_ONLY_KEYS.has(k));
+      if (hasDisallowedKey) {
+        return NextResponse.json(
+          { error: 'Result Entry can only update Point Table visibility settings.' },
+          { status: 403 }
+        );
       }
     }
 
@@ -92,7 +107,7 @@ export async function POST(req: NextRequest) {
 
     const { data: fullRow } = await auth.db
       .from('fest_settings')
-      .select('id,fest_name,reg_deadline,fine_deadline,rulebook_url,volunteer_reg_locked,hall_ticket_download_enabled,hall_ticket_mode,schedule_locked,replacement_fee,replacement_locked,fine_payment_blocked,appeal_locked')
+      .select('id,fest_name,reg_deadline,fine_deadline,rulebook_url,volunteer_reg_locked,hall_ticket_download_enabled,hall_ticket_mode,schedule_locked,replacement_fee,replacement_locked,fine_payment_blocked,appeal_locked,point_table_locked,point_table_hidden_sections')
       .eq('id', 1)
       .maybeSingle();
 

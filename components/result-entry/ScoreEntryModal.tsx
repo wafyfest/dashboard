@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Check
 } from 'lucide-react';
-import { Item, isScreeningEvent, isNonTabulationEvent, getEffectiveStageMode } from '@/lib/types/fest';
+import { Item, isScreeningEvent, isNonTabulationEvent, requiresBlindCodeLetter } from '@/lib/types/fest';
 import { ScoreEntryRow } from './tabs/ScoreEntryTab';
 
 interface ScoreEntryModalProps {
@@ -119,9 +119,9 @@ export function ScoreEntryModal({
       title=""
       maxWidth="5xl"
     >
-      <div className="space-y-5 -mt-3">
+      <div className="flex flex-col max-h-[82vh] gap-3 -mt-3">
         {/* 1. Event Header Banner */}
-        <div className="bg-[var(--bg-surface)] p-5 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)]">
+        <div className="shrink-0 bg-[var(--bg-surface)] p-3.5 rounded-2xl border border-[var(--border-subtle)] [box-shadow:var(--shadow-card)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
@@ -196,98 +196,99 @@ export function ScoreEntryModal({
         </div>
 
         {/* 2. Live Podium Cards Summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* 1st Place */}
-          <div className="p-3.5 rounded-xl border border-amber-500/30 bg-amber-500/5 [box-shadow:var(--shadow-card)] relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-500 flex items-center gap-1.5">
-                <Trophy className="w-4 h-4 text-amber-500" />
-                1st Place (Winner)
-              </span>
-              {firstPlace?.points ? (
-                <Badge variant="saffron" size="sm" className="font-mono text-xs font-bold">
-                  {firstPlace.points} Pts
-                </Badge>
-              ) : null}
-            </div>
-            <div className="mt-2">
-              {firstPlace ? (
-                <div>
-                  <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {firstPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {firstPlaces.length > 1 ? `${firstPlaces.length}-way Tie • ` : ''}{firstPlace.collegeName || firstPlace.collegeCode || 'College Affiliated'} • Grade: {firstPlace.grade || 'None'}
-                  </div>
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--text-muted)] italic">Not yet assigned</span>
-              )}
-            </div>
-          </div>
+        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {(
+            [
+              {
+                label: '1st Place (Winner)',
+                places: firstPlaces,
+                lead: firstPlace,
+                cardClass: 'border-amber-500/30 bg-amber-500/5',
+                labelClass: 'text-amber-500',
+                icon: <Trophy className="w-4 h-4 text-amber-500" />,
+                badgeVariant: 'saffron' as const,
+              },
+              {
+                label: '2nd Place',
+                places: secondPlaces,
+                lead: secondPlace,
+                cardClass: 'border-slate-300 dark:border-slate-700 bg-[var(--bg-surface)]',
+                labelClass: 'text-slate-400',
+                icon: <Award className="w-4 h-4 text-slate-400" />,
+                badgeVariant: 'secondary' as const,
+              },
+              {
+                label: '3rd Place',
+                places: thirdPlaces,
+                lead: thirdPlace,
+                cardClass: 'border-amber-800/30 bg-[var(--bg-surface)]',
+                labelClass: 'text-amber-700 dark:text-amber-600',
+                icon: <Award className="w-4 h-4 text-amber-700 dark:text-amber-600" />,
+                badgeVariant: 'outline' as const,
+              },
+            ]
+          ).map(slot => (
+            <div
+              key={slot.label}
+              className={`p-3 rounded-xl border ${slot.cardClass} [box-shadow:var(--shadow-card)] relative overflow-hidden`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-xs font-bold ${slot.labelClass} flex items-center gap-1.5`}>
+                  {slot.icon}
+                  {slot.label}
+                  {slot.places.length > 1 && (
+                    <Badge variant="saffron" size="sm" className="text-[10px] px-1.5 py-0">
+                      {slot.places.length}-way Tie
+                    </Badge>
+                  )}
+                </span>
+                {slot.places.length === 1 && slot.lead?.points ? (
+                  <Badge variant={slot.badgeVariant} size="sm" className="font-mono text-xs font-bold shrink-0">
+                    {slot.lead.points} Pts
+                  </Badge>
+                ) : null}
+              </div>
 
-          {/* 2nd Place */}
-          <div className="p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-[var(--bg-surface)] [box-shadow:var(--shadow-card)] relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-slate-400" />
-                2nd Place
-              </span>
-              {secondPlace?.points ? (
-                <Badge variant="secondary" size="sm" className="font-mono text-xs font-bold">
-                  {secondPlace.points} Pts
-                </Badge>
-              ) : null}
-            </div>
-            <div className="mt-2">
-              {secondPlace ? (
-                <div>
-                  <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {secondPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
+              <div className="mt-1.5">
+                {slot.places.length === 0 ? (
+                  <span className="text-xs text-[var(--text-muted)] italic">Not yet assigned</span>
+                ) : slot.places.length === 1 && slot.lead ? (
+                  <div>
+                    <div className="font-bold text-sm text-[var(--text-primary)] truncate">
+                      {slot.lead.studentName || (slot.lead.chest_no ? `#${slot.lead.chest_no}` : `[${slot.lead.code_letter}]`)}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                      {slot.lead.collegeName || slot.lead.collegeCode || 'College Affiliated'} • Grade: {slot.lead.grade || 'None'}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {secondPlaces.length > 1 ? `${secondPlaces.length}-way Tie • ` : ''}{secondPlace.collegeName || secondPlace.collegeCode || 'College Affiliated'} • Grade: {secondPlace.grade || 'None'}
+                ) : (
+                  <div className="space-y-1 max-h-20 overflow-y-auto pr-1">
+                    {slot.places.map((p, i) => (
+                      <div key={p.code_letter || p.chest_no || i} className="text-[11px] leading-tight">
+                        <div className="font-bold text-[var(--text-primary)] flex items-center justify-between gap-1.5">
+                          <span className="truncate">
+                            {p.chest_no ? `#${p.chest_no} ` : ''}
+                            {p.studentName || `[${p.code_letter}]`}
+                          </span>
+                          <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400 shrink-0">
+                            {p.points} Pts
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                          {p.collegeCode || p.collegeName || 'College Affiliated'} • Grade: {p.grade || 'None'}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--text-muted)] italic">Not yet assigned</span>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-
-          {/* 3rd Place */}
-          <div className="p-3.5 rounded-xl border border-amber-800/30 bg-[var(--bg-surface)] [box-shadow:var(--shadow-card)] relative overflow-hidden">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-700 dark:text-amber-600 flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-amber-700 dark:text-amber-600" />
-                3rd Place
-              </span>
-              {thirdPlace?.points ? (
-                <Badge variant="outline" size="sm" className="font-mono text-xs font-bold">
-                  {thirdPlace.points} Pts
-                </Badge>
-              ) : null}
-            </div>
-            <div className="mt-2">
-              {thirdPlace ? (
-                <div>
-                  <div className="font-bold text-sm text-[var(--text-primary)] truncate">
-                    {thirdPlaces.map(p => p.studentName || (p.chest_no ? `#${p.chest_no}` : `[${p.code_letter}]`)).join(' & ')}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                    {thirdPlaces.length > 1 ? `${thirdPlaces.length}-way Tie • ` : ''}{thirdPlace.collegeName || thirdPlace.collegeCode || 'College Affiliated'} • Grade: {thirdPlace.grade || 'None'}
-                  </div>
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--text-muted)] italic">Not yet assigned</span>
-              )}
-            </div>
-          </div>
+          ))}
         </div>
 
         {/* 3. Published Lock & Non-blocking Joint Tie Notices */}
         {isLocked && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium">
+          <div className="shrink-0 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400 font-medium">
             <Lock className="w-4 h-4 shrink-0 text-rose-500" />
             <span>
               <strong>Results Published (Locked):</strong> This event is officially published. Unpublish it in the <strong>Result Publishing</strong> tab first to modify scores.
@@ -295,12 +296,30 @@ export function ScoreEntryModal({
           </div>
         )}
         {duplicateRanks.length > 0 && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 font-medium">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
-            <span>
-              <strong>Joint Tie Notice:</strong> Multiple participants have been assigned rank{' '}
-              {duplicateRanks.map(r => `${r === 1 ? '1st' : r === 2 ? '2nd' : '3rd'}`).join(', ')}. Points will be awarded accordingly.
-            </span>
+          <div className="shrink-0 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-300 font-medium">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+            <div className="space-y-0.5">
+              <div>
+                <strong>Joint Tie Notice:</strong> Multiple participants share a podium place (points are awarded per participant):
+              </div>
+              <div className="text-[11px] text-[var(--text-primary)] space-y-0.5">
+                {duplicateRanks.map(r => {
+                  const tied = scoreRows.filter(row => Number(row.rank) === r);
+                  const rankLabel = r === 1 ? '1st' : r === 2 ? '2nd' : '3rd';
+                  return (
+                    <div key={r}>
+                      <span className="font-bold">{rankLabel} Place ({tied.length}-way):</span>{' '}
+                      {tied
+                        .map(
+                          p =>
+                            `${p.chest_no ? `#${p.chest_no} ` : ''}${p.studentName || p.code_letter} (${p.collegeCode || p.collegeName || '—'}, Grade ${p.grade || 'None'}, ${p.points} Pts)`
+                        )
+                        .join(' • ')}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -310,7 +329,7 @@ export function ScoreEntryModal({
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="text"
-              placeholder="Search candidate by name, chest #, or code..."
+              placeholder="Search candidate by name, chest #, or code…"
               value={modalSearch}
               onChange={e => setModalSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:border-amber-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
@@ -352,14 +371,14 @@ export function ScoreEntryModal({
         </div>
 
         {/* 5. Participants Scoring Table */}
-        <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden max-h-[380px] overflow-y-auto">
+        <div className="flex-1 min-h-[180px] rounded-xl border border-[var(--border-subtle)] overflow-y-auto">
           {isLoading ? (
             <div className="p-4">
-              <SkeletonTableRows rows={5} cols={5} />
+              <SkeletonTableRows rows={5} cols={4} />
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--text-muted)] space-y-1 px-4">
-              {scoreRows.length === 0 && getEffectiveStageMode(selectedEvent) === 'onstage' && !modalSearch.trim() ? (
+              {scoreRows.length === 0 && requiresBlindCodeLetter(selectedEvent) && !modalSearch.trim() ? (
                 <>
                   <p className="font-semibold text-sm text-[var(--text-primary)]">No blind code letters allotted yet.</p>
                   <p>Mark participant attendance and draw blind code letters in the <strong>Stage Controller</strong> portal before entering scores.</p>
@@ -377,7 +396,6 @@ export function ScoreEntryModal({
                 <TableRow>
                   <TableHead className="w-12 text-center">#</TableHead>
                   <TableHead className="min-w-[200px]">Participant</TableHead>
-                  <TableHead className="w-24">Mark %</TableHead>
                   <TableHead className="w-44">Place (Rank)</TableHead>
                   <TableHead className="w-36">Grade</TableHead>
                   <TableHead className="w-28 text-center">Points (Auto)</TableHead>
@@ -415,21 +433,6 @@ export function ScoreEntryModal({
                       </div>
                     </TableCell>
 
-                    {/* Mark % Input */}
-                    <TableCell>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step={0.5}
-                        disabled={isLocked}
-                        value={row.mark_percentage ?? 0}
-                        onChange={e => onScoreRowChange(originalIndex, 'mark_percentage', e.target.value)}
-                        aria-label={`Mark percentage for ${row.studentName || row.chest_no || row.code_letter}`}
-                        className="w-full text-xs font-mono font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
-                      />
-                    </TableCell>
-
                     {/* Place / Rank Selector */}
                     <TableCell>
                       <select
@@ -440,9 +443,9 @@ export function ScoreEntryModal({
                         className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
                       >
                         <option value="none">No Place</option>
-                        <option value="1">🥇 1st Place</option>
-                        <option value="2">🥈 2nd Place</option>
-                        <option value="3">🥉 3rd Place</option>
+                        <option value="1">1st Place</option>
+                        <option value="2">2nd Place</option>
+                        <option value="3">3rd Place</option>
                       </select>
                     </TableCell>
 
@@ -480,7 +483,7 @@ export function ScoreEntryModal({
         </div>
 
         {/* 6. Footer Controls */}
-        <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-subtle)]">
+        <div className="shrink-0 pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[var(--border-subtle)]">
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
             <span>Scores will be saved as draft. To make them visible to colleges and students, publish the event in the <strong>Result Publishing</strong> tab.</span>

@@ -22,12 +22,16 @@ CREATE TABLE IF NOT EXISTS public.events (
   phase TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'onstage',
   category TEXT DEFAULT 'A',
+  tabulation BOOLEAN DEFAULT true,
+  point_type TEXT NOT NULL DEFAULT 'individual',
   is_submission BOOLEAN DEFAULT false,
   is_screening BOOLEAN DEFAULT false,
   min_participants INT DEFAULT 1,
   max_participants INT DEFAULT 1,
   created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS tabulation BOOLEAN DEFAULT true;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS point_type TEXT DEFAULT 'individual';
 
 -- 3. Students (reference)
 CREATE TABLE IF NOT EXISTS public.students (
@@ -149,8 +153,12 @@ CREATE TABLE IF NOT EXISTS public.fest_settings (
   fine_payment_blocked BOOLEAN DEFAULT false,
   appeal_locked BOOLEAN DEFAULT false,
   results_published BOOLEAN DEFAULT false,
+  point_table_locked BOOLEAN DEFAULT false,
+  point_table_hidden_sections JSONB DEFAULT '[]'::jsonb,
   updated_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.fest_settings ADD COLUMN IF NOT EXISTS point_table_locked BOOLEAN DEFAULT false;
+ALTER TABLE public.fest_settings ADD COLUMN IF NOT EXISTS point_table_hidden_sections JSONB DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS public.event_deadline_settings (
   id UUID PRIMARY KEY,
@@ -199,13 +207,54 @@ CREATE TABLE IF NOT EXISTS public.results (
 CREATE INDEX IF NOT EXISTS idx_sup_results_item_pub ON public.results (item_id, published);
 CREATE INDEX IF NOT EXISTS idx_sup_results_college_pub ON public.results (college_affl_no, published);
 
+-- Denormalized per-student results table (all student result data: place/rank, grade, points, marks, event & college)
+CREATE TABLE IF NOT EXISTS public.student_results (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  result_id UUID REFERENCES public.results(id) ON DELETE CASCADE,
+  item_id INT NOT NULL REFERENCES public.events(item_id) ON DELETE CASCADE,
+  item_code TEXT,
+  item_name_eng TEXT,
+  item_name_mal TEXT,
+  event_phase TEXT,
+  event_category TEXT,
+  event_mode TEXT,
+  point_type TEXT DEFAULT 'individual',
+  tabulation BOOLEAN DEFAULT true,
+  college_affl_no INT REFERENCES public.colleges(affl_no) ON DELETE CASCADE,
+  college_name TEXT,
+  college_short_name TEXT,
+  student_id UUID REFERENCES public.students(id) ON DELETE SET NULL,
+  chest_no TEXT,
+  cic_no BIGINT,
+  student_name TEXT,
+  student_class TEXT,
+  student_phase TEXT,
+  code_letter TEXT,
+  mark_percentage NUMERIC,
+  grade TEXT,
+  rank INT,
+  points NUMERIC DEFAULT 0,
+  published BOOLEAN DEFAULT false,
+  best_in_fest BOOLEAN DEFAULT false,
+  result_created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ DEFAULT now(),
+  UNIQUE (result_id, chest_no)
+);
+CREATE INDEX IF NOT EXISTS idx_sup_student_results_chest_pub ON public.student_results (chest_no, published);
+CREATE INDEX IF NOT EXISTS idx_sup_student_results_cic_pub ON public.student_results (cic_no, published);
+CREATE INDEX IF NOT EXISTS idx_sup_student_results_college_pub ON public.student_results (college_affl_no, published);
+CREATE INDEX IF NOT EXISTS idx_sup_student_results_item_pub ON public.student_results (item_id, published);
+CREATE INDEX IF NOT EXISTS idx_sup_student_results_rank_pub ON public.student_results (rank, published);
+
 CREATE TABLE IF NOT EXISTS public.points_matrix (
   id UUID PRIMARY KEY,
+  phase TEXT NOT NULL DEFAULT '',
   category TEXT,
   rank INT,
   grade TEXT,
   points NUMERIC DEFAULT 0
 );
+ALTER TABLE public.points_matrix ADD COLUMN IF NOT EXISTS phase TEXT;
 
 CREATE TABLE IF NOT EXISTS public.notable_stars (
   id UUID PRIMARY KEY,
@@ -240,6 +289,7 @@ ALTER TABLE public.fest_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_deadline_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.student_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.points_matrix ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notable_stars ENABLE ROW LEVEL SECURITY;
 

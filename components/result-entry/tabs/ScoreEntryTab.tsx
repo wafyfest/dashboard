@@ -18,8 +18,9 @@ import {
   Clock,
   Layers,
 } from 'lucide-react';
-import { Item, Schedule, StageStatus, isScreeningEvent, isNonTabulationEvent, getEffectiveStageMode } from '@/lib/types/fest';
+import { Item, Schedule, StageStatus, isScreeningEvent, getEffectiveStageMode } from '@/lib/types/fest';
 import { ScoreEntryModal } from '../ScoreEntryModal';
+import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
 export interface ScoreEntryRow {
   code_letter: string;
@@ -46,6 +47,7 @@ export interface ScoreEntryItemSummary {
 
 interface ScoreEntryTabProps {
   items: ScoreEntryItemSummary[];
+  phases: string[];
   selectedEventId: number | null;
   selectedScoringItem?: Item;
   isSelectedEventPublished: boolean;
@@ -60,6 +62,7 @@ interface ScoreEntryTabProps {
 
 export function ScoreEntryTab({
   items,
+  phases,
   selectedEventId,
   selectedScoringItem,
   isSelectedEventPublished,
@@ -71,163 +74,166 @@ export function ScoreEntryTab({
   onScoreRowChange,
   onSaveScores,
 }: ScoreEntryTabProps) {
-  const [localSearch, setLocalSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'unscored' | 'scored' | 'published'>('all');
-
-  const statusCounts = useMemo(() => {
-    let unscored = 0;
-    let scoredDraft = 0;
-    let published = 0;
-
-    items.forEach(i => {
-      if (i.isPublished) {
-        published++;
-      } else if (i.isScored) {
-        scoredDraft++;
-      } else {
-        unscored++;
-      }
-    });
-
-    return {
-      total: items.length,
-      unscored,
-      scoredDraft,
-      published,
-    };
-  }, [items]);
+  const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
 
   const filteredItems = useMemo(() => {
-    return items.filter(({ item, isScored, isPublished }) => {
-      if (localSearch.trim()) {
-        const q = localSearch.trim().toLowerCase();
-        const code = (item.item_code || item.code || '').toLowerCase();
-        const eng = (item.name_eng || item.name || '').toLowerCase();
-        const mal = (item.name_mal || '').toLowerCase();
-        if (!code.includes(q) && !eng.includes(q) && !mal.includes(q)) {
-          return false;
-        }
+    return items.filter(({ item, isScored, isPublished }) =>
+      matchesEventFilters(item, filters, { isScored, isPublished })
+    );
+  }, [items, filters]);
+
+  const { onstageItems, offstageItems } = useMemo(() => {
+    const onstage: ScoreEntryItemSummary[] = [];
+    const offstage: ScoreEntryItemSummary[] = [];
+    filteredItems.forEach(entry => {
+      if (getEffectiveStageMode(entry.item) === 'onstage') {
+        onstage.push(entry);
+      } else {
+        offstage.push(entry);
       }
-
-      if (statusFilter === 'published' && !isPublished) return false;
-      if (statusFilter === 'scored' && (!isScored || isPublished)) return false;
-      if (statusFilter === 'unscored' && isScored) return false;
-
-      return true;
     });
-  }, [items, localSearch, statusFilter]);
+    return { onstageItems: onstage, offstageItems: offstage };
+  }, [filteredItems]);
+
+  const renderEventsTable = (list: ScoreEntryItemSummary[], emptyMessage: string) => (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-12 text-center">#</TableHead>
+          <TableHead className="w-28">Event Code</TableHead>
+          <TableHead>Event Name</TableHead>
+          <TableHead>Phase / Category</TableHead>
+          <TableHead>Mode &amp; Type</TableHead>
+          <TableHead className="text-center">Participants</TableHead>
+          <TableHead className="text-center">Status</TableHead>
+          <TableHead className="text-right pr-6">Action</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {list.length === 0 ? (
+          <TableRow>
+            <TableCell colSpan={8} className="text-center py-10 text-[var(--text-muted)] text-sm">
+              {emptyMessage}
+            </TableCell>
+          </TableRow>
+        ) : (
+          list.map(({ item, registrationsCount, codesCount, isScored, isPublished }, idx) => {
+            const effectiveMode = getEffectiveStageMode(item);
+
+            return (
+              <TableRow
+                key={item.id}
+                className="hover:bg-[var(--bg-hover)] transition-colors"
+              >
+                <TableCell className="text-center font-mono font-medium text-[var(--text-muted)] text-xs">
+                  {idx + 1}
+                </TableCell>
+
+                <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
+                  {item.item_code || item.code}
+                </TableCell>
+
+                <TableCell>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-semibold text-xs text-[var(--text-primary)]">
+                      {item.name_eng || item.name}
+                    </span>
+                    {isScreeningEvent(item) && <ScreeningBadge size="sm" />}
+                  </div>
+                  {item.name_mal && (
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      {item.name_mal}
+                    </div>
+                  )}
+                </TableCell>
+
+                <TableCell>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <CategoryBadge category={item.phase || item.category || 'General'} />
+                    {(() => {
+                      const cat = (item.category || '').trim().toUpperCase();
+                      if (!['A', 'B', 'C', 'D'].includes(cat)) return null;
+                      const variant =
+                        cat === 'A' ? 'success' : cat === 'C' ? 'purple' : cat === 'D' ? 'destructive' : 'saffron';
+                      return (
+                        <Badge variant={variant} size="sm" className="font-mono font-bold">
+                          {cat}
+                        </Badge>
+                      );
+                    })()}
+                  </div>
+                </TableCell>
+
+                <TableCell>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Badge variant={effectiveMode === 'onstage' ? 'saffron' : 'outline'} size="sm">
+                      {effectiveMode === 'onstage' ? 'Onstage' : 'Offstage'}
+                    </Badge>
+                    <Badge variant={item.point_type === 'group' ? 'purple' : 'secondary'} size="sm">
+                      {item.point_type === 'group' ? 'Group' : 'Single'}
+                    </Badge>
+                  </div>
+                </TableCell>
+
+                <TableCell className="text-center">
+                  <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
+                    {codesCount > 0 ? `${codesCount} Codes` : `${registrationsCount} Registered`}
+                  </span>
+                </TableCell>
+
+                <TableCell className="text-center">
+                  {isPublished ? (
+                    <Badge variant="success" size="sm" className="font-semibold gap-1">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                      <span>Published</span>
+                    </Badge>
+                  ) : isScored ? (
+                    <Badge variant="purple" size="sm" className="font-semibold gap-1">
+                      <Sparkles className="w-3 h-3 text-purple-400" />
+                      <span>Draft</span>
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" size="sm" className="text-[var(--text-muted)]">
+                      Unscored
+                    </Badge>
+                  )}
+                </TableCell>
+
+                <TableCell className="text-right pr-6">
+                  <Button
+                    size="sm"
+                    variant={isScored ? 'outline' : 'saffron'}
+                    onClick={() => onSelectEvent(Number(item.item_id))}
+                    className="font-bold text-xs gap-1.5 cursor-pointer shadow-2xs hover:scale-[1.02] active:scale-[0.98] transition-all"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{isScored ? 'Edit Results' : 'Enter Results'}</span>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            );
+          })
+        )}
+      </TableBody>
+    </Table>
+  );
 
   return (
-    <div className="space-y-6">
-      {/* 4 Interactive Status Metric KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* 1. Total Events */}
-        <button
-          type="button"
-          onClick={() => setStatusFilter('all')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'all'
-              ? 'border-amber-500/60 bg-amber-500/10 [box-shadow:0_0_15px_rgba(245,158,11,0.15)] ring-1 ring-amber-500/50'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] [box-shadow:var(--shadow-card)]'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-secondary)]">Total Events</span>
-            <Layers className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-heading font-black text-[var(--text-primary)] font-mono">
-              {statusCounts.total}
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">Events</span>
-          </div>
-          <span className="text-[11px] text-[var(--text-muted)] mt-1 block">Full competition catalog</span>
-        </button>
-
-        {/* 2. Unscored / Pending */}
-        <button
-          type="button"
-          onClick={() => setStatusFilter('unscored')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'unscored'
-              ? 'border-slate-400 bg-slate-500/10 [box-shadow:0_0_15px_rgba(148,163,184,0.15)] ring-1 ring-slate-400'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] [box-shadow:var(--shadow-card)]'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[var(--text-secondary)]">Unscored / Pending</span>
-            <Clock className="w-4 h-4 text-slate-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-heading font-black text-[var(--text-primary)] font-mono">
-              {statusCounts.unscored}
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">Awaiting</span>
-          </div>
-          <span className="text-[11px] text-[var(--text-muted)] mt-1 block">No score entered yet</span>
-        </button>
-
-        {/* 3. Scored (Draft) */}
-        <button
-          type="button"
-          onClick={() => setStatusFilter('scored')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'scored'
-              ? 'border-purple-500/60 bg-purple-500/10 [box-shadow:0_0_15px_rgba(168,85,247,0.15)] ring-1 ring-purple-500/50'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] [box-shadow:var(--shadow-card)]'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-purple-400">Scored (Draft)</span>
-            <Sparkles className="w-4 h-4 text-purple-400" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-heading font-black text-purple-500 dark:text-purple-400 font-mono">
-              {statusCounts.scoredDraft}
-            </span>
-            <span className="text-[11px] text-purple-400/80">Draft</span>
-          </div>
-          <span className="text-[11px] text-[var(--text-muted)] mt-1 block">Ready for publishing</span>
-        </button>
-
-        {/* 4. Published (Live) */}
-        <button
-          type="button"
-          onClick={() => setStatusFilter('published')}
-          className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-            statusFilter === 'published'
-              ? 'border-emerald-500/60 bg-emerald-500/10 [box-shadow:0_0_15px_rgba(16,185,129,0.15)] ring-1 ring-emerald-500/50'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] [box-shadow:var(--shadow-card)]'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-500">Published (Live)</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-heading font-black text-emerald-600 dark:text-emerald-400 font-mono">
-              {statusCounts.published}
-            </span>
-            <span className="text-[11px] text-emerald-500/80">Live</span>
-          </div>
-          <span className="text-[11px] text-[var(--text-muted)] mt-1 block">Visible to public & colleges</span>
-        </button>
-      </div>
-
+    <div className="space-y-4">
       {/* Main Events List */}
       <Card>
-        <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4">
+        <CardHeader className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4">
           <div>
-            <CardTitle className="text-base font-heading font-bold flex items-center gap-2 text-[var(--text-primary)]">
+            <CardTitle className="text-base font-heading font-bold flex items-center gap-2 text-[var(--text-primary)] text-balance">
               <ClipboardPen className="w-4 h-4 text-[var(--f-saffron-text)]" />
-              Event Results & Score Entry
+              Event Results &amp; Score Entry
             </CardTitle>
-            <CardDescription className="text-xs text-[var(--text-secondary)]">
-              Enter participant scores, places, and grades here to save as draft. Then open the <strong>Result Publishing</strong> tab to publish each event to colleges and students.
+            <CardDescription className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Enter places and grades to save as draft, then publish from the <strong>Result Publishing</strong> tab.
             </CardDescription>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap tabular-nums">
             {isSelectedEventPublished && (
               <Badge variant="destructive" className="gap-1.5 px-3 py-1 font-semibold">
                 <Lock className="w-3.5 h-3.5" />
@@ -240,172 +246,47 @@ export function ScoreEntryTab({
           </div>
         </CardHeader>
 
-        {/* Local Search and Filter Controls */}
-        <div className="px-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)]">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              placeholder="Search event name, code, or Malayalam..."
-              value={localSearch}
-              onChange={e => setLocalSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:border-amber-500/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-            />
-          </div>
+        <EventFilterBar filters={filters} onChange={setFilters} phases={phases} />
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1 text-xs rounded-lg font-semibold transition-colors cursor-pointer ${
-                statusFilter === 'all'
-                  ? 'bg-amber-500 text-black shadow-xs font-bold'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              All ({statusCounts.total})
-            </button>
-            <button
-              onClick={() => setStatusFilter('unscored')}
-              className={`px-3 py-1 text-xs rounded-lg font-semibold transition-colors cursor-pointer ${
-                statusFilter === 'unscored'
-                  ? 'bg-slate-300 dark:bg-slate-700 text-[var(--text-primary)] shadow-xs font-bold'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Unscored ({statusCounts.unscored})
-            </button>
-            <button
-              onClick={() => setStatusFilter('scored')}
-              className={`px-3 py-1 text-xs rounded-lg font-semibold transition-colors cursor-pointer ${
-                statusFilter === 'scored'
-                  ? 'bg-purple-600 text-white shadow-xs font-bold'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Draft ({statusCounts.scoredDraft})
-            </button>
-            <button
-              onClick={() => setStatusFilter('published')}
-              className={`px-3 py-1 text-xs rounded-lg font-semibold transition-colors cursor-pointer ${
-                statusFilter === 'published'
-                  ? 'bg-emerald-600 text-white shadow-xs font-bold'
-                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Published ({statusCounts.published})
-            </button>
-          </div>
-        </div>
+        {/* Separate On-Stage & Off-Stage Events Sections */}
+        <CardContent className="p-0 divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+          {filters.mode !== 'offstage' && (
+            <div>
+              <div className="px-6 py-3 bg-amber-500/5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Badge variant="saffron" size="sm">On-Stage</Badge>
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    On-Stage Events
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                  {onstageItems.length} Events
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                {renderEventsTable(onstageItems, 'No On-Stage events match the current filter.')}
+              </div>
+            </div>
+          )}
 
-        {/* Events Table */}
-        <CardContent className="p-0 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12 text-center">#</TableHead>
-                <TableHead className="w-28">Event Code</TableHead>
-                <TableHead>Event Name</TableHead>
-                <TableHead>Phase / Category</TableHead>
-                <TableHead>Mode & Type</TableHead>
-                <TableHead className="text-center">Participants</TableHead>
-                <TableHead className="text-center">Status</TableHead>
-                <TableHead className="text-right pr-6">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredItems.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-12 text-[var(--text-muted)] text-sm">
-                    No events match the search query.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredItems.map(({ item, schedule, registrationsCount, codesCount, isScored, isPublished, status }, idx) => {
-                  const effectiveMode = getEffectiveStageMode(item);
-
-                  return (
-                    <TableRow
-                      key={item.id}
-                      className="hover:bg-[var(--bg-hover)] transition-colors"
-                    >
-                      <TableCell className="text-center font-mono font-medium text-[var(--text-muted)] text-xs">
-                        {idx + 1}
-                      </TableCell>
-
-                      <TableCell className="font-mono font-bold text-xs text-[var(--text-primary)]">
-                        {item.item_code || item.code}
-                      </TableCell>
-
-                      <TableCell>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-xs text-[var(--text-primary)]">
-                            {item.name_eng || item.name}
-                          </span>
-                          {isScreeningEvent(item) && <ScreeningBadge size="sm" />}
-                        </div>
-                        {item.name_mal && (
-                          <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                            {item.name_mal}
-                          </div>
-                        )}
-                      </TableCell>
-
-                      <TableCell>
-                        <CategoryBadge category={item.phase || item.category || 'General'} />
-                      </TableCell>
-
-                      <TableCell>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge variant={effectiveMode === 'onstage' ? 'saffron' : 'outline'} size="sm">
-                            {effectiveMode === 'onstage' ? 'Onstage' : 'Offstage'}
-                          </Badge>
-                          <Badge variant={item.point_type === 'group' ? 'purple' : 'secondary'} size="sm">
-                            {item.point_type === 'group' ? 'Group' : 'Single'}
-                          </Badge>
-                        </div>
-                      </TableCell>
-
-                      <TableCell className="text-center">
-                        <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
-                          {codesCount > 0 ? `${codesCount} Codes` : `${registrationsCount} Registered`}
-                        </span>
-                      </TableCell>
-
-                      <TableCell className="text-center">
-                        {isPublished ? (
-                          <Badge variant="success" size="sm" className="font-semibold gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                            <span>Published</span>
-                          </Badge>
-                        ) : isScored ? (
-                          <Badge variant="purple" size="sm" className="font-semibold gap-1">
-                            <Sparkles className="w-3 h-3 text-purple-400" />
-                            <span>Draft (Scored)</span>
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" size="sm" className="text-[var(--text-muted)]">
-                            Unscored
-                          </Badge>
-                        )}
-                      </TableCell>
-
-                      <TableCell className="text-right pr-6">
-                        <Button
-                          size="sm"
-                          variant={isScored ? 'outline' : 'saffron'}
-                          onClick={() => onSelectEvent(Number(item.item_id))}
-                          className="font-bold text-xs gap-1.5 cursor-pointer shadow-2xs hover:scale-[1.02] active:scale-[0.98] transition-all"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>{isScored ? 'Edit Results' : 'Enter Results'}</span>
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+          {filters.mode !== 'onstage' && (
+            <div>
+              <div className="px-6 py-3 bg-[var(--bg-subtle)]/60 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" size="sm">Off-Stage</Badge>
+                  <span className="text-xs font-heading font-bold text-[var(--text-primary)]">
+                    Off-Stage Events
+                  </span>
+                </div>
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                  {offstageItems.length} Events
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                {renderEventsTable(offstageItems, 'No Off-Stage events match the current filter.')}
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

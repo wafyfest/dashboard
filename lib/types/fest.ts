@@ -263,6 +263,56 @@ export function isNonTabulationEvent(
   return (item.category || '').trim().toUpperCase() === 'D';
 }
 
+/**
+ * Returns true if an event requires blind code letters (Stage Controller draw) before score entry.
+ * Off-stage events, Expo (SE092), and Live Art (SE093) do not require blind code letter binding.
+ */
+export function requiresBlindCodeLetter(
+  item?: {
+    item_id?: number | string | null;
+    id?: number | string | null;
+    item_code?: string | null;
+    code?: string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    mode?: string | null;
+    item_type?: string | null;
+    is_submission?: boolean | null;
+    is_screening?: boolean | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  const code = (item.item_code || item.code || '').trim().toUpperCase();
+  const idNum = Number(item.item_id || item.id);
+  const name = (item.name_eng || item.name || '').trim().toLowerCase();
+  if (
+    code === 'SE092' ||
+    code === 'SE093' ||
+    idNum === 92 ||
+    idNum === 93 ||
+    name.includes('expo') ||
+    name.includes('live art')
+  ) {
+    return false;
+  }
+  return getEffectiveStageMode(item) === 'onstage';
+}
+
+/**
+ * Returns true if a result row has a valid podium place (rank > 0) or a valid grade (not empty/'None').
+ * Used to hide unplaced, ungraded entries from Student and College result lists.
+ */
+export function hasResultPlaceOrGrade(
+  res?: { rank?: number | string | null; grade?: string | null } | null
+): boolean {
+  if (!res) return false;
+  const rankNum = res.rank !== null && res.rank !== undefined && res.rank !== '' ? Number(res.rank) : null;
+  const hasPlace = rankNum !== null && !Number.isNaN(rankNum) && rankNum > 0;
+  const g = (res.grade || '').trim().toLowerCase();
+  const hasGrade = Boolean(g && g !== 'none' && g !== 'null' && g !== '—' && g !== '-');
+  return hasPlace || hasGrade;
+}
+
 export const OPEN_PARTICIPANTS_MAX = 50;
 
 /**
@@ -1128,6 +1178,8 @@ export interface FestSettings {
   replacement_locked_special?: boolean;
   fine_payment_blocked?: boolean;
   appeal_locked?: boolean;
+  point_table_locked?: boolean;
+  point_table_hidden_sections?: string[];
 }
 
 export type NoticePriority = 'urgent' | 'warning' | 'info' | 'success';

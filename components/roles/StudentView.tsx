@@ -32,7 +32,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
-import { Student, College, LeaderboardEntry, Registration, formatStudentCategory } from '@/lib/types/fest';
+import { Student, College, LeaderboardEntry, Registration, formatStudentCategory, hasResultPlaceOrGrade } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
 import { StudentQrPassCard } from '@/components/student/StudentQrPassCard';
 import { StudentBottomNav } from '@/components/student/StudentBottomNav';
@@ -211,6 +211,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
   const students = useMemo(() => festService.getStudents(), [refreshKey]);
   const colleges = useMemo(() => festService.getColleges(), [refreshKey]);
+  const items = useMemo(() => festService.getItems(), [refreshKey]);
   const schedules = useMemo(() => festService.getSchedules(), [refreshKey]);
   const registrations = useMemo(() => festService.getRegistrations(), [refreshKey]);
   const results = useMemo(() => festService.getResults(), [refreshKey]);
@@ -522,7 +523,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const myResults = useMemo(() => {
     if (!targetStu) return [];
     return results.filter(r => {
-      if (!r.published) return false;
+      if (!r.published || !hasResultPlaceOrGrade(r)) return false;
       const isDirectChest = Boolean(r.chest_no && targetStu.chest_no && r.chest_no.trim() === targetStu.chest_no.trim());
       const isStudentMatch = Boolean(targetStu.id && ((r as any).student_id === targetStu.id || r.student?.id === targetStu.id));
       return isDirectChest || isStudentMatch;
@@ -534,7 +535,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   const lookedUpResults = useMemo(() => {
     if (!resultsTargetStu) return [];
     return results.filter(r => {
-      if (!r.published) return false;
+      if (!r.published || !hasResultPlaceOrGrade(r)) return false;
       const isDirectChest = Boolean(r.chest_no && resultsTargetStu.chest_no && r.chest_no.trim() === resultsTargetStu.chest_no.trim());
       const isStudentMatch = Boolean(resultsTargetStu.id && ((r as any).student_id === resultsTargetStu.id || r.student?.id === resultsTargetStu.id));
       return isDirectChest || isStudentMatch;
@@ -1117,6 +1118,8 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
               <StudentAllResultsTab
                 results={results}
                 leaderboard={leaderboard}
+                colleges={colleges}
+                items={items}
                 userAfflNo={userAfflNo}
                 initialCollegeFilter={selectedCollegeFilter}
                 onClearCollegeFilter={() => setSelectedCollegeFilter('')}

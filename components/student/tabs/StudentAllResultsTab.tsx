@@ -2,8 +2,11 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
-import { Trophy, Search, Medal, X } from 'lucide-react';
+import { Trophy, Search, Medal, X, Lock } from 'lucide-react';
 import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
+import { College, Item, hasResultPlaceOrGrade } from '@/lib/types/fest';
+import { festService } from '@/lib/services/festService';
+import { computeChampionshipStandings, ChampionshipSection } from '@/lib/utils/championshipStandings';
 
 interface StudentAllResultsTabProps {
   results: any[];
@@ -14,6 +17,8 @@ interface StudentAllResultsTabProps {
     silver: number;
     bronze: number;
   }>;
+  colleges?: College[];
+  items?: Item[];
   userAfflNo?: number;
   initialCollegeFilter?: string;
   onClearCollegeFilter?: () => void;
@@ -24,6 +29,8 @@ interface StudentAllResultsTabProps {
 export function StudentAllResultsTab({
   results,
   leaderboard,
+  colleges,
+  items,
   userAfflNo,
   initialCollegeFilter = '',
   onClearCollegeFilter,
@@ -32,7 +39,30 @@ export function StudentAllResultsTab({
 }: StudentAllResultsTabProps) {
   const [searchQuery, setSearchQuery] = useState(initialCollegeFilter);
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
+  const [trophySection, setTrophySection] = useState<ChampionshipSection>('overall');
   const [internalMobileSubView, setInternalMobileSubView] = useState<'events' | 'trophy'>('events');
+
+  const festSettings = festService.getFestSettings();
+  const isPointTableLocked = Boolean(festSettings.point_table_locked);
+  const hiddenPointSections = festSettings.point_table_hidden_sections || [];
+  const visibleTrophyTabs = useMemo(
+    () =>
+      (
+        [
+          { id: 'overall', label: 'Overall (%)' },
+          { id: 'foundation', label: 'Foundation' },
+          { id: 'thamheediyya', label: 'Thamheediyya' },
+          { id: 'aliya', label: 'Aliya' },
+          { id: 'general', label: 'General' },
+          { id: 'special', label: 'Special' },
+        ] as const
+      ).filter(t => !hiddenPointSections.includes(t.id)),
+    [hiddenPointSections]
+  );
+  const effectiveTrophySection: ChampionshipSection =
+    visibleTrophyTabs.some(t => t.id === trophySection)
+      ? trophySection
+      : (visibleTrophyTabs[0]?.id ?? 'overall');
   const mobileSubView = forcedMobileSubView ?? internalMobileSubView;
   const setMobileSubView = (v: 'events' | 'trophy') => {
     setInternalMobileSubView(v);
@@ -88,7 +118,7 @@ export function StudentAllResultsTab({
       return { college, names };
     };
 
-    const pubRows = results.filter(r => r.published);
+    const pubRows = results.filter(r => r.published && hasResultPlaceOrGrade(r));
     for (const r of pubRows) {
       const itemKey = String(r.item_id ?? r.item?.item_id ?? r.id);
       if (!byItem.has(itemKey)) {
@@ -139,8 +169,34 @@ export function StudentAllResultsTab({
     setMobileSubView('events');
   };
 
+  const effectiveStandings = useMemo(() => {
+    const resolvedColleges = colleges && colleges.length > 0 ? colleges : festService.getColleges();
+    const resolvedItems = items && items.length > 0 ? items : festService.getItems();
+    if (resolvedColleges.length > 0 && resolvedItems.length > 0) {
+      return computeChampionshipStandings({
+        colleges: resolvedColleges,
+        items: resolvedItems,
+        results,
+        section: effectiveTrophySection,
+      });
+    }
+    return leaderboard.map((e, idx) => ({
+      rank: idx + 1,
+      college: e.college,
+      points: e.points,
+      gold: e.gold,
+      silver: e.silver,
+      bronze: e.bronze,
+      totalMedals: e.gold + e.silver + e.bronze,
+      eventsCount: 0,
+      eligibleEventsCount: 0,
+      maxPossibleMarks: 0,
+      percentage: 0,
+    }));
+  }, [colleges, items, results, effectiveTrophySection, leaderboard]);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full min-w-0 max-w-full overflow-x-hidden">
       {/* Mobile Sub-View Switcher (hidden when controlled or showing all sections stacked) */}
       {!forcedMobileSubView && !showAllSectionsOnMobile && (
         <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)]">
@@ -266,33 +322,33 @@ export function StudentAllResultsTab({
                       </span>
                     )}
                   </div>
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold shrink-0">
-                        <span className="w-2 h-2 rounded-full bg-amber-400" />
-                        1st: {res.firstCollege}
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                  <div className="space-y-2 text-xs">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold break-words">
+                        <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                        <span>1st: {res.firstCollege}</span>
+                      </div>
+                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
                         {res.firstNames}
-                      </span>
+                      </div>
                     </div>
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold shrink-0">
-                        <span className="w-2 h-2 rounded-full bg-slate-400" />
-                        2nd: {res.secondCollege}
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold break-words">
+                        <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
+                        <span>2nd: {res.secondCollege}</span>
+                      </div>
+                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
                         {res.secondNames}
-                      </span>
+                      </div>
                     </div>
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold shrink-0">
-                        <span className="w-2 h-2 rounded-full bg-orange-500" />
-                        3rd: {res.thirdCollege}
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)] font-sans text-right">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold break-words">
+                        <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                        <span>3rd: {res.thirdCollege}</span>
+                      </div>
+                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
                         {res.thirdNames}
-                      </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -306,24 +362,24 @@ export function StudentAllResultsTab({
               No published results match your filter.
             </div>
           ) : (
-            <div className="hidden md:block overflow-x-auto">
-              <Table>
+            <div className="hidden md:block w-full overflow-x-auto">
+              <Table className="w-full table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="font-heading font-semibold">Event</TableHead>
-                    <TableHead className="font-heading font-semibold">
+                    <TableHead className="w-[18%] font-heading font-semibold">Event</TableHead>
+                    <TableHead className="w-[28%] font-heading font-semibold">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-amber-400" />
                         1st Place
                       </span>
                     </TableHead>
-                    <TableHead className="font-heading font-semibold">
+                    <TableHead className="w-[27%] font-heading font-semibold">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-slate-400" />
                         2nd Place
                       </span>
                     </TableHead>
-                    <TableHead className="font-heading font-semibold">
+                    <TableHead className="w-[27%] font-heading font-semibold">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-orange-500" />
                         3rd Place
@@ -333,31 +389,31 @@ export function StudentAllResultsTab({
                 </TableHeader>
                 <TableBody>
                   {publishedResults.map(res => (
-                    <TableRow key={res.id}>
-                      <TableCell className="font-heading font-semibold text-[var(--sp-ink)]">
+                    <TableRow key={res.id} className="hover:bg-[var(--sp-subtle)]/50 transition-colors">
+                      <TableCell className="align-top break-words font-heading font-semibold text-[var(--sp-ink)]">
                         {res.item?.name_eng || res.item?.name}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top break-words">
                         <div className="font-heading font-bold text-[var(--sp-gold-text)]">
                           {res.firstCollege}
                         </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
                           {res.firstNames}
                         </span>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top break-words">
                         <div className="font-heading font-bold text-[var(--sp-ink)]">
                           {res.secondCollege}
                         </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
                           {res.secondNames}
                         </span>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="align-top break-words">
                         <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
                           {res.thirdCollege}
                         </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans">
+                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
                           {res.thirdNames}
                         </span>
                       </TableCell>
@@ -370,7 +426,9 @@ export function StudentAllResultsTab({
         </section>
 
         {/* Notable Stars (Published Winners without exposing internal titles) */}
-        <PublicNotableStarsSection />
+        {!isPointTableLocked && !hiddenPointSections.includes('notable-stars') && (
+          <PublicNotableStarsSection />
+        )}
 
         {/* College Championship Trophy (placed under Published Event Results) */}
         <section
@@ -378,18 +436,48 @@ export function StudentAllResultsTab({
             !showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden lg:block' : ''
           }`}
         >
-          <div className="px-5 py-4 border-b border-[var(--sp-border)]">
-            <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
-              <span>College Championship Trophy</span>
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
-              Tap a college to filter its event wins
-            </p>
-          </div>
+          {isPointTableLocked || visibleTrophyTabs.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <Lock className="w-7 h-7 text-[var(--sp-gold)] mx-auto opacity-80" />
+              <div className="text-sm font-heading font-bold text-[var(--sp-ink)]">
+                Championship Point Table Locked
+              </div>
+              <p className="text-xs text-[var(--text-muted)] font-sans">
+                The championship standings are currently hidden by the tabulation committee.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="px-4 sm:px-5 py-4 border-b border-[var(--sp-border)] space-y-3">
+                <div>
+                  <h3 className="text-sm font-heading font-bold text-[var(--sp-ink)] flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-[var(--sp-gold)]" />
+                    <span>College Championship Trophy</span>
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 font-sans">
+                    Tap a college to filter its event wins
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {visibleTrophyTabs.map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTrophySection(tab.id)}
+                      className={`min-h-[34px] px-3 py-1 text-[11px] font-heading font-bold rounded-lg transition-all shrink-0 cursor-pointer ${
+                        effectiveTrophySection === tab.id
+                          ? 'bg-[var(--sp-gold)] text-[#2D1B06] font-extrabold'
+                          : 'bg-[var(--sp-subtle)] text-[var(--text-secondary)] hover:text-[var(--sp-ink)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <div className="divide-y divide-[var(--sp-border)]">
-            {leaderboard.map((entry, idx) => {
+              <div className="divide-y divide-[var(--sp-border)]">
+                {effectiveStandings.map((entry, idx) => {
               const isUserCol = userAfflNo !== undefined && Number(entry.college.affl_no) === Number(userAfflNo);
               const filterKey = entry.college.short_name || entry.college.code || entry.college.name;
               const isFirst = idx === 0;
@@ -407,8 +495,8 @@ export function StudentAllResultsTab({
                   key={entry.college.id || idx}
                   type="button"
                   onClick={() => handleSelectCollege(filterKey)}
-                  className={`w-full px-5 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
-                    isFirst ? 'py-4' : isSecond || isThird ? 'py-3.5' : 'py-2.5'
+                  className={`w-full px-4 sm:px-5 transition-colors cursor-pointer flex items-center justify-between gap-3 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sp-emerald)] focus-visible:outline-none ${
+                    isFirst ? 'py-3.5 sm:py-4' : isSecond || isThird ? 'py-3 sm:py-3.5' : 'py-2.5'
                   } ${rowBg}`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -450,7 +538,7 @@ export function StudentAllResultsTab({
                     <div className={`font-mono font-black tabular-nums ${
                       isFirst ? 'text-base text-[var(--sp-gold-text)]' : isSecond || isThird ? 'text-sm text-[var(--sp-ink)]' : 'text-xs text-[var(--sp-ink)]'
                     }`}>
-                      {entry.points}
+                      {entry.percentage.toFixed(2)}%
                     </div>
                     <div className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
                       {entry.gold}G • {entry.silver}S • {entry.bronze}B
@@ -458,8 +546,10 @@ export function StudentAllResultsTab({
                   </div>
                 </button>
               );
-            })}
-          </div>
+                })}
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

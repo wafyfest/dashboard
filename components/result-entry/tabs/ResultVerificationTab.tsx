@@ -1,11 +1,12 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge } from '@/components/ui/badge';
 import { FileCheck2, Trophy } from 'lucide-react';
 import { Item, Result } from '@/lib/types/fest';
+import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
 export interface EnrichedParticipant extends Result {
   studentName: string;
@@ -24,9 +25,22 @@ export interface VerificationItemSummary {
 
 interface ResultVerificationTabProps {
   verificationList: VerificationItemSummary[];
+  phases: string[];
 }
 
-export function ResultVerificationTab({ verificationList }: ResultVerificationTabProps) {
+export function ResultVerificationTab({ verificationList, phases }: ResultVerificationTabProps) {
+  const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
+  const filteredList = useMemo(
+    () =>
+      verificationList.filter(agg =>
+        matchesEventFilters(agg.item, filters, {
+          isScored: agg.enrichedParticipants.length > 0,
+          isPublished: agg.is_published,
+        })
+      ),
+    [verificationList, filters]
+  );
+
   return (
     <div className="space-y-6">
       <Card>
@@ -34,26 +48,27 @@ export function ResultVerificationTab({ verificationList }: ResultVerificationTa
           <div>
             <CardTitle className="text-base font-heading font-bold flex items-center gap-2 text-[var(--text-primary)]">
               <FileCheck2 className="w-4 h-4 text-[var(--f-saffron-text)]" />
-              Result Verification & Audit Standings
+              Result Verification &amp; Audit Standings
             </CardTitle>
             <CardDescription className="text-xs text-[var(--text-secondary)]">
               Review finalized standings with resolved candidate names, college affiliations, and awarded points for each scored event.
             </CardDescription>
           </div>
-          <span className="text-xs font-mono text-[var(--text-muted)]">
-            {verificationList.length} Events With Scored Results
+          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+            {filteredList.length} / {verificationList.length} Events With Scored Results
           </span>
         </CardHeader>
+        <EventFilterBar filters={filters} onChange={setFilters} phases={phases} />
       </Card>
 
-      {verificationList.length === 0 ? (
+      {filteredList.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-[var(--text-muted)] text-sm">
             No updated results found to verify. Enter scores in the Score Entry tab to audit them here.
           </CardContent>
         </Card>
       ) : (
-        verificationList.map(agg => {
+        filteredList.map(agg => {
           const item = agg.item;
 
           return (

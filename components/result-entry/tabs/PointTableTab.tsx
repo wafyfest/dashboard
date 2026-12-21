@@ -9,231 +9,105 @@ import {
   Building2,
   Layers,
   Star,
-  Percent,
-  TrendingUp,
-  Flame
+  Flame,
+  Lock,
+  Unlock,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
-import { College, Item, Result, isNonTabulationEvent, isSpecialEvent, normalizeCategoryKey } from '@/lib/types/fest';
+import { College, Item, Result, isSpecialEvent } from '@/lib/types/fest';
+import { festService } from '@/lib/services/festService';
+import { computeChampionshipStandings, ChampionshipSection, CollegeChampionshipStanding } from '@/lib/utils/championshipStandings';
 import { NotableStarsManager } from '../NotableStarsManager';
 
-export type PointTableViewMode = 'overall' | 'foundation' | 'thamheediyya' | 'aliya' | 'general' | 'special' | 'notable-stars';
+export type PointTableViewMode = ChampionshipSection | 'notable-stars';
 
 interface PointTableTabProps {
   colleges: College[];
   items: Item[];
   results: Result[];
+  includeDrafts?: boolean;
+  showVisibilityControls?: boolean;
 }
 
-interface CollegeStanding {
-  college: College;
-  points: number;
-  gold: number;
-  silver: number;
-  bronze: number;
-  totalMedals: number;
-  eventsCount: number;
-  // Specific to overall championship percentage formula (Rule 1 & 2):
-  eligibleEventsCount: number;
-  maxPossibleMarks: number;
-  percentage: number;
-}
+const PUBLIC_SECTION_OPTIONS: { id: PointTableViewMode; label: string }[] = [
+  { id: 'overall', label: 'Overall (%)' },
+  { id: 'foundation', label: 'Foundation' },
+  { id: 'thamheediyya', label: 'Thamheediyya' },
+  { id: 'aliya', label: 'Aliya' },
+  { id: 'general', label: 'General' },
+  { id: 'special', label: 'Special Events' },
+  { id: 'notable-stars', label: 'Notable Stars' },
+];
 
-export function PointTableTab({ colleges, items, results }: PointTableTabProps) {
+export function PointTableTab({
+  colleges,
+  items,
+  results,
+  includeDrafts = false,
+  showVisibilityControls = false,
+}: PointTableTabProps) {
   const [activeSection, setActiveSection] = useState<PointTableViewMode>('overall');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isTableLocked, setIsTableLocked] = useState<boolean>(
+    () => Boolean(festService.getFestSettings().point_table_locked)
+  );
+  const [hiddenSections, setHiddenSections] = useState<string[]>(
+    () => festService.getFestSettings().point_table_hidden_sections || []
+  );
+  const [isSavingVisibility, setIsSavingVisibility] = useState(false);
 
-  // Map items by item_id
-  const itemsById = useMemo(() => {
-    return new Map<number, Item>(items.map(i => [Number(i.item_id || i.id), i]));
-  }, [items]);
+  const handleTogglePublicLock = async () => {
+    const nextLocked = !isTableLocked;
+    setIsSavingVisibility(true);
+    try {
+      await festService.setPointTableVisibility(nextLocked, hiddenSections);
+      setIsTableLocked(nextLocked);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update point table lock');
+    } finally {
+      setIsSavingVisibility(false);
+    }
+  };
 
-  // Only published results contribute to the official points table
+  const handleTogglePublicSection = async (sectionId: PointTableViewMode) => {
+    const nextHidden = hiddenSections.includes(sectionId)
+      ? hiddenSections.filter(id => id !== sectionId)
+      : [...hiddenSections, sectionId];
+    setIsSavingVisibility(true);
+    try {
+      await festService.setPointTableVisibility(isTableLocked, nextHidden);
+      setHiddenSections(nextHidden);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update section visibility');
+    } finally {
+      setIsSavingVisibility(false);
+    }
+  };
+
+  // Published results (or all scored results including drafts when includeDrafts is enabled)
   const publishedResults = useMemo(() => {
-    return results.filter(r => r.published);
-  }, [results]);
+    return includeDrafts ? results : results.filter(r => r.published);
+  }, [results, includeDrafts]);
 
-  // Pre-calculate maximum possible points for each event (Winning 1st place with Grade A+)
-  // Rule 8 & 10:
-  //   Cat A: 12 + 7 = 19
-  //   Cat B: 10 + 7 = 17
-  //   Cat C: 20 + 7 = 27
-  //   Cat D: 0
-  const eventMaxMarks = useMemo(() => {
-    const map = new Map<number, number>();
-    items.forEach(itm => {
-      const id = Number(itm.item_id || itm.id);
-      if (isNonTabulationEvent(itm)) {
-        map.set(id, 0);
-        return;
-      }
-      const cat = (itm.category || '').trim().toUpperCase();
-      let maxPts = 17; // default Cat B
-      if (cat === 'A') maxPts = 19;
-      else if (cat === 'C') maxPts = 27;
-      else if (cat === 'D') maxPts = 0;
-      map.set(id, maxPts);
+  // Compute standings per phase/section via shared championship engine
+  const computeStandings = (section: PointTableViewMode): CollegeChampionshipStanding[] => {
+    if (section === 'notable-stars') return [];
+    return computeChampionshipStandings({
+      colleges,
+      items,
+      results,
+      section,
+      includeDrafts,
     });
-    return map;
-  }, [items]);
-
-  // Check if a college offers/participates in a specific phase
-  const collegeHasPhase = (col: College, section: PointTableViewMode): boolean => {
-    if (section === 'overall' || section === 'special') return true;
-    if (section === 'foundation') {
-      return (col.st_foundation ?? 0) > 0 || (col.st_pre_foundation ?? 0) > 0;
-    }
-    if (section === 'thamheediyya') {
-      return (col.st_thamheediya ?? 0) > 0;
-    }
-    if (section === 'aliya') {
-      return (col.st_aliya ?? 0) > 0;
-    }
-    if (section === 'general') {
-      // General phase is open to Thamheediyya and Aliya colleges
-      return (col.st_thamheediya ?? 0) > 0 || (col.st_aliya ?? 0) > 0;
-    }
-    return true;
-  };
-
-  // Determine eligible events for a college in Overall Championship (Rule 1 & 2: Thamheediyya, Aliya, General)
-  const getEligibleOverallEventsForCollege = (col: College): Item[] => {
-    const hasTh = (col.st_thamheediya ?? 0) > 0;
-    const hasAl = (col.st_aliya ?? 0) > 0;
-
-    return items.filter(itm => {
-      // Rule 3: Foundation and Special events are strictly excluded from Overall Championship
-      if (isSpecialEvent(itm) || isNonTabulationEvent(itm)) return false;
-      const normPhase = normalizeCategoryKey(itm.phase || itm.category);
-      if (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') return false;
-
-      if (normPhase === 'THAMHEEDIYYA') return hasTh;
-      if (normPhase === 'ALIYA') return hasAl;
-      if (normPhase === 'GENERAL') return hasTh || hasAl;
-      return false;
-    });
-  };
-
-  // Determine eligible events for a specific phase/section
-  const getEligiblePhaseEvents = (section: PointTableViewMode): Item[] => {
-    return items.filter(itm => {
-      if (isNonTabulationEvent(itm)) return false;
-      const normPhase = normalizeCategoryKey(itm.phase || itm.category);
-      if (section === 'foundation') {
-        return normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION';
-      }
-      if (section === 'thamheediyya') return normPhase === 'THAMHEEDIYYA';
-      if (section === 'aliya') return normPhase === 'ALIYA';
-      if (section === 'general') return normPhase === 'GENERAL';
-      return false;
-    });
-  };
-
-  // Compute standings per phase/section
-  const computeStandings = (section: PointTableViewMode): CollegeStanding[] => {
-    const eligibleColleges = colleges.filter(c => collegeHasPhase(c, section));
-
-    const map = new Map<number, { points: number; gold: number; silver: number; bronze: number; events: Set<number> }>();
-    eligibleColleges.forEach(c => {
-      map.set(c.affl_no, { points: 0, gold: 0, silver: 0, bronze: 0, events: new Set() });
-    });
-
-    publishedResults.forEach(res => {
-      if (!res.college_affl_no) return;
-      const itm = res.item_id != null ? itemsById.get(Number(res.item_id)) : undefined;
-      if (!itm) return;
-
-      const normPhase = normalizeCategoryKey(itm.phase || itm.category);
-      const isSpec = isSpecialEvent(itm);
-
-      // Section filtering logic
-      let matches = false;
-      if (section === 'overall') {
-        // Overall: Only Thamheediyya, Aliya, General (Foundation & Special excluded)
-        matches = !isSpec && !isNonTabulationEvent(itm) && normPhase !== 'FOUNDATION' && normPhase !== 'SPECIAL_FOUNDATION';
-      } else if (section === 'foundation') {
-        matches = (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') && !isNonTabulationEvent(itm);
-      } else if (section === 'thamheediyya') {
-        matches = normPhase === 'THAMHEEDIYYA' && !isNonTabulationEvent(itm);
-      } else if (section === 'aliya') {
-        matches = normPhase === 'ALIYA' && !isNonTabulationEvent(itm);
-      } else if (section === 'general') {
-        matches = normPhase === 'GENERAL' && !isNonTabulationEvent(itm);
-      } else if (section === 'special') {
-        matches = isSpec;
-      }
-
-      if (!matches) return;
-
-      const standing = map.get(res.college_affl_no);
-      if (standing) {
-        const pts = (section === 'special' && isNonTabulationEvent(itm)) ? 0 : (res.points || 0);
-        standing.points += pts;
-        if (res.rank === 1) standing.gold += 1;
-        else if (res.rank === 2) standing.silver += 1;
-        else if (res.rank === 3) standing.bronze += 1;
-        if (res.item_id) standing.events.add(Number(res.item_id));
-      }
-    });
-
-    const list: CollegeStanding[] = eligibleColleges.map(col => {
-      const stats = map.get(col.affl_no) || { points: 0, gold: 0, silver: 0, bronze: 0, events: new Set() };
-      
-      // Compute percentage metrics for Overall & Phase Championships
-      let eligibleEventsCount = 0;
-      let maxPossibleMarks = 0;
-      let percentage = 0;
-
-      if (section !== 'special') {
-        const eligibleEvents =
-          section === 'overall'
-            ? getEligibleOverallEventsForCollege(col)
-            : getEligiblePhaseEvents(section);
-        eligibleEventsCount = eligibleEvents.length;
-        maxPossibleMarks = eligibleEvents.reduce((acc, itm) => acc + (eventMaxMarks.get(Number(itm.item_id || itm.id)) || 0), 0);
-        if (maxPossibleMarks > 0) {
-          percentage = (stats.points / maxPossibleMarks) * 100;
-        }
-      }
-
-      return {
-        college: col,
-        points: stats.points,
-        gold: stats.gold,
-        silver: stats.silver,
-        bronze: stats.bronze,
-        totalMedals: stats.gold + stats.silver + stats.bronze,
-        eventsCount: stats.events.size,
-        eligibleEventsCount,
-        maxPossibleMarks,
-        percentage
-      };
-    });
-
-    // Sorting:
-    // Overall Championship (Rule 1 & 2): Sort primarily by Percentage (%) DESC, then by points DESC
-    // Phase & Special Championships (Rule 1): Sort by Points DESC, then gold DESC
-    list.sort((a, b) => {
-      if (section === 'overall') {
-        if (Math.abs(b.percentage - a.percentage) > 0.001) {
-          return b.percentage - a.percentage;
-        }
-      }
-      if (b.points !== a.points) return b.points - a.points;
-      if (b.gold !== a.gold) return b.gold - a.gold;
-      if (b.silver !== a.silver) return b.silver - a.silver;
-      if (b.bronze !== a.bronze) return b.bronze - a.bronze;
-      return (a.college.name || '').localeCompare(b.college.name || '');
-    });
-
-    return list;
   };
 
   const currentStandings = useMemo(() => {
     return computeStandings(activeSection);
-  }, [activeSection, publishedResults, colleges, itemsById, eventMaxMarks]);
+  }, [activeSection, results, colleges, items, includeDrafts]);
 
   // Emerging College (Rule 4: Top College from Thamheediyya Oola / 1st year)
   const emergingCollege = useMemo(() => {
@@ -241,7 +115,7 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
       ? currentStandings
       : computeStandings('thamheediyya');
     return thStandings.find(s => s.points > 0);
-  }, [activeSection, currentStandings, publishedResults, colleges, itemsById, eventMaxMarks]);
+  }, [activeSection, currentStandings, results, colleges, items, includeDrafts]);
 
   // Filter by search query
   const filteredStandings = useMemo(() => {
@@ -302,6 +176,11 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               <Badge variant="amber" size="sm">
                 Official Rulebook Engine
               </Badge>
+              {includeDrafts && (
+                <Badge variant="purple" size="sm">
+                  Preview: Includes Draft Results
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
               {activeSection === 'overall'
@@ -337,6 +216,53 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
             </div>
           </div>
         </div>
+
+        {/* Public Visibility & Lock Controls (Result Entry) */}
+        {showVisibilityControls && (
+          <div className="mt-4 pt-4 border-t border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={isSavingVisibility}
+                onClick={handleTogglePublicLock}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-heading font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                  isTableLocked
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
+                    : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {isTableLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                <span>{isTableLocked ? 'Public Point Table: Locked' : 'Public Point Table: Visible'}</span>
+              </button>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Hide specific tables from College &amp; Student portals:
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {PUBLIC_SECTION_OPTIONS.map(opt => {
+                const isHidden = hiddenSections.includes(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isSavingVisibility}
+                    onClick={() => handleTogglePublicSection(opt.id)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      isHidden
+                        ? 'bg-slate-500/15 border-slate-500/30 text-[var(--text-muted)] line-through'
+                        : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-amber-500/40'
+                    }`}
+                    title={isHidden ? `Click to show ${opt.label} to public` : `Click to hide ${opt.label} from public`}
+                  >
+                    {isHidden ? <EyeOff className="w-3 h-3 text-rose-500" /> : <Eye className="w-3 h-3 text-emerald-500" />}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* 2. Navigation Pills: Overall, Foundation, Thamheediyya, Aliya, General, Special */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 mt-6 border-b border-[var(--border-subtle)]">
@@ -531,13 +457,13 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
         </div>
 
         {/* Standings Table */}
-        <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
+        <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] [box-shadow:var(--shadow-card),var(--glass-highlight)]">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-14 text-center">Rank</TableHead>
-                <TableHead className="min-w-[220px]">College</TableHead>
-                <TableHead className="w-20 text-center">Code</TableHead>
+                <TableHead className="w-12 text-center">Rank</TableHead>
+                <TableHead className="min-w-[180px] max-w-[280px]">College</TableHead>
+                <TableHead className="w-16 text-center">Affl</TableHead>
 
                 {activeSection === 'overall' ? (
                   <>
@@ -547,28 +473,32 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                     <TableHead className="w-28 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
                       Max Marks
                     </TableHead>
-                    <TableHead className="w-28 text-center" title="ലഭിച്ച മാർക്ക്">
+                    <TableHead className="w-20 text-center" title="ലഭിച്ച മാർക്ക്">
                       Obtained
                     </TableHead>
-                    <TableHead className="w-32 text-center" title="ശതമാനം">
+                    <TableHead className="w-20 text-center">On-Stage</TableHead>
+                    <TableHead className="w-20 text-center">Off-Stage</TableHead>
+                    <TableHead className="w-28 text-center" title="ശതമാനം">
                       Percentage (%)
                     </TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead className="w-20 text-center">🥇 1st</TableHead>
-                    <TableHead className="w-20 text-center">🥈 2nd</TableHead>
-                    <TableHead className="w-20 text-center">🥉 3rd</TableHead>
-                    <TableHead className="w-20 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
+                    <TableHead className="w-16 text-center">1st</TableHead>
+                    <TableHead className="w-16 text-center">2nd</TableHead>
+                    <TableHead className="w-16 text-center">3rd</TableHead>
+                    <TableHead className="w-16 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
                       Eligible
                     </TableHead>
-                    <TableHead className="w-24 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
+                    <TableHead className="w-20 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
                       Max Marks
                     </TableHead>
-                    <TableHead className="w-24 text-center" title="ലഭിച്ച മാർക്ക്">
+                    <TableHead className="w-20 text-center" title="ലഭിച്ച മാർക്ക്">
                       Obtained
                     </TableHead>
-                    <TableHead className="w-28 text-center" title="ശതമാനം">
+                    <TableHead className="w-20 text-center">On-Stage</TableHead>
+                    <TableHead className="w-20 text-center">Off-Stage</TableHead>
+                    <TableHead className="w-24 text-center" title="ശതമാനം">
                       Percentage (%)
                     </TableHead>
                   </>
@@ -579,7 +509,7 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
               {filteredStandings.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={activeSection === 'overall' ? 7 : 10}
+                    colSpan={activeSection === 'overall' ? 9 : 12}
                     className="text-center py-8 text-xs text-[var(--text-muted)]"
                   >
                     No colleges match your search query.
@@ -617,16 +547,16 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                       </TableCell>
 
                       {/* College Name & Place */}
-                      <TableCell>
-                        <div className="flex items-center gap-2">
+                      <TableCell className="max-w-[260px]">
+                        <div className="flex items-center gap-2 min-w-0">
                           <Building2 className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="font-bold text-xs text-[var(--text-primary)] truncate">
                               {standing.college.name}
                             </div>
-                            {standing.college.address && (
+                            {(standing.college.short_name || standing.college.address) && (
                               <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                                {standing.college.address}
+                                {standing.college.short_name || standing.college.address}
                               </div>
                             )}
                           </div>
@@ -634,8 +564,8 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                       </TableCell>
 
                       {/* Affiliation Code */}
-                      <TableCell className="text-center font-mono text-xs font-semibold text-[var(--text-secondary)]">
-                        {standing.college.short_name || standing.college.affl_no}
+                      <TableCell className="text-center font-mono text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+                        #{standing.college.affl_no}
                       </TableCell>
 
                       {/* Overall Mode Columns */}
@@ -652,8 +582,18 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                           </TableCell>
 
                           {/* Obtained Marks */}
-                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)]">
+                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
                             {standing.points}
+                          </TableCell>
+
+                          {/* On-Stage % */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                            {standing.onstagePercentage.toFixed(1)}%
+                          </TableCell>
+
+                          {/* Off-Stage % */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                            {standing.offstagePercentage.toFixed(1)}%
                           </TableCell>
 
                           {/* Percentage (%) */}
@@ -698,8 +638,18 @@ export function PointTableTab({ colleges, items, results }: PointTableTabProps) 
                           </TableCell>
 
                           {/* Obtained Points */}
-                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)]">
+                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
                             {standing.points}
+                          </TableCell>
+
+                          {/* On-Stage % */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                            {standing.onstagePercentage.toFixed(1)}%
+                          </TableCell>
+
+                          {/* Off-Stage % */}
+                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                            {standing.offstagePercentage.toFixed(1)}%
                           </TableCell>
 
                           {/* Percentage (%) */}
