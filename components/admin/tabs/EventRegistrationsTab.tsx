@@ -1745,12 +1745,12 @@ export function EventRegistrationsTab() {
                   Submitted Performance Video
                 </span>
                 <div className="flex items-center gap-2">
-                  {screeningModalTarget.submission.submitted_at && (
+                  {screeningModalTarget.submission?.submitted_at && (
                     <span className="text-[10px] font-mono text-[var(--text-muted)]" suppressHydrationWarning>
                       Uploaded: {formatIstDisplay(screeningModalTarget.submission.submitted_at)}
                     </span>
                   )}
-                  {screeningModalTarget.submission.file_url && (
+                  {screeningModalTarget.submission?.file_url && (
                     <a
                       href={screeningModalTarget.submission.file_url}
                       target="_blank"
@@ -1764,7 +1764,7 @@ export function EventRegistrationsTab() {
                 </div>
               </div>
 
-              {screeningModalTarget.submission.file_url && isValidYouTubeUrl(screeningModalTarget.submission.file_url) ? (
+              {screeningModalTarget.submission?.file_url && isValidYouTubeUrl(screeningModalTarget.submission.file_url) ? (
                 <div className="relative w-full pb-[56.25%] bg-black rounded-lg overflow-hidden border border-[var(--border-subtle)] shadow-xs">
                   <iframe
                     src={getYouTubeEmbedUrl(screeningModalTarget.submission.file_url) || ''}
@@ -1774,7 +1774,7 @@ export function EventRegistrationsTab() {
                     className="absolute top-0 left-0 w-full h-full border-0"
                   />
                 </div>
-              ) : screeningModalTarget.submission.file_url ? (
+              ) : screeningModalTarget.submission?.file_url ? (
                 <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-center space-y-2">
                   <p className="text-xs text-[var(--text-secondary)]">External performance link uploaded:</p>
                   <a
