@@ -239,11 +239,27 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
   const currentStudent: Student | undefined = useMemo(() => {
     if (loggedInStudent) {
-      return (
-        findStudentByIdentifier(students, String(loggedInStudent.cic_no || loggedInStudent.id)) ||
-        students.find(s => s.id === loggedInStudent.id || String(s.cic_no) === String(loggedInStudent.cic_no)) ||
-        loggedInStudent
-      );
+      const targetId = loggedInStudent.id ? String(loggedInStudent.id) : '';
+      const targetCic = loggedInStudent.cic_no != null ? String(loggedInStudent.cic_no).trim() : '';
+      const targetAffl =
+        loggedInStudent.college_affl_no != null && loggedInStudent.college_affl_no !== ''
+          ? Number(loggedInStudent.college_affl_no)
+          : undefined;
+
+      const matched =
+        (targetId ? students.find(s => String(s.id) === targetId) : undefined) ||
+        (targetCic
+          ? students.find(s => {
+              const sCic = String(s.cic_no ?? s.admission_no ?? '').trim();
+              if (!sCic || sCic !== targetCic) return false;
+              if (targetAffl !== undefined && s.college_affl_no != null) {
+                return Number(s.college_affl_no) === targetAffl;
+              }
+              return true;
+            })
+          : undefined);
+
+      return matched || loggedInStudent;
     }
     return undefined;
   }, [loggedInStudent, students]);
@@ -256,20 +272,27 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
   const userAfflNo: number | undefined = useMemo(() => {
     const raw =
-      targetStu?.college_affl_no ??
+      guestStudent?.college_affl_no ??
       loggedInStudent?.college_affl_no ??
+      targetStu?.college_affl_no ??
       (currentRole === 'student' ? currentCollegeAfflNo : undefined) ??
       (typeof window !== 'undefined'
         ? JSON.parse(localStorage.getItem('arts_fest_student_session') || '{}')?.college_affl_no
         : undefined);
     return raw !== undefined && raw !== null && raw !== '' ? Number(raw) : undefined;
-  }, [targetStu, loggedInStudent, currentRole, currentCollegeAfflNo]);
+  }, [guestStudent, targetStu, loggedInStudent, currentRole, currentCollegeAfflNo]);
 
   const studentCollege: College | undefined = useMemo(() => {
     if (userAfflNo !== undefined) {
-      const found = colleges.find(c => Number(c.affl_no) === Number(userAfflNo) || c.id === targetStu?.college_id);
+      const found =
+        colleges.find(c => Number(c.affl_no) === Number(userAfflNo)) ||
+        (targetStu?.college_id ? colleges.find(c => c.id === targetStu.college_id) : undefined);
       if (found) return found;
-      if (loggedInStudent?.college_name || loggedInStudent?.college_short_name) {
+      if (
+        loggedInStudent &&
+        Number(loggedInStudent.college_affl_no) === Number(userAfflNo) &&
+        (loggedInStudent.college_name || loggedInStudent.college_short_name)
+      ) {
         return {
           id: `col-${userAfflNo}`,
           affl_no: userAfflNo,
@@ -1143,7 +1166,11 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                         College
                       </div>
                       <div className="text-xs font-heading font-bold text-[#FFFDF5] truncate mt-0.5">
-                        {studentCollege?.short_name || studentCollege?.name || 'Wafy Arts Fest'}
+                        {studentCollege?.short_name ||
+                          studentCollege?.name ||
+                          (userAfflNo
+                            ? loggedInStudent?.college_short_name || loggedInStudent?.college_name || `College #${userAfflNo}`
+                            : 'Wafy Arts Fest')}
                       </div>
                     </div>
                     <div className="rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 px-3.5 py-2.5">
