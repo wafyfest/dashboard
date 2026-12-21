@@ -18,6 +18,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
+import { festService } from '@/lib/services/festService';
 
 export default function StudentLoginPage() {
   const router = useRouter();
@@ -76,6 +77,8 @@ export default function StudentLoginPage() {
       }
 
       const student = payload.student;
+
+      festService.clearSessionCache();
 
       // Store sanitized student session in localStorage (httpOnly signed cookies are set by the API route)
       if (typeof window !== 'undefined') {
