@@ -12,7 +12,7 @@ import {
   AlertCircle,
   X,
 } from 'lucide-react';
-import { Student, formatStudentCategory } from '@/lib/types/fest';
+import { Student, formatStudentCategory, isMultiStudentEvent } from '@/lib/types/fest';
 import { getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 
 interface StudentMyResultsTabProps {
@@ -310,7 +310,7 @@ export function StudentMyResultsTab({
                     </div>
                   </div>
 
-                  {res.published && Number(res.rank) >= 1 && Number(res.rank) <= 3 && (
+                  {res.published && Number(res.rank) >= 1 && Number(res.rank) <= 3 && !isMultiStudentEvent(res.item) && (
                     <div className="p-3 bg-[var(--sp-subtle)]/70 border-t border-[var(--sp-border)]">
                       <button
                         type="button"

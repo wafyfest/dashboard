@@ -32,7 +32,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
-import { Student, College, LeaderboardEntry, Registration, formatStudentCategory, hasResultPlaceOrGrade } from '@/lib/types/fest';
+import { Student, College, LeaderboardEntry, Registration, formatStudentCategory, hasResultPlaceOrGrade, getEffectiveStageMode, isNonTabulationEvent, isMultiStudentEvent } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
 import { StudentQrPassCard } from '@/components/student/StudentQrPassCard';
 import { StudentBottomNav } from '@/components/student/StudentBottomNav';
@@ -176,6 +176,9 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     itemEnglish: '',
     phase: '',
     prize: '',
+    rank: 1,
+    stageMode: 'onstage',
+    photoUrl: null,
     collegeName: '',
     chestNo: '',
   });
@@ -375,6 +378,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
     results.forEach(res => {
       if (res.published && Number(res.college_affl_no) === Number(userAfflNo) && res.chest_no) {
+        const itm = res.item || items.find(i => Number(i.item_id || i.id) === Number(res.item_id));
+        const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
+        if (isGroup || isNonTabulationEvent(itm)) return;
+
         const stu = findStudentByIdentifier(collegeStudents, res.chest_no, Number(userAfflNo));
         if (stu) {
           const key = stu.id || String(stu.cic_no);
@@ -400,6 +407,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
 
     results.forEach(res => {
       if (!res.published || !res.chest_no) return;
+      const itm = res.item || items.find(i => Number(i.item_id || i.id) === Number(res.item_id));
+      const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
+      if (isGroup || isNonTabulationEvent(itm)) return;
+
       const pts = Number(res.points) || 0;
       const rankNum = Number(res.rank) || 0;
       if (pts <= 0 && (rankNum < 1 || rankNum > 3)) return;
@@ -564,12 +575,17 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     );
 
     if (matchedResult) {
+      const resStu = matchedResult.student as any;
       setGuestStudent({
         id: (matchedResult as any).student_id || `chest-${matchedResult.chest_no}`,
-        name: matchedResult.student?.name || `Chest #${matchedResult.chest_no}`,
+        name: resStu?.full_name || resStu?.name || `Chest #${matchedResult.chest_no}`,
+        full_name: resStu?.full_name || resStu?.name,
+        cic_no: resStu?.cic_no ?? resStu?.admission_no,
+        admission_no: resStu?.admission_no ?? resStu?.cic_no,
+        photo_url: resStu?.photo_url ?? null,
         chest_no: matchedResult.chest_no,
         college_affl_no: matchedResult.college_affl_no,
-        phase: matchedResult.student?.phase || 'General',
+        phase: resStu?.phase || 'General',
       } as Student);
       setShowQuickLookup(false);
       return;
@@ -579,25 +595,65 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   };
 
   const openPosterForResult = (res: any) => {
-    const rankNum = Number(res?.rank);
-    if (!res?.published || !Number.isFinite(rankNum) || rankNum < 1 || rankNum > 3) {
+    const rawRank = Number(res?.rank);
+    let rankNum: number = Number.isFinite(rawRank) ? rawRank : 0;
+    if (rankNum < 1 || rankNum > 3) {
+      const prizeLower = String(res?.prize || '').toLowerCase();
+      if (prizeLower.includes('1') || prizeLower.includes('first')) rankNum = 1;
+      else if (prizeLower.includes('2') || prizeLower.includes('second')) rankNum = 2;
+      else if (prizeLower.includes('3') || prizeLower.includes('third')) rankNum = 3;
+    }
+    if (!res?.published || rankNum < 1 || rankNum > 3) {
       return;
     }
 
-    const itm = festService.getItem(res.item_id);
-    const prizeStr = rankNum === 1 ? 'First Prize' : rankNum === 2 ? 'Second Prize' : 'Third Prize';
+    const itm =
+      res.item ||
+      items.find(i => Number(i.item_id) === Number(res.item_id)) ||
+      festService.getItem(res.item_id);
+    if (isMultiStudentEvent(itm)) {
+      return;
+    }
+    const defaultPrize = rankNum === 1 ? 'First Prize' : rankNum === 2 ? 'Second Prize' : 'Third Prize';
+    const prizeStr = String(res?.prize || '').trim() || defaultPrize;
+    const stageMode = getEffectiveStageMode(itm);
     const posterStu = resultsTargetStu;
+    const resStu = res.student as any;
     const posterCol = posterStu?.college_affl_no
       ? colleges.find(c => Number(c.affl_no) === Number(posterStu.college_affl_no) || c.id === posterStu.college_id)
       : undefined;
 
+    const posterCic =
+      posterStu?.admission_no ||
+      posterStu?.cic_no ||
+      posterStu?.cic_number ||
+      resStu?.admission_no ||
+      resStu?.cic_no;
+    const canonicalChest = posterStu ? getCanonicalChestNo(posterStu) : (res.chest_no || '');
+    const dbPhotoUrl = posterStu?.photo_url || resStu?.photo_url || null;
+
+    const photoCandidates: string[] = [];
+    if (posterCic) {
+      photoCandidates.push(`/api/student-photo?cic=${encodeURIComponent(String(posterCic))}`);
+    }
+    if (canonicalChest && canonicalChest !== '—' && String(canonicalChest) !== String(posterCic || '')) {
+      photoCandidates.push(`/api/student-photo?cic=${encodeURIComponent(String(canonicalChest))}`);
+    }
+    if (dbPhotoUrl) {
+      photoCandidates.push(String(dbPhotoUrl));
+    }
+
     setSelectedPosterData({
-      studentName: posterStu?.full_name || posterStu?.name || 'Participant',
-      itemEnglish: itm?.name_eng || itm?.name || 'Arts Fest Event',
+      studentName: posterStu?.full_name || posterStu?.name || resStu?.full_name || resStu?.name || 'Participant',
+      itemEnglish: itm?.name_eng || itm?.name || res.item_name || 'Arts Fest Event',
       phase: itm?.phase || itm?.category || (posterStu?.phase ? formatStudentCategory(posterStu.phase) : 'Senior'),
       prize: prizeStr,
+      rank: rankNum as 1 | 2 | 3,
+      stageMode,
+      photoUrl: photoCandidates[0] || null,
+      photoUrls: photoCandidates,
       collegeName: res.college?.name || res.college?.short_name || posterCol?.name || posterCol?.short_name || studentCollege?.name || '',
-      chestNo: posterStu ? getCanonicalChestNo(posterStu) : (res.chest_no || ''),
+      chestNo: canonicalChest,
     });
     setIsPosterOpen(true);
   };

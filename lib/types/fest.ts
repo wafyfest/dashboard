@@ -651,6 +651,28 @@ export function getEffectiveStageMode(item?: { mode?: string | null } | null): '
 }
 
 /**
+ * Returns true when an event is a group event or allows more than 1 participant.
+ * Posters are only generated for individual (1-student) events.
+ */
+export function isMultiStudentEvent(
+  item?: {
+    point_type?: string | null;
+    item_type?: string | null;
+    max_participants?: number | null;
+    min_participants?: number | null;
+    no_of_participants?: number | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  if (String(item.point_type || '').toLowerCase().trim() === 'group') return true;
+  if (String(item.item_type || '').toLowerCase().trim() === 'group') return true;
+  if (item.max_participants != null && Number(item.max_participants) > 1) return true;
+  if (item.min_participants != null && Number(item.min_participants) > 1) return true;
+  if (item.no_of_participants != null && Number(item.no_of_participants) > 1) return true;
+  return false;
+}
+
+/**
  * Exact set of 37 off-stage schedule event codes managed in the Supervisor Portal.
  */
 export const SUPERVISOR_ALLOWED_EVENT_CODES = new Set<string>([
