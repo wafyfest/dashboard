@@ -270,6 +270,27 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           ? undefined
           : (reg.student || (cleanChest ? findStudentByIdentifier(students, reg.cic_no || cleanChest, reg.college_affl_no) : undefined));
         const col = reg.college || colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
+        const groupChestNos = isGroup
+          ? Array.from(
+              new Set(
+                regs
+                  .filter(r => Number(r.college_affl_no) === Number(reg.college_affl_no))
+                  .map(r => {
+                    const cNo = (r.chest_no || '').trim().toUpperCase();
+                    if (cNo) return cNo;
+                    const s = r.student || (r.cic_no ? findStudentByIdentifier(students, r.cic_no, r.college_affl_no) : undefined);
+                    const canon = s ? getCanonicalChestNo(s) : '';
+                    return canon && canon !== '—' ? canon.toUpperCase() : '';
+                  })
+                  .filter(Boolean)
+              )
+            ).sort((a, b) => {
+              const na = parseInt(a.replace(/\D/g, ''), 10);
+              const nb = parseInt(b.replace(/\D/g, ''), 10);
+              if (!isNaN(na) && !isNaN(nb)) return na - nb;
+              return a.localeCompare(b);
+            })
+          : undefined;
 
         const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
         const grade = existing?.grade || 'None';
@@ -283,6 +304,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         return {
           code_letter: existing?.code_letter || allottedCode || '',
           chest_no: cleanChest || undefined,
+          groupChestNos,
           college_affl_no: Number(reg.college_affl_no),
           studentName: isGroup
             ? (col?.name || `College #${reg.college_affl_no}`)
@@ -409,21 +431,52 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   const filteredVerificationList = useMemo(() => {
     return aggregatedResults
       .map(agg => {
+        const isGroupEvent = agg.item?.point_type === 'group' || agg.item?.item_type === 'Group';
         const enrichedParticipants = agg.results.map(res => {
           const col = colleges.find(c => Number(c.affl_no) === Number(res.college_affl_no));
           const isInstitutional = (res.chest_no && res.chest_no.startsWith('COL-')) || isSpecialGroupEvent(agg.item);
-          const stu = !isInstitutional ? findStudentByIdentifier(students, res.chest_no, res.college_affl_no || undefined) : undefined;
+          const isGroup = isGroupEvent || isInstitutional;
+          const stu = !isGroup ? findStudentByIdentifier(students, res.chest_no, res.college_affl_no || undefined) : undefined;
+
+          const teamChestNos = isGroup && !isInstitutional
+            ? Array.from(
+                new Set(
+                  allRegistrations
+                    .filter(
+                      r =>
+                        Number(r.item_id) === Number(agg.item_id) &&
+                        Number(r.college_affl_no) === Number(res.college_affl_no)
+                    )
+                    .map(r => {
+                      const cNo = (r.chest_no || '').trim().toUpperCase();
+                      if (cNo) return cNo;
+                      const member = r.student || (r.cic_no ? findStudentByIdentifier(students, r.cic_no, r.college_affl_no) : undefined);
+                      const canon = member ? getCanonicalChestNo(member) : '';
+                      return canon && canon !== '—' ? canon.toUpperCase() : '';
+                    })
+                    .filter(Boolean)
+                )
+              ).sort((a, b) => {
+                const na = parseInt(a.replace(/\D/g, ''), 10);
+                const nb = parseInt(b.replace(/\D/g, ''), 10);
+                if (!isNaN(na) && !isNaN(nb)) return na - nb;
+                return a.localeCompare(b);
+              })
+            : [];
 
           const stuChest = stu ? getCanonicalChestNo(stu) : '';
           return {
             ...res,
-            studentName: isInstitutional
-              ? `${col?.name || `College #${res.college_affl_no}`} (Institutional Entry)`
+            studentName: isGroup
+              ? `${col?.name || `College #${res.college_affl_no}`} (${isInstitutional ? 'Institutional Entry' : 'Group Team'})`
               : (stu?.full_name || stu?.name || `Candidate (${res.chest_no || res.code_letter})`),
             collegeName: col?.name || `College #${res.college_affl_no || 'N/A'}`,
             collegeShortName: col?.short_name || col?.code || col?.name || `College #${res.college_affl_no || 'N/A'}`,
             collegeCode: col?.code || col?.short_name || `#${res.college_affl_no || ''}`,
-            displayChestNo: (stuChest && stuChest !== '—') ? stuChest : (res.chest_no || '—'),
+            displayChestNo:
+              teamChestNos.length > 0
+                ? teamChestNos.join(', ')
+                : ((stuChest && stuChest !== '—') ? stuChest : (res.chest_no || '—')),
           };
         });
 
@@ -435,7 +488,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           totalPoints,
         };
       });
-  }, [aggregatedResults, colleges, students]);
+  }, [aggregatedResults, colleges, students, allRegistrations]);
 
   return (
     <div className="space-y-6">

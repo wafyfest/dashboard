@@ -109,17 +109,20 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
       const itm = res.item_id != null ? itemsById.get(Number(res.item_id)) : undefined;
       if (isNonTabulationEvent(itm)) return;
 
+      // Rule 11: Group event points credit only to the college, not individual student tallies
+      const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
+      if (isGroup) return;
+
       const cleanChest = (res.chest_no || '').trim();
       const stu = cleanChest ? findStudentByIdentifier(students, cleanChest, res.college_affl_no ?? undefined) : undefined;
       if (!stu && !cleanChest) return;
 
       const row = ensureStudentRow(stu, cleanChest, res.college_affl_no);
       const pts = Number(res.points) || 0;
-      const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
       const rankNum = res.rank != null ? Number(res.rank) : null;
 
       row.totalPoints += pts;
-      if (!isGroup) row.individualPoints += pts;
+      row.individualPoints += pts;
       if (rankNum === 1) row.gold += 1;
       else if (rankNum === 2) row.silver += 1;
       else if (rankNum === 3) row.bronze += 1;

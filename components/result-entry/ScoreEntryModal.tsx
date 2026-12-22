@@ -90,10 +90,11 @@ export function ScoreEntryModal({
         if (modalSearch.trim()) {
           const q = modalSearch.trim().toLowerCase();
           const chest = (row.chest_no || '').toLowerCase();
+          const teamChests = (row.groupChestNos || []).join(' ').toLowerCase();
           const code = (row.code_letter || '').toLowerCase();
           const name = (row.studentName || '').toLowerCase();
           const college = (row.collegeName || row.collegeCode || '').toLowerCase();
-          if (!chest.includes(q) && !code.includes(q) && !name.includes(q) && !college.includes(q)) {
+          if (!chest.includes(q) && !teamChests.includes(q) && !code.includes(q) && !name.includes(q) && !college.includes(q)) {
             return false;
           }
         }
@@ -426,12 +427,16 @@ export function ScoreEntryModal({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5">
-                            {row.chest_no && (
+                          <div className="font-semibold text-xs text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                            {row.groupChestNos && row.groupChestNos.length > 0 ? (
+                              <span className="font-mono text-amber-600 dark:text-amber-400 font-bold">
+                                {row.groupChestNos.map(c => `#${c}`).join(', ')}
+                              </span>
+                            ) : row.chest_no ? (
                               <span className="font-mono text-amber-600 dark:text-amber-400 font-bold">
                                 #{row.chest_no}
                               </span>
-                            )}
+                            ) : null}
                             <span className="truncate">{row.studentName || 'Participant'}</span>
                           </div>
                           {(row.collegeName || row.collegeCode) && (

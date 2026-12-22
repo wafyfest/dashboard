@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markaz Campus 3D Map &amp; Event Stages</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    :root {
+      --bg: #fdfaf5;
+      --surface: #ffffff;
+      --subtle: #f5efe6;
+      --border: #e6dccd;
+      --text: #1c1917;
+      --muted: #6b6257;
+      --accent: #d97706;
+      --accent-soft: rgba(217, 119, 6, 0.14);
+      --stage: #b91c1c;
+      --stage-soft: rgba(185, 28, 28, 0.12);
+      --radius: 16px;
+      --shadow: 0 8px 24px rgba(28, 25, 23, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 20px 16px 40px;
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    h1 {
+      font-size: clamp(1.45rem, 3vw, 2rem);
+      font-weight: 800;
+      margin-top: 2px;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: all 0.15s;
+    }
+    .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* Main Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: 1.72fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    /* 3D Viewport */
+    .viewport-wrap {
+      position: relative;
+      width: 100%;
+      height: 600px;
+      background: linear-gradient(180deg, #cde4f9 0%, #eaf3fc 58%, #f8fafc 100%);
+    }
+    @media (max-width: 768px) {
+      .viewport-wrap { height: 430px; }
+    }
+
+    #canvas3d {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #canvas3d:active { cursor: grabbing; }
+
+    .hud-top-left {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      z-index: 10;
+    }
+    .hud-pill {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    .hud-compass {
+      position: absolute;
+      bottom: 14px;
+      right: 14px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 900;
+      color: var(--stage);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .hud-tooltip {
+      position: absolute;
+      pointer-events: none;
+      display: none;
+      z-index: 20;
+      background: rgba(28, 25, 23, 0.94);
+      color: #fff;
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      transform: translate(-50%, -135%);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+    }
+
+    /* 2D View */
+    .map-2d-wrap {
+      display: none;
+      background: #fff;
+      cursor: zoom-in;
+    }
+    .map-2d-wrap.visible { display: block; }
+    .map-2d-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    .viewport-wrap.hidden { display: none; }
+
+    .map-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .map-footer strong { color: var(--stage); }
+
+    /* Sidebar */
+    .sidebar { display: flex; flex-direction: column; gap: 16px; }
+    .panel { padding: 16px; }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 800;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .panel-hint { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+    .stage-list { display: flex; flex-direction: column; gap: 7px; }
+    .stage-btn {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .stage-btn:hover { border-color: var(--stage); }
+    .stage-btn.active {
+      background: var(--stage-soft);
+      border-color: var(--stage);
+    }
+    .stage-badge {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 12px;
+      flex-shrink: 0;
+      background: var(--surface);
+      color: var(--stage);
+      border: 1px solid var(--border);
+    }
+    .stage-btn.active .stage-badge {
+      background: var(--stage);
+      color: #fff;
+      border-color: var(--stage);
+    }
+    .stage-name { font-size: 13px; font-weight: 700; color: var(--text); }
+    .stage-loc { font-size: 11px; color: var(--muted); }
+
+    .search-input {
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      font-size: 12px;
+      margin-bottom: 10px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); background: #fff; }
+
+    .index-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      max-height: 245px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .index-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s;
+    }
+    .index-item:hover, .index-item.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .index-num { font-weight: 800; color: var(--accent); min-width: 18px; }
+    .index-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+
+    /* Lightbox */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(4px);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-content {
+      position: relative;
+      max-width: 1100px;
+      width: 100%;
+      max-height: 90vh;
+      background: #fff;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .modal-content img {
+      display: block;
+      width: 100%;
+      max-height: 90vh;
+      object-fit: contain;
+    }
+    .modal-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(0, 0, 0, 0.75);
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="eyebrow">Markaz Campus 3D Guide</div>
+        <h1>Interactive 3D Campus Map &amp; Event Stages</h1>
+        <p class="subtitle">Drag to orbit 360&deg;, scroll to zoom, or click any stage or building to fly the camera there.</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn active" id="btnView3D" type="button">3D Campus</button>
+        <button class="btn" id="btnView2D" type="button">2D Map</button>
+        <button class="btn" id="btnResetCam" type="button">Reset Camera</button>
+        <button class="btn" id="btnAutoRotate" type="button">Auto Rotate: Off</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="viewport-wrap" id="viewport3d">
+          <div class="hud-top-left">
+            <span class="hud-pill">Drag: Rotate</span>
+            <span class="hud-pill">Scroll: Zoom</span>
+            <span class="hud-pill">Right-Drag: Pan</span>
+          </div>
+          <div class="hud-compass" title="North">N &uarr;</div>
+          <div class="hud-tooltip" id="tooltip3d"></div>
+          <canvas id="canvas3d"></canvas>
+        </div>
+
+        <div class="map-2d-wrap" id="view2d" title="Click to zoom full map">
+          <img src="images/markaz-campus-map.jpg" alt="Markaz Campus 2D Map" />
+        </div>
+
+        <div class="map-footer">
+          <span id="footerHint">Click any 3D building, stage pin, or sidebar item to focus</span>
+          <span id="selectedInfo">Focused: <strong>Campus Overview</strong></span>
+        </div>
+      </div>
+
+      <aside class="sidebar">
+        <div class="card panel">
+          <div class="panel-title">
+            <span>Event Stages (S1–S6)</span>
+            <span class="panel-hint">Click to fly</span>
+          </div>
+          <div class="stage-list" id="stageList"></div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-title">
+            <span>Campus Index (1–20)</span>
+            <span class="panel-hint">Click to locate</span>
+          </div>
+          <input
+            type="text"
+            id="indexSearch"
+            class="search-input"
+            placeholder="Search building, gate, mess, masjid..."
+          />
+          <div class="index-grid" id="indexGrid"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 2D Lightbox Modal -->
+  <div class="modal" id="zoomModal" aria-hidden="true">
+    <div class="modal-content">
+      <button class="modal-close" id="closeZoomBtn" type="button" aria-label="Close">&times;</button>
+      <img src="images/markaz-campus-map.jpg" alt="Markaz Campus Map Full View" />
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. ACCURATE CAMPUS DATA (Matched to Markaz Campus Map)
+    // =========================================================
+    const STAGES = [
+      { code: 'S1', name: 'Open Stage', location: 'Front Arts College', x: -6, z: -20, y: 0.4, hasPlatform: true },
+      { code: 'S2', name: 'MMC', location: 'B.Ed Ground Floor', x: 17.5, z: -21, y: 2.0, hasPlatform: false },
+      { code: 'S3', name: 'Out Door', location: 'Front Wafy', x: -17.5, z: 4.5, y: 0.4, hasPlatform: true },
+      { code: 'S4', name: 'Hall', location: 'B.Ed First Floor', x: 24, z: -23.5, y: 4.5, hasPlatform: false },
+      { code: 'S5', name: 'Conference Hall', location: 'Wafy Block', x: -5.5, z: 9, y: 3.5, hasPlatform: false },
+      { code: 'S6', name: 'Seminar Hall', location: 'Arts College', x: -2, z: -22.5, y: 3.2, hasPlatform: false }
+    ];
+
+    const CAMPUS_INDEX = [
+      { num: 1, name: 'Main Gate', x: -27.5, z: 12.5, h: 3.2 },
+      { num: 2, name: 'Security Cabin', x: -10, z: -1, h: 2.4 },
+      { num: 3, name: 'Coolzone', x: -27.5, z: 6.5, h: 2.2 },
+      { num: 4, name: 'Auditorium', x: -29.5, z: -2.5, h: 5.8 },
+      { num: 5, name: 'Zephyr Zone', x: -15.5, z: -4, h: 1.2 },
+      { num: 6, name: 'Open Gym', x: -14.5, z: -10.5, h: 1.6 },
+      { num: 7, name: 'PG Block', x: -23, z: -17, h: 5.2 },
+      { num: 8, name: 'Arts College', x: -6, z: -26, h: 5.6 },
+      { num: 9, name: 'MTI Campus Ground', x: 5, z: -10, h: 0.5 },
+      { num: 10, name: 'B.Ed College', x: 22, z: -25, h: 5.8 },
+      { num: 11, name: 'Mess', x: 35, z: -16.5, h: 3.8 },
+      { num: 12, name: 'Wafiyya', x: 23, z: -2, h: 5.2 },
+      { num: 13, name: 'Boys Boarding', x: 18, z: 10, h: 4.0 },
+      { num: 14, name: 'English School', x: 27, z: 17.5, h: 5.4 },
+      { num: 15, name: 'MHSS School', x: 29, z: 27.5, h: 5.8 },
+      { num: 16, name: 'Hifz College', x: 8.5, z: 23.5, h: 4.5 },
+      { num: 17, name: 'Masjid', x: 1, z: 17.5, h: 8.5 },
+      { num: 18, name: 'Main Office', x: 9, z: 11.5, h: 4.2 },
+      { num: 19, name: 'KKHM Wafy', x: -12, z: 11, h: 5.6 },
+      { num: 20, name: 'Garden', x: 0.5, z: 6.5, h: 1.0 }
+    ];
+
+    // =========================================================
+    // 2. THREE.JS SCENE & LIGHTING
+    // =========================================================
+    const canvas = document.getElementById('canvas3d');
+    const viewport = document.getElementById('viewport3d');
+    const tooltipEl = document.getElementById('tooltip3d');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdbeafe);
+    scene.fog = new THREE.Fog(0xdbeafe, 95, 210);
+
+    const camera = new THREE.PerspectiveCamera(40, viewport.clientWidth / viewport.clientHeight, 0.1, 450);
+    const DEFAULT_CAM_POS = new THREE.Vector3(-42, 44, 54);
+    const DEFAULT_TARGET = new THREE.Vector3(2, 0, 2);
+    camera.position.copy(DEFAULT_CAM_POS);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls.minDistance = 12;
+    controls.maxDistance = 140;
+    controls.target.copy(DEFAULT_TARGET);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x5c8042, 0.8));
+
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    sun.position.set(42, 68, 36);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 170;
+    const sc = 56;
+    sun.shadow.camera.left = -sc;
+    sun.shadow.camera.right = sc;
+    sun.shadow.camera.top = sc;
+    sun.shadow.camera.bottom = -sc;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    // =========================================================
+    // 3. POLYGONAL CAMPUS ISLAND & ROADS
+    // =========================================================
+    const islandShape = new THREE.Shape();
+    islandShape.moveTo(-44, -22);
+    islandShape.lineTo(-30, -33);
+    islandShape.lineTo(38, -33);
+    islandShape.lineTo(46, -12);
+    islandShape.lineTo(44, 34);
+    islandShape.lineTo(24, 39);
+    islandShape.lineTo(-22, 22);
+    islandShape.lineTo(-42, 8);
+    islandShape.closePath();
+
+    // Brown earth cliff base
+    const cliffGeo = new THREE.ExtrudeGeometry(islandShape, { depth: 2.2, bevelEnabled: false });
+    cliffGeo.rotateX(Math.PI / 2);
+    const cliff = new THREE.Mesh(cliffGeo, new THREE.MeshStandardMaterial({ color: 0x8b6a4e, roughness: 1 }));
+    cliff.position.y = -0.6;
+    scene.add(cliff);
+
+    // Green grass surface
+    const grassGeo = new THREE.ExtrudeGeometry(islandShape, { depth: 0.6, bevelEnabled: false });
+    grassGeo.rotateX(Math.PI / 2);
+    const grass = new THREE.Mesh(grassGeo, new THREE.MeshStandardMaterial({ color: 0x6ea352, roughness: 0.92 }));
+    grass.position.y = 0;
+    grass.receiveShadow = true;
+    scene.add(grass);
+
+    // Road builder with dashed center line
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+    const walkwayMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.9 });
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+    function addRoadSegment(x1, z1, x2, z2, width = 3.2, dashed = true) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+
+      const g = new THREE.Group();
+      const road = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, len), asphaltMat);
+      road.receiveShadow = true;
+      g.add(road);
+
+      if (dashed) {
+        const count = Math.floor(len / 3);
+        for (let i = 0; i < count; i++) {
+          const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 1.3), dashMat);
+          dash.position.z = -len / 2 + 1.5 + i * 3;
+          g.add(dash);
+        }
+      }
+      g.position.set((x1 + x2) / 2, 0.04, (z1 + z2) / 2);
+      g.rotation.y = angle;
+      scene.add(g);
+    }
+
+    function addWalkway(x1, z1, x2, z2, width = 1.6) {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const path = new THREE.Mesh(new THREE.BoxGeometry(width, 0.07, len), walkwayMat);
+      path.position.set((x1 + x2) / 2, 0.035, (z1 + z2) / 2);
+      path.rotation.y = angle;
+      path.receiveShadow = true;
+      scene.add(path);
+    }
+
+    // Main perimeter road (NW -> Main Gate -> Masjid -> MHSS)
+    addRoadSegment(-41, -18, -37, 8, 3.4);
+    addRoadSegment(-37, 8, -24, 15, 3.4);
+    addRoadSegment(-24, 15, 6, 29, 3.4);
+    addRoadSegment(6, 29, 25, 36, 3.4);
+
+    // Internal campus roads & walkways
+    addWalkway(-27, 12, -12, 3, 2.2);
+    addWalkway(-12, 3, 12, 5, 2.0);
+    addWalkway(12, 5, 16, -24, 2.0);
+    addWalkway(-12, 3, -12, -20, 1.8);
+    addWalkway(12, 5, 22, 16, 1.8);
+
+    // =========================================================
+    // 4. ARCHITECTURAL BUILDERS (Detailed Facades & Roofs)
+    // =========================================================
+    const interactiveObjects = [];
+    const stageMarkers = [];
+
+    function registerInteractive(mesh, label, payload) {
+      mesh.userData = { label, ...payload };
+      interactiveObjects.push(mesh);
+    }
+
+    // Window texture generator for realistic facades
+    function makeWindowTexture(rows, cols, wallHex = '#efe5d4') {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = wallHex;
+      ctx.fillRect(0, 0, 256, 128);
+
+      const padX = 16;
+      const padY = 14;
+      const cellW = (256 - padX * 2) / cols;
+      const cellH = (128 - padY * 2) / rows;
+
+      for (let r = 0; r < rows; r++) {
+        // Floor trim line
+        ctx.fillStyle = '#c8b89d';
+        ctx.fillRect(0, padY + r * cellH - 3, 256, 3);
+        for (let col = 0; col < cols; col++) {
+          const wx = padX + col * cellW + cellW * 0.2;
+          const wy = padY + r * cellH + cellH * 0.16;
+          const ww = cellW * 0.6;
+          const wh = cellH * 0.65;
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(wx - 1.5, wy - 1.5, ww + 3, wh + 3);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillRect(wx, wy, ww, wh);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      return tex;
+    }
+
+    function createAcademicBlock(opts) {
+      const {
+        w, h, d,
+        wallColor = '#efe5d4',
+        roofColor = 0xb45309,
+        floors = 2,
+        cols = 6,
+        rotY = 0
+      } = opts;
+
+      const g = new THREE.Group();
+      const tex = makeWindowTexture(floors, cols, wallColor);
+      const sideMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78 });
+      const topMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.85 });
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        [sideMat, sideMat, topMat, topMat, sideMat, sideMat]
+      );
+      body.position.y = h / 2;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      g.add(body);
+
+      // Parapet / pitched-trim roof
+      const roof = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.5, 0.45, d + 0.5),
+        new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.7 })
+      );
+      roof.position.y = h + 0.22;
+      roof.castShadow = true;
+      g.add(roof);
+
+      g.rotation.y = rotY;
+      return { group: g, hitMesh: body };
+    }
+
+    function makeBadgeSprite(text, bgColor, textColor = '#ffffff') {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+
+      ctx.beginPath();
+      ctx.arc(64, 64, 48, 0, Math.PI * 2);
+      ctx.fillStyle = bgColor;
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.font = 'bold 46px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 64, 67);
+
+      const tex = new THREE.CanvasTexture(c);
+      const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(2.9, 2.9, 1);
+      sprite.renderOrder = 10;
+      return sprite;
+    }
+
+    // Trees
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423 });
+    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.85 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.85 });
+    function addTree(x, z, scale = 1) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * scale, 0.24 * scale, 1.1 * scale, 6), trunkMat);
+      trunk.position.y = 0.55 * scale;
+      const crown = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.95 * scale, 1),
+        Math.random() > 0.5 ? leafMat1 : leafMat2
+      );
+      crown.position.y = 1.65 * scale;
+      crown.castShadow = true;
+      g.add(trunk, crown);
+      g.position.set(x, 0, z);
+      scene.add(g);
+    }
+
+    [
+      [-36, -20], [-33, -15], [-29, -24], [-18, -28], [10, -29], [34, -27],
+      [40, -10], [38, 4], [36, 14], [14, -26], [-2, 6], [2, 8], [-4, 8],
+      [-21, 1], [-22, 16], [14, 28], [40, 24], [20, 4], [-32, 16]
+    ].forEach(([tx, tz]) => addTree(tx, tz, 1.05));
+
+    // =========================================================
+    // 5. PLACE ALL 20 LANDMARKS ACCURATELY
+    // =========================================================
+    const itemByNum = Object.fromEntries(CAMPUS_INDEX.map(i => [i.num, i]));
+
+    // #1 Main Gate (Archway)
+    {
+      const item = itemByNum[1];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      g.rotation.y = 0.45;
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf1e7d5 });
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), pillarMat);
+      p1.position.set(-2.2, 1.6, 0);
+      const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 3.2, 0.9), pillarMat);
+      p2.position.set(2.2, 1.6, 0);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.9, 1.1), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+      beam.position.set(0, 3.2, 0);
+      beam.castShadow = true;
+      g.add(p1, p2, beam);
+      registerInteractive(beam, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('1', '#1e293b');
+      b.position.set(0, 5.2, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #2 Security Cabin
+    {
+      const item = itemByNum[2];
+      const { group, hitMesh } = createAcademicBlock({ w: 2.8, h: 2.2, d: 2.6, floors: 1, cols: 2, roofColor: 0xca8a04 });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('2', '#1e293b');
+      b.position.set(0, 4.2, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #3 Coolzone (Café & Outdoor Umbrellas)
+    {
+      const item = itemByNum[3];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.2, 3), new THREE.MeshStandardMaterial({ color: 0xe0f2fe }));
+      kiosk.position.y = 1.1;
+      kiosk.castShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.35, 3.5), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+      roof.position.y = 2.3;
+      g.add(kiosk, roof);
+      // Patio umbrellas
+      [[3.2, 1.2], [3.2, -1.2]].forEach(([ux, uz]) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.6, 6), trunkMat);
+        pole.position.set(ux, 0.8, uz);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.9, 0.4, 8), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
+        cap.position.set(ux, 1.7, uz);
+        g.add(pole, cap);
+      });
+      registerInteractive(kiosk, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('3', '#1e293b');
+      b.position.set(0, 4.3, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #4 Auditorium (Curved Barrel Roof Hall)
+    {
+      const item = itemByNum[4];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      g.rotation.y = 0.25;
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.5, 11.5), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 }));
+      hall.position.y = 2.25;
+      hall.castShadow = true;
+      hall.receiveShadow = true;
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(5.2, 5.2, 11.6, 18, 1, false, 0, Math.PI),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5 })
+      );
+      barrel.rotation.z = Math.PI / 2;
+      barrel.rotation.y = Math.PI / 2;
+      barrel.scale.set(1, 0.35, 1);
+      barrel.position.y = 4.5;
+      barrel.castShadow = true;
+      g.add(hall, barrel);
+      registerInteractive(hall, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('4', '#1e293b');
+      b.position.set(0, 7.6, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #5 Zephyr Zone & #6 Open Gym
+    [5, 6].forEach(num => {
+      const item = itemByNum[num];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const pad = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 0.16, 4.5),
+        new THREE.MeshStandardMaterial({ color: num === 5 ? 0xd9f99d : 0xcbd5e1 })
+      );
+      pad.position.y = 0.08;
+      pad.receiveShadow = true;
+      g.add(pad);
+      // Gym bars / benches
+      for (let i = -1.5; i <= 1.5; i += 1.5) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.3, 1.2), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        frame.position.set(i, 0.7, 0);
+        frame.castShadow = true;
+        g.add(frame);
+      }
+      registerInteractive(pad, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite(String(num), '#1e293b');
+      b.position.set(0, 3.2, 0);
+      g.add(b);
+      scene.add(g);
+    });
+
+    // #7 PG Block (L-shaped)
+    {
+      const item = itemByNum[7];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const w1 = createAcademicBlock({ w: 8.5, h: 4.8, d: 4.2, floors: 2, cols: 5 });
+      const w2 = createAcademicBlock({ w: 4.2, h: 4.8, d: 6.5, floors: 2, cols: 3 });
+      w2.group.position.set(-2.1, 0, 3.5);
+      g.add(w1.group, w2.group);
+      registerInteractive(w1.hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('7', '#1e293b');
+      b.position.set(0, 7.2, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #8 Arts College
+    {
+      const item = itemByNum[8];
+      const { group, hitMesh } = createAcademicBlock({ w: 18, h: 5.4, d: 6.2, floors: 2, cols: 9, rotY: -0.1 });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('8', '#1e293b');
+      b.position.set(0, 7.8, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #9 MTI Campus Ground (Detailed Football Pitch + Goalposts)
+    {
+      const item = itemByNum[9];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      g.rotation.y = -0.12;
+      const pitch = new THREE.Mesh(
+        new THREE.BoxGeometry(19, 0.14, 26),
+        new THREE.MeshStandardMaterial({ color: 0x2ea043, roughness: 0.88 })
+      );
+      pitch.position.y = 0.07;
+      pitch.receiveShadow = true;
+      g.add(pitch);
+
+      const lm = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const addLine = (w, d, lx, lz) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, d), lm);
+        m.position.set(lx, 0.15, lz);
+        g.add(m);
+      };
+      // Touchlines & Halfway
+      addLine(17.5, 0.22, 0, -12);
+      addLine(17.5, 0.22, 0, 12);
+      addLine(17.5, 0.22, 0, 0);
+      addLine(0.22, 24, -8.75, 0);
+      addLine(0.22, 24, 8.75, 0);
+      // Penalty boxes
+      addLine(8, 0.2, 0, -8.5);
+      addLine(8, 0.2, 0, 8.5);
+      // Center circle
+      const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.85, 28), lm);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.15;
+      g.add(ring);
+
+      // Goalposts
+      [-12, 12].forEach(gz => {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 0.14), lm);
+        bar.position.set(0, 1.3, gz);
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.3, 0.14), lm);
+        pL.position.set(-1.8, 0.65, gz);
+        const pR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.3, 0.14), lm);
+        pR.position.set(1.8, 0.65, gz);
+        g.add(bar, pL, pR);
+      });
+
+      registerInteractive(pitch, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('9', '#15803d');
+      b.position.set(0, 2.8, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #10 B.Ed College (U-shape)
+    {
+      const item = itemByNum[10];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const back = createAcademicBlock({ w: 13, h: 5.5, d: 4.5, floors: 2, cols: 7 });
+      const left = createAcademicBlock({ w: 4.5, h: 5.5, d: 6.5, floors: 2, cols: 3 });
+      left.group.position.set(-4.2, 0, 4.5);
+      const right = createAcademicBlock({ w: 4.5, h: 5.5, d: 6.5, floors: 2, cols: 3 });
+      right.group.position.set(4.2, 0, 4.5);
+      g.add(back.group, left.group, right.group);
+      registerInteractive(back.hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('10', '#1e293b');
+      b.position.set(0, 8.0, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #11 Mess (Pitched-roof dining hall)
+    {
+      const item = itemByNum[11];
+      const { group, hitMesh } = createAcademicBlock({ w: 8.5, h: 3.4, d: 5.8, floors: 1, cols: 5, roofColor: 0x9a3412 });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('11', '#1e293b');
+      b.position.set(0, 5.8, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #12 Wafiyya (Quadrangle Courtyard Building)
+    {
+      const item = itemByNum[12];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const n = createAcademicBlock({ w: 11.5, h: 5.0, d: 3.0, floors: 2, cols: 6 });
+      n.group.position.set(0, 0, -4.2);
+      const s = createAcademicBlock({ w: 11.5, h: 5.0, d: 3.0, floors: 2, cols: 6 });
+      s.group.position.set(0, 0, 4.2);
+      const w = createAcademicBlock({ w: 3.0, h: 5.0, d: 6.0, floors: 2, cols: 3 });
+      w.group.position.set(-4.25, 0, 0);
+      const e = createAcademicBlock({ w: 3.0, h: 5.0, d: 6.0, floors: 2, cols: 3 });
+      e.group.position.set(4.25, 0, 0);
+      g.add(n.group, s.group, w.group, e.group);
+      registerInteractive(n.hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('12', '#1e293b');
+      b.position.set(0, 7.6, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #13 Boys Boarding
+    {
+      const item = itemByNum[13];
+      const { group, hitMesh } = createAcademicBlock({ w: 7, h: 3.8, d: 5.5, floors: 2, cols: 4, roofColor: 0xc2410c, wallColor: '#f5dec9' });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('13', '#1e293b');
+      b.position.set(0, 6.2, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #14 English School & #15 MHSS School (+ South-East Play Pitch)
+    {
+      const i14 = itemByNum[14];
+      const b14 = createAcademicBlock({ w: 11.5, h: 5.0, d: 6.2, floors: 2, cols: 6, rotY: 0.3 });
+      b14.group.position.set(i14.x, 0, i14.z);
+      registerInteractive(b14.hitMesh, `#${i14.num} ${i14.name}`, { item: i14 });
+      const sp14 = makeBadgeSprite('14', '#1e293b');
+      sp14.position.set(0, 7.5, 0);
+      b14.group.add(sp14);
+      scene.add(b14.group);
+
+      const i15 = itemByNum[15];
+      const b15 = createAcademicBlock({ w: 14.5, h: 5.4, d: 7.2, floors: 2, cols: 8, rotY: 0.3 });
+      b15.group.position.set(i15.x, 0, i15.z);
+      registerInteractive(b15.hitMesh, `#${i15.num} ${i15.name}`, { item: i15 });
+      const sp15 = makeBadgeSprite('15', '#1e293b');
+      sp15.position.set(0, 7.8, 0);
+      b15.group.add(sp15);
+      scene.add(b15.group);
+
+      // Small south-east play pitch near MHSS
+      const miniPitch = new THREE.Mesh(
+        new THREE.BoxGeometry(10, 0.12, 6),
+        new THREE.MeshStandardMaterial({ color: 0x34a853 })
+      );
+      miniPitch.position.set(27, 0.06, 34);
+      miniPitch.rotation.y = 0.25;
+      scene.add(miniPitch);
+    }
+
+    // #16 Hifz College
+    {
+      const item = itemByNum[16];
+      const { group, hitMesh } = createAcademicBlock({ w: 7.2, h: 4.2, d: 5.6, floors: 2, cols: 4 });
+      group.position.set(item.x, 0, item.z);
+      group.rotation.y = 0.35;
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('16', '#1e293b');
+      b.position.set(0, 6.6, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #17 Masjid (Detailed Domes + Twin Minarets)
+    {
+      const item = itemByNum[17];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      g.rotation.y = 0.4;
+
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+      const domeMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 });
+
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.4, 8.2), whiteMat);
+      hall.position.y = 2.2;
+      hall.castShadow = true;
+      hall.receiveShadow = true;
+      g.add(hall);
+
+      const mainDome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+      mainDome.position.y = 4.4;
+      mainDome.castShadow = true;
+      g.add(mainDome);
+
+      // 4 small corner domes + 2 tall minarets
+      [[-3.4, -2.8], [3.4, -2.8], [-3.4, 2.8], [3.4, 2.8]].forEach(([dx, dz], idx) => {
+        if (idx < 2) {
+          const min = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 8.8, 12), whiteMat);
+          min.position.set(dx * 1.18, 4.4, dz);
+          min.castShadow = true;
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.4, 10), domeMat);
+          cap.position.set(dx * 1.18, 9.5, dz);
+          g.add(min, cap);
+        } else {
+          const sd = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+          sd.position.set(dx, 4.4, dz);
+          g.add(sd);
+        }
+      });
+
+      registerInteractive(hall, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('17', '#047857');
+      b.position.set(0, 10.2, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // #18 Main Office
+    {
+      const item = itemByNum[18];
+      const { group, hitMesh } = createAcademicBlock({ w: 6.4, h: 4.0, d: 5.0, floors: 2, cols: 4, rotY: 0.4 });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('18', '#1e293b');
+      b.position.set(0, 6.4, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #19 KKHM Wafy
+    {
+      const item = itemByNum[19];
+      const { group, hitMesh } = createAcademicBlock({ w: 15.5, h: 5.4, d: 7.2, floors: 2, cols: 8, rotY: 0.42 });
+      group.position.set(item.x, 0, item.z);
+      registerInteractive(hitMesh, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('19', '#1e293b');
+      b.position.set(0, 7.8, 0);
+      group.add(b);
+      scene.add(group);
+    }
+
+    // #20 Garden (Circular Green Plaza)
+    {
+      const item = itemByNum[20];
+      const g = new THREE.Group();
+      g.position.set(item.x, 0, item.z);
+      const lawn = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.8, 3.8, 0.18, 24),
+        new THREE.MeshStandardMaterial({ color: 0x22c55e })
+      );
+      lawn.position.y = 0.09;
+      const flower = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.4, 1.4, 0.28, 16),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b })
+      );
+      flower.position.y = 0.14;
+      g.add(lawn, flower);
+      registerInteractive(lawn, `#${item.num} ${item.name}`, { item });
+      const b = makeBadgeSprite('20', '#15803d');
+      b.position.set(0, 3.0, 0);
+      g.add(b);
+      scene.add(g);
+    }
+
+    // =========================================================
+    // 6. EVENT STAGES (Physical Platforms + Floating Beacons)
+    // =========================================================
+    STAGES.forEach((stage, idx) => {
+      if (stage.hasPlatform) {
+        const plat = new THREE.Mesh(
+          new THREE.BoxGeometry(4.2, 0.55, 3.2),
+          new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.6 })
+        );
+        plat.position.set(stage.x, 0.28, stage.z);
+        plat.castShadow = true;
+        scene.add(plat);
+      }
+
+      const markerGroup = new THREE.Group();
+      markerGroup.position.set(stage.x, stage.y + 7.2, stage.z);
+
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.25, 0),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, roughness: 0.25 })
+      );
+      registerInteractive(crystal, `${stage.code}: ${stage.name} (${stage.location})`, { stage });
+
+      const badge = makeBadgeSprite(stage.code, '#dc2626', '#ffffff');
+      badge.position.y = 2.4;
+      badge.scale.set(3.6, 3.6, 1);
+
+      const beamH = stage.y + 7.2;
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.07, beamH, 8),
+        new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.55 })
+      );
+      beam.position.y = -beamH / 2;
+
+      markerGroup.add(crystal, badge, beam);
+      scene.add(markerGroup);
+      stageMarkers.push({ group: markerGroup, baseY: stage.y + 7.2, phase: idx * 0.85, mesh: crystal });
+    });
+
+    // =========================================================
+    // 7. CAMERA FLY-TO, RAYCASTING & UI
+    // =========================================================
+    let camAnim = null;
+    function flyTo(x, z, title) {
+      const targetPos = new THREE.Vector3(x, 2, z);
+      const destCam = new THREE.Vector3(x - 15, 21, z + 22);
+      camAnim = {
+        startCam: camera.position.clone(),
+        endCam: destCam,
+        startTarget: controls.target.clone(),
+        endTarget: targetPos,
+        progress: 0
+      };
+      document.getElementById('selectedInfo').innerHTML = `Focused: <strong>${title}</strong>`;
+    }
+
+    function resetCamera() {
+      camAnim = {
+        startCam: camera.position.clone(),
+        endCam: DEFAULT_CAM_POS.clone(),
+        startTarget: controls.target.clone(),
+        endTarget: DEFAULT_TARGET.clone(),
+        progress: 0
+      };
+      document.getElementById('selectedInfo').innerHTML = 'Focused: <strong>Campus Overview</strong>';
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(interactiveObjects, false);
+      if (hits.length > 0) {
+        tooltipEl.textContent = hits[0].object.userData.label;
+        tooltipEl.style.left = (e.clientX - rect.left) + 'px';
+        tooltipEl.style.top = (e.clientY - rect.top) + 'px';
+        tooltipEl.style.display = 'block';
+        canvas.style.cursor = 'pointer';
+      } else {
+        tooltipEl.style.display = 'none';
+        canvas.style.cursor = 'grab';
+      }
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(interactiveObjects, false);
+      if (hits.length > 0) {
+        const { stage, item, label } = hits[0].object.userData;
+        if (stage) {
+          activeStageCode = stage.code;
+          renderStages();
+          flyTo(stage.x, stage.z, label);
+        } else if (item) {
+          flyTo(item.x, item.z, label);
+        }
+      }
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      stageMarkers.forEach(m => {
+        m.group.position.y = m.baseY + Math.sin(t * 2.2 + m.phase) * 0.5;
+        m.mesh.rotation.y = t * 1.4;
+      });
+
+      if (camAnim) {
+        camAnim.progress = Math.min(1, camAnim.progress + 0.045);
+        const ease = 1 - Math.pow(1 - camAnim.progress, 3);
+        camera.position.lerpVectors(camAnim.startCam, camAnim.endCam, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (camAnim.progress >= 1) camAnim = null;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      if (!viewport.classList.contains('hidden')) {
+        camera.aspect = viewport.clientWidth / viewport.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+      }
+    });
+
+    let activeStageCode = '';
+    const stageListEl = document.getElementById('stageList');
+    const indexGridEl = document.getElementById('indexGrid');
+    const indexSearchEl = document.getElementById('indexSearch');
+    const zoomModalEl = document.getElementById('zoomModal');
+
+    function renderStages() {
+      stageListEl.innerHTML = STAGES.map(s => `
+        <button type="button" class="stage-btn ${s.code === activeStageCode ? 'active' : ''}" data-code="${s.code}">
+          <span class="stage-badge">${s.code}</span>
+          <div>
+            <div class="stage-name">${s.name}</div>
+            <div class="stage-loc">${s.location}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    function renderIndex(query = '') {
+      const q = query.trim().toLowerCase();
+      const filtered = CAMPUS_INDEX.filter(
+        item => item.name.toLowerCase().includes(q) || String(item.num).includes(q)
+      );
+      indexGridEl.innerHTML = filtered.length
+        ? filtered.map(item => `
+            <button type="button" class="index-item" data-num="${item.num}" title="${item.name}">
+              <span class="index-num">${item.num}</span>
+              <span class="index-label">${item.name}</span>
+            </button>
+          `).join('')
+        : '<div style="grid-column:span 2;font-size:12px;color:var(--muted);">No matching locations found.</div>';
+    }
+
+    stageListEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.stage-btn');
+      if (!btn) return;
+      activeStageCode = btn.dataset.code;
+      renderStages();
+      const stage = STAGES.find(s => s.code === activeStageCode);
+      if (stage) flyTo(stage.x, stage.z, `${stage.code} — ${stage.name} (${stage.location})`);
+    });
+
+    indexGridEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.index-item');
+      if (!btn) return;
+      const num = Number(btn.dataset.num);
+      const item = CAMPUS_INDEX.find(i => i.num === num);
+      if (item) flyTo(item.x, item.z, `#${item.num} ${item.name}`);
+    });
+
+    indexSearchEl.addEventListener('input', (e) => renderIndex(e.target.value));
+
+    const btn3D = document.getElementById('btnView3D');
+    const btn2D = document.getElementById('btnView2D');
+    const view2d = document.getElementById('view2d');
+
+    btn3D.addEventListener('click', () => {
+      btn3D.classList.add('active');
+      btn2D.classList.remove('active');
+      viewport.classList.remove('hidden');
+      view2d.classList.remove('visible');
+      camera.aspect = viewport.clientWidth / viewport.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+    });
+
+    btn2D.addEventListener('click', () => {
+      btn2D.classList.add('active');
+      btn3D.classList.remove('active');
+      viewport.classList.add('hidden');
+      view2d.classList.add('visible');
+    });
+
+    document.getElementById('btnResetCam').addEventListener('click', () => {
+      activeStageCode = '';
+      renderStages();
+      resetCamera();
+    });
+
+    const btnAuto = document.getElementById('btnAutoRotate');
+    btnAuto.addEventListener('click', () => {
+      controls.autoRotate = !controls.autoRotate;
+      controls.autoRotateSpeed = 1.2;
+      btnAuto.classList.toggle('active', controls.autoRotate);
+      btnAuto.textContent = `Auto Rotate: ${controls.autoRotate ? 'On' : 'Off'}`;
+    });
+
+    view2d.addEventListener('click', () => zoomModalEl.classList.add('open'));
+    document.getElementById('closeZoomBtn').addEventListener('click', () => zoomModalEl.classList.remove('open'));
+    zoomModalEl.addEventListener('click', (e) => {
+      if (e.target === zoomModalEl) zoomModalEl.classList.remove('open');
+    });
+
+    renderStages();
+    renderIndex();
+  </script>
+</body>
+</html>

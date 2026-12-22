@@ -223,21 +223,15 @@ export async function GET(req: NextRequest) {
         list.sort((a, b) => Number(a.rank || 999) - Number(b.rank || 999));
       }
 
-      // Round-robin across newly published events so new events appear in the summary
+      // Arrange in event order (newest published event first, with its Rank 1, 2, 3 together)
       const summaryRows: typeof rows = [];
-      let pass = 0;
-      while (summaryRows.length < 8) {
-        let addedInPass = false;
-        for (const itemId of eventOrder) {
-          const list = rowsByEvent.get(itemId) || [];
-          if (pass < list.length) {
-            summaryRows.push(list[pass]);
-            addedInPass = true;
-            if (summaryRows.length >= 8) break;
-          }
+      for (const itemId of eventOrder) {
+        const list = rowsByEvent.get(itemId) || [];
+        for (const r of list) {
+          summaryRows.push(r);
+          if (summaryRows.length >= 8) break;
         }
-        if (!addedInPass) break;
-        pass++;
+        if (summaryRows.length >= 8) break;
       }
 
       const chestNos = Array.from(

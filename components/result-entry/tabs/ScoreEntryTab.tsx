@@ -25,6 +25,7 @@ import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFi
 export interface ScoreEntryRow {
   code_letter: string;
   chest_no?: string;
+  groupChestNos?: string[];
   college_affl_no?: number;
   studentName?: string;
   collegeName?: string;
