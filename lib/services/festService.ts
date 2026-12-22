@@ -39,6 +39,7 @@ import {
   isScreeningEvent,
   isSpecialEvent,
   isGeneralEvent,
+  isCampaignSettingEvent,
   isNonTabulationEvent,
   getItemParticipantBounds,
   isSpecialGroupEvent,
@@ -602,7 +603,7 @@ class FestService {
           while (hasMore) {
             let regQuery = client
               .from('registrations')
-              .select('id, item_id, college_affl_no, cic_no, chest_no, code_letter, screening_status, screening_remarks, screening_updated_at, created_at')
+              .select('id, item_id, college_affl_no, cic_no, chest_no, code_letter, attendance_status, attendance_marked_at, round2_qualified, round2_code_letter, round2_attendance_status, round2_attendance_marked_at, screening_status, screening_remarks, screening_updated_at, created_at')
               .order('created_at', { ascending: true })
               .range(page * pageSize, (page + 1) * pageSize - 1);
             if (collegeAfflNo) {
@@ -4968,15 +4969,32 @@ class FestService {
     grade?: string,
     rank?: number | null,
     tabulation?: boolean,
-    isGroup?: boolean
+    isGroup?: boolean,
+    itemMeta?: {
+      item_id?: number | string | null;
+      id?: number | string | null;
+      name_eng?: string | null;
+      name?: string | null;
+      item_code?: string | null;
+      code?: string | null;
+    } | null
   ): number {
+    const normGrade = (grade || '').trim().toUpperCase();
+
+    // WSFWF_26_022: Campaign Setting (SE090) uses grade-only points: A=30, B=20, C=10
+    if (isCampaignSettingEvent(itemMeta)) {
+      if (normGrade === 'A') return 30;
+      if (normGrade === 'B') return 20;
+      if (normGrade === 'C') return 10;
+      return 0;
+    }
+
     const rawCat = (category || '').trim().toUpperCase();
     if (tabulation === false || rawCat === 'D') {
       return 0;
     }
 
     const matrix = this.getStorage<any[]>('points_matrix', []);
-    const normGrade = (grade || '').trim().toUpperCase();
     const numRank = rank ? Number(rank) : null;
 
     // Check user-configured custom matrix override if any
@@ -5244,7 +5262,7 @@ class FestService {
       const calculatedRank = s.rank !== undefined ? s.rank : (index < 3 ? index + 1 : null);
       const calculatedPoints = isNonTabulationEvent(itm)
         ? 0
-        : (s.points !== undefined ? s.points : this.calculatePoints(itm?.phase, itm?.category, calculatedGrade, calculatedRank, itm?.tabulation));
+        : (s.points !== undefined ? s.points : this.calculatePoints(itm?.phase, itm?.category, calculatedGrade, calculatedRank, itm?.tabulation, undefined, itm));
 
       newResults.push({
         id: `res-${numItemId}-${cleanCode || cleanChest || index}`,

@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Check
 } from 'lucide-react';
-import { Item, isScreeningEvent, isNonTabulationEvent } from '@/lib/types/fest';
+import { Item, isScreeningEvent, isNonTabulationEvent, isCampaignSettingEvent } from '@/lib/types/fest';
 import { ScoreEntryRow } from './tabs/ScoreEntryTab';
 
 interface ScoreEntryModalProps {
@@ -112,6 +112,8 @@ export function ScoreEntryModal({
 
   if (!selectedEvent) return null;
 
+  const isCampaignSetting = isCampaignSettingEvent(selectedEvent);
+
   return (
     <Modal
       isOpen={isOpen}
@@ -133,6 +135,13 @@ export function ScoreEntryModal({
                   {selectedEvent.point_type === 'group' ? 'Group Event' : 'Single Event'}
                 </Badge>
                 {(() => {
+                  if (isCampaignSetting) {
+                    return (
+                      <Badge variant="outline" size="sm" className="font-semibold text-amber-600 dark:text-amber-400 border-amber-500/30">
+                        Campaign Setting (A:30 / B:20 / C:10)
+                      </Badge>
+                    );
+                  }
                   const cat = (selectedEvent.category || '').trim().toUpperCase();
                   if (cat === 'A') {
                     return (
@@ -396,6 +405,7 @@ export function ScoreEntryModal({
                 <TableRow>
                   <TableHead className="w-12 text-center">#</TableHead>
                   <TableHead className="min-w-[200px]">Participant</TableHead>
+                  {isCampaignSetting && <TableHead className="w-32">Marks (/100)</TableHead>}
                   <TableHead className="w-44">Place (Rank)</TableHead>
                   <TableHead className="w-36">Grade</TableHead>
                   <TableHead className="w-28 text-center">Points (Auto)</TableHead>
@@ -433,6 +443,23 @@ export function ScoreEntryModal({
                       </div>
                     </TableCell>
 
+                    {/* Marks (/100) Input for Campaign Setting */}
+                    {isCampaignSetting && (
+                      <TableCell>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="1"
+                          disabled={isLocked}
+                          value={row.mark_percentage ?? 0}
+                          onChange={e => onScoreRowChange(originalIndex, 'mark_percentage', e.target.value)}
+                          aria-label={`Marks out of 100 for ${row.studentName || row.chest_no}`}
+                          className="w-full text-xs font-mono font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+                        />
+                      </TableCell>
+                    )}
+
                     {/* Place / Rank Selector */}
                     <TableCell>
                       <select
@@ -459,10 +486,10 @@ export function ScoreEntryModal({
                         className="w-full text-xs font-semibold rounded-lg px-2 py-1.5 border border-[var(--border-subtle)] focus:border-amber-500/50 bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
                       >
                         <option value="None">No Grade</option>
-                        <option value="A+">Grade A+</option>
-                        <option value="A">Grade A</option>
-                        <option value="B">Grade B</option>
-                        <option value="C">Grade C</option>
+                        {!isCampaignSetting && <option value="A+">Grade A+</option>}
+                        <option value="A">{isCampaignSetting ? 'Grade A (30 pts)' : 'Grade A'}</option>
+                        <option value="B">{isCampaignSetting ? 'Grade B (20 pts)' : 'Grade B'}</option>
+                        <option value="C">{isCampaignSetting ? 'Grade C (10 pts)' : 'Grade C'}</option>
                       </select>
                     </TableCell>
 

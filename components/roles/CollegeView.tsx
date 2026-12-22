@@ -594,11 +594,6 @@ export function CollegeView() {
                         {reg ? (
                           <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold text-xs">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Registered
-                            {reg.code_letter && (
-                              <span className="ml-1 px-1.5 py-0.2 bg-amber-500/15 border border-amber-500/25 text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] rounded font-mono text-[10px]">
-                                Code {reg.code_letter}
-                              </span>
-                            )}
                           </span>
                         ) : !lockCheck.canRegister ? (
                           <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-medium text-xs">

@@ -24,6 +24,7 @@ import {
   isSubmissionEvent,
   isNonTabulationEvent,
   isSpecialGroupEvent,
+  isCampaignSettingEvent,
   getEffectiveStageMode,
   normalizeCategoryKey,
 } from '@/lib/types/fest';
@@ -277,7 +278,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           ? 0
           : existing?.points !== null && existing?.points !== undefined
             ? Number(existing.points)
-            : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup);
+            : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup, selectedScoringItem);
 
         return {
           code_letter: existing?.code_letter || allottedCode || '',
@@ -317,10 +318,14 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       const updated = [...prev];
       const target = { ...updated[index] };
 
+      const isCampaign = isCampaignSettingEvent(selectedScoringItem);
+
       if (field === 'mark_percentage') {
         const num = Math.min(100, Math.max(0, parseFloat(value) || 0));
         target.mark_percentage = num;
-        if (!target.grade || target.grade === 'Auto' || target.grade === 'None') {
+        if (isCampaign) {
+          target.grade = num >= 80 ? 'A' : num >= 65 ? 'B' : num >= 50 ? 'C' : 'None';
+        } else if (!target.grade || target.grade === 'Auto' || target.grade === 'None') {
           if (num > 0) {
             target.grade = num >= 90 ? 'A+' : num >= 80 ? 'A' : num >= 70 ? 'B' : 'C';
           }
@@ -337,7 +342,8 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         target.grade,
         target.rank,
         selectedScoringItem?.tabulation,
-        selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group'
+        selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group',
+        selectedScoringItem
       );
 
       updated[index] = target;

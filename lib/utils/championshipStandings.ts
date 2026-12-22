@@ -1,4 +1,4 @@
-import { College, Item, Result, Student, getEffectiveStageMode, isItemAllowedForCollegeOverride, isNonTabulationEvent, isSpecialEvent, normalizeCategoryKey } from '@/lib/types/fest';
+import { College, Item, Result, Student, getEffectiveStageMode, isCampaignSettingEvent, isItemAllowedForCollegeOverride, isNonTabulationEvent, isSpecialEvent, normalizeCategoryKey } from '@/lib/types/fest';
 import { findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 
 export type ChampionshipSection = 'overall' | 'foundation' | 'thamheediyya' | 'aliya' | 'general' | 'special';
@@ -31,6 +31,10 @@ export function getEventMaxMarksMap(items: Item[]): Map<number, number> {
   const map = new Map<number, number>();
   items.forEach(itm => {
     const id = Number(itm.item_id || itm.id);
+    if (isCampaignSettingEvent(itm)) {
+      map.set(id, 30);
+      return;
+    }
     if (isNonTabulationEvent(itm)) {
       map.set(id, 0);
       return;
@@ -78,7 +82,9 @@ export function getEligibleOverallEventsForCollege(col: College, items: Item[]):
   const hasAl = (col.st_aliya ?? 0) > 0;
 
   return items.filter(itm => {
-    if (isSpecialEvent(itm) || isNonTabulationEvent(itm)) return false;
+    if (isNonTabulationEvent(itm)) return false;
+    if (isCampaignSettingEvent(itm)) return hasTh || hasAl;
+    if (isSpecialEvent(itm)) return false;
     const normPhase = normalizeCategoryKey(itm.phase || itm.category);
     if (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') return false;
 
@@ -96,9 +102,9 @@ export function getEligiblePhaseEvents(section: ChampionshipSection, items: Item
     if (section === 'foundation') {
       return normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION';
     }
-    if (section === 'thamheediyya') return normPhase === 'THAMHEEDIYYA';
-    if (section === 'aliya') return normPhase === 'ALIYA';
-    if (section === 'general') return normPhase === 'GENERAL';
+    if (section === 'thamheediyya') return normPhase === 'THAMHEEDIYYA' && !isCampaignSettingEvent(itm);
+    if (section === 'aliya') return normPhase === 'ALIYA' && !isCampaignSettingEvent(itm);
+    if (section === 'general') return normPhase === 'GENERAL' || isCampaignSettingEvent(itm);
     return false;
   });
 }
@@ -152,16 +158,17 @@ export function computeChampionshipStandings(params: {
     const isSpec = isSpecialEvent(itm);
 
     let matches = false;
+    const isCampaign = isCampaignSettingEvent(itm);
     if (section === 'overall') {
-      matches = !isSpec && !isNonTabulationEvent(itm) && normPhase !== 'FOUNDATION' && normPhase !== 'SPECIAL_FOUNDATION';
+      matches = (isCampaign || !isSpec) && !isNonTabulationEvent(itm) && normPhase !== 'FOUNDATION' && normPhase !== 'SPECIAL_FOUNDATION';
     } else if (section === 'foundation') {
-      matches = (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') && !isNonTabulationEvent(itm);
+      matches = (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') && !isNonTabulationEvent(itm) && !isCampaign;
     } else if (section === 'thamheediyya') {
-      matches = normPhase === 'THAMHEEDIYYA' && !isNonTabulationEvent(itm);
+      matches = normPhase === 'THAMHEEDIYYA' && !isNonTabulationEvent(itm) && !isCampaign;
     } else if (section === 'aliya') {
-      matches = normPhase === 'ALIYA' && !isNonTabulationEvent(itm);
+      matches = normPhase === 'ALIYA' && !isNonTabulationEvent(itm) && !isCampaign;
     } else if (section === 'general') {
-      matches = normPhase === 'GENERAL' && !isNonTabulationEvent(itm);
+      matches = (normPhase === 'GENERAL' || isCampaign) && !isNonTabulationEvent(itm);
     } else if (section === 'special') {
       matches = isSpec;
     }

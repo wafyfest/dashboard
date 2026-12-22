@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { requireServerRole } from '@/lib/serverAuth';
 import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
+import { isCampaignSettingEvent } from '@/lib/types/fest';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +41,15 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // 2. Fetch authoritative code letter mapping to resolve participant and college identity securely on server
+      // 2. Fetch item metadata & authoritative code letter mapping
+      const { data: itemMeta } = await auth.db
+        .from('items')
+        .select('item_id, item_code, name_eng')
+        .eq('item_id', itemId)
+        .maybeSingle();
+
+      const isCampaign = isCampaignSettingEvent(itemMeta || { item_id: itemId });
+
       const { data: codeLetters } = await auth.db
         .from('code_letters')
         .select('code_letter, chest_no, college_affl_no')
@@ -78,16 +87,22 @@ export async function POST(req: NextRequest) {
           // Sanitize rank: only 1, 2, 3 or null (never 0 or NaN)
           const rawRank = r.rank != null && r.rank !== '' && r.rank !== 'none' ? Number(r.rank) : null;
           const cleanRank = rawRank && [1, 2, 3].includes(rawRank) ? rawRank : null;
+          const cleanMark = Math.min(100, Math.max(0, Number(r.mark_percentage) || 0));
+          const cleanGrade = String(r.grade || 'None');
+          const normGrade = cleanGrade.trim().toUpperCase();
+          const computedPoints = isCampaign
+            ? (normGrade === 'A' ? 30 : normGrade === 'B' ? 20 : normGrade === 'C' ? 10 : 0)
+            : (Number(r.points) || 0);
 
           return {
             item_id: itemId,
             code_letter: letter,
             college_affl_no: collegeAfflNo,
             chest_no: chestNo,
-            mark_percentage: Math.min(100, Math.max(0, Number(r.mark_percentage) || 0)),
-            grade: String(r.grade || 'None'),
+            mark_percentage: cleanMark,
+            grade: cleanGrade,
             rank: cleanRank,
-            points: Number(r.points) || 0,
+            points: computedPoints,
             published: r.published !== undefined ? Boolean(r.published) : shouldPublish,
             best_in_fest: Boolean(r.best_in_fest),
           };

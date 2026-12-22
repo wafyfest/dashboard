@@ -218,6 +218,27 @@ export function isGeneralEvent(
 }
 
 /**
+ * Returns true for SE090 Campaign Setting, which per WSFWF_26_022 is exempted
+ * from Category D non-tabulation and uses 100-mark grade-only scoring (A=30, B=20, C=10).
+ */
+export function isCampaignSettingEvent(
+  item?: {
+    item_id?: number | string | null;
+    id?: number | string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+  } | null
+): boolean {
+  if (!item) return false;
+  const code = (item.item_code || item.code || '').trim().toUpperCase();
+  const idNum = Number(item.item_id || item.id);
+  const name = (item.name_eng || item.name || '').trim().toLowerCase();
+  return code === 'SE090' || idNum === 90 || name === 'campaign setting';
+}
+
+/**
  * Returns true for Special Group Events (e.g. SE091 Moral Video Making)
  * which are registered as an institutional delegation under the College Name.
  * SE090 Campaign Setting is excluded (it is a standard 5-student group event).
@@ -237,13 +258,10 @@ export function isSpecialGroupEvent(
   } | null
 ): boolean {
   if (!item) return false;
-  const code = (item.item_code || item.code || '').trim().toUpperCase();
-  const idNum = Number(item.item_id || item.id);
-  const name = (item.name_eng || item.name || '').trim().toLowerCase();
 
   // SE090 Campaign Setting is a standard student group registration (5 participants),
   // NOT an institutional college delegation.
-  if (code === 'SE090' || idNum === 90 || name === 'campaign setting') {
+  if (isCampaignSettingEvent(item)) {
     return false;
   }
 
@@ -253,12 +271,23 @@ export function isSpecialGroupEvent(
 
 /**
  * Returns true when an event is excluded from official championship points tabulation
- * (e.g. Category D / SE090-SE093 with tabulation = false).
+ * (e.g. Category D / SE091-SE093 with tabulation = false).
+ * SE090 Campaign Setting is exempted per WSFWF_26_022.
  */
 export function isNonTabulationEvent(
-  item?: { tabulation?: boolean | null; category?: string | null } | null
+  item?: {
+    item_id?: number | string | null;
+    id?: number | string | null;
+    name_eng?: string | null;
+    name?: string | null;
+    item_code?: string | null;
+    code?: string | null;
+    tabulation?: boolean | null;
+    category?: string | null;
+  } | null
 ): boolean {
   if (!item) return false;
+  if (isCampaignSettingEvent(item)) return false;
   if (item.tabulation === false) return true;
   return (item.category || '').trim().toUpperCase() === 'D';
 }

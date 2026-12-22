@@ -53,7 +53,8 @@ const getCachedPublicSnapshot = unstable_cache(
       supabase.from('schedules').select('*'),
       supabase
         .from('results')
-        .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at'),
+        .select('id, item_id, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at')
+        .eq('published', true),
       supabase.from('points_matrix').select('*'),
       supabase
         .from('announcements')
@@ -81,13 +82,14 @@ const getCachedPublicSnapshot = unstable_cache(
         : [];
     const dedupedMap = new Map<string, Record<string, unknown>>();
     for (const res of rawResults) {
+      if (!res.published) continue;
       const cleanChest = String(res.chest_no || '').trim().toUpperCase();
-      const cleanCode = String(res.code_letter || '').trim().toUpperCase();
       const key = cleanChest
         ? `${res.item_id}:chest:${cleanChest}`
-        : `${res.item_id}:code:${cleanCode}`;
+        : `${res.item_id}:col:${res.college_affl_no ?? res.id}`;
       dedupedMap.set(key, {
         ...res,
+        code_letter: null,
         item_id: Number(res.item_id),
         college_affl_no: res.college_affl_no ? Number(res.college_affl_no) : null,
         mark_percentage: res.mark_percentage !== null ? Number(res.mark_percentage) : null,
