@@ -91,12 +91,9 @@ export function StudentAllResultsTab({
       {
         id: string;
         item: any;
-        firstCollege: string;
-        firstNames: string;
-        secondCollege: string;
-        secondNames: string;
-        thirdCollege: string;
-        thirdNames: string;
+        firstWinners: Array<{ college: string; names: string }>;
+        secondWinners: Array<{ college: string; names: string }>;
+        thirdWinners: Array<{ college: string; names: string }>;
       }
     >();
 
@@ -118,26 +115,32 @@ export function StudentAllResultsTab({
       return { college, names };
     };
 
+    const extractRankWinners = (rankRows: any[], fallbackReg: any) => {
+      if (rankRows.length > 0) {
+        return rankRows.map((row, idx) =>
+          extractWinner(row, idx === 0 ? fallbackReg : null)
+        );
+      }
+      if (fallbackReg) {
+        return [extractWinner(null, fallbackReg)];
+      }
+      return [{ college: '—', names: '—' }];
+    };
+
     const pubRows = results.filter(r => r.published && hasResultPlaceOrGrade(r));
     for (const r of pubRows) {
       const itemKey = String(r.item_id ?? r.item?.item_id ?? r.id);
       if (!byItem.has(itemKey)) {
         const eventRows = pubRows.filter(x => String(x.item_id ?? x.item?.item_id ?? x.id) === itemKey);
-        const r1 = eventRows.find(x => Number(x.rank) === 1);
-        const r2 = eventRows.find(x => Number(x.rank) === 2);
-        const r3 = eventRows.find(x => Number(x.rank) === 3);
-        const w1 = extractWinner(r1, r.first_reg);
-        const w2 = extractWinner(r2, r.second_reg);
-        const w3 = extractWinner(r3, r.third_reg);
+        const r1Rows = eventRows.filter(x => Number(x.rank) === 1);
+        const r2Rows = eventRows.filter(x => Number(x.rank) === 2);
+        const r3Rows = eventRows.filter(x => Number(x.rank) === 3);
         byItem.set(itemKey, {
           id: itemKey,
           item: r.item,
-          firstCollege: w1.college,
-          firstNames: w1.names,
-          secondCollege: w2.college,
-          secondNames: w2.names,
-          thirdCollege: w3.college,
-          thirdNames: w3.names,
+          firstWinners: extractRankWinners(r1Rows, r.first_reg),
+          secondWinners: extractRankWinners(r2Rows, r.second_reg),
+          thirdWinners: extractRankWinners(r3Rows, r.third_reg),
         });
       }
     }
@@ -150,14 +153,13 @@ export function StudentAllResultsTab({
       }
       if (!q) return true;
       const eventName = String(ev.item?.name_eng || ev.item?.name || '').toLowerCase();
+      const matchesWinner = (list: Array<{ college: string; names: string }>) =>
+        list.some(w => w.college.toLowerCase().includes(q) || w.names.toLowerCase().includes(q));
       return (
         eventName.includes(q) ||
-        ev.firstCollege.toLowerCase().includes(q) ||
-        ev.secondCollege.toLowerCase().includes(q) ||
-        ev.thirdCollege.toLowerCase().includes(q) ||
-        ev.firstNames.toLowerCase().includes(q) ||
-        ev.secondNames.toLowerCase().includes(q) ||
-        ev.thirdNames.toLowerCase().includes(q)
+        matchesWinner(ev.firstWinners) ||
+        matchesWinner(ev.secondWinners) ||
+        matchesWinner(ev.thirdWinners)
       );
     });
   }, [results, searchQuery, phaseFilter]);
@@ -323,33 +325,39 @@ export function StudentAllResultsTab({
                     )}
                   </div>
                   <div className="space-y-2 text-xs">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold break-words">
-                        <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-                        <span>1st: {res.firstCollege}</span>
+                    {res.firstWinners.map((w, i) => (
+                      <div key={`m-1-${i}`} className="space-y-0.5 min-w-0">
+                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold break-words">
+                          <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                          <span>1st: {w.college}</span>
+                        </div>
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
+                          {w.names}
+                        </div>
                       </div>
-                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                        {res.firstNames}
+                    ))}
+                    {res.secondWinners.map((w, i) => (
+                      <div key={`m-2-${i}`} className="space-y-0.5 min-w-0">
+                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold break-words">
+                          <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
+                          <span>2nd: {w.college}</span>
+                        </div>
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
+                          {w.names}
+                        </div>
                       </div>
-                    </div>
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold break-words">
-                        <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-                        <span>2nd: {res.secondCollege}</span>
+                    ))}
+                    {res.thirdWinners.map((w, i) => (
+                      <div key={`m-3-${i}`} className="space-y-0.5 min-w-0">
+                        <div className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold break-words">
+                          <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                          <span>3rd: {w.college}</span>
+                        </div>
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
+                          {w.names}
+                        </div>
                       </div>
-                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                        {res.secondNames}
-                      </div>
-                    </div>
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold break-words">
-                        <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
-                        <span>3rd: {res.thirdCollege}</span>
-                      </div>
-                      <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                        {res.thirdNames}
-                      </div>
-                    </div>
+                    ))}
                   </div>
                 </div>
               ))
@@ -393,29 +401,41 @@ export function StudentAllResultsTab({
                       <TableCell className="align-top break-words font-heading font-semibold text-[var(--sp-ink)]">
                         {res.item?.name_eng || res.item?.name}
                       </TableCell>
-                      <TableCell className="align-top break-words">
-                        <div className="font-heading font-bold text-[var(--sp-gold-text)]">
-                          {res.firstCollege}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                          {res.firstNames}
-                        </span>
+                      <TableCell className="align-top break-words space-y-1.5">
+                        {res.firstWinners.map((w, i) => (
+                          <div key={`d-1-${i}`}>
+                            <div className="font-heading font-bold text-[var(--sp-gold-text)]">
+                              {w.college}
+                            </div>
+                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
+                              {w.names}
+                            </span>
+                          </div>
+                        ))}
                       </TableCell>
-                      <TableCell className="align-top break-words">
-                        <div className="font-heading font-bold text-[var(--sp-ink)]">
-                          {res.secondCollege}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                          {res.secondNames}
-                        </span>
+                      <TableCell className="align-top break-words space-y-1.5">
+                        {res.secondWinners.map((w, i) => (
+                          <div key={`d-2-${i}`}>
+                            <div className="font-heading font-bold text-[var(--sp-ink)]">
+                              {w.college}
+                            </div>
+                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
+                              {w.names}
+                            </span>
+                          </div>
+                        ))}
                       </TableCell>
-                      <TableCell className="align-top break-words">
-                        <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
-                          {res.thirdCollege}
-                        </div>
-                        <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                          {res.thirdNames}
-                        </span>
+                      <TableCell className="align-top break-words space-y-1.5">
+                        {res.thirdWinners.map((w, i) => (
+                          <div key={`d-3-${i}`}>
+                            <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
+                              {w.college}
+                            </div>
+                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
+                              {w.names}
+                            </span>
+                          </div>
+                        ))}
                       </TableCell>
                     </TableRow>
                   ))}

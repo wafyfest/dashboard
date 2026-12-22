@@ -160,7 +160,13 @@ export function computeChampionshipStandings(params: {
     let matches = false;
     const isCampaign = isCampaignSettingEvent(itm);
     if (section === 'overall') {
-      matches = (isCampaign || !isSpec) && !isNonTabulationEvent(itm) && normPhase !== 'FOUNDATION' && normPhase !== 'SPECIAL_FOUNDATION';
+      matches =
+        !isNonTabulationEvent(itm) &&
+        (isCampaign ||
+          (!isSpec &&
+            (normPhase === 'THAMHEEDIYYA' ||
+              normPhase === 'ALIYA' ||
+              normPhase === 'GENERAL')));
     } else if (section === 'foundation') {
       matches = (normPhase === 'FOUNDATION' || normPhase === 'SPECIAL_FOUNDATION') && !isNonTabulationEvent(itm) && !isCampaign;
     } else if (section === 'thamheediyya') {

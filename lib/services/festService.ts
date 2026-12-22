@@ -53,6 +53,8 @@ import {
   isItemAllowedForCollegeOverride
 } from '../types/fest';
 
+import { computeChampionshipStandings } from '../utils/championshipStandings';
+
 import {
   findStudentByIdentifier,
   getCanonicalChestNo,
@@ -6247,7 +6249,19 @@ class FestService {
           });
           if (res.ok) {
             const json = await res.json();
-            if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+            if (json.locked) {
+              const currentSettings = this.getFestSettings();
+              this.setStorage('festSettings', {
+                ...currentSettings,
+                point_table_locked: true,
+                ...(Array.isArray(json.hiddenSections)
+                  ? { point_table_hidden_sections: json.hiddenSections }
+                  : {}),
+              });
+              this.setStorage('leaderboard', []);
+              return [];
+            }
+            if (json.success && Array.isArray(json.data)) {
               this.setStorage('leaderboard', json.data);
               return json.data;
             }
@@ -6255,57 +6269,6 @@ class FestService {
         }
       } catch (err) {
         console.warn('[festService] fetchServerLeaderboard API fallback:', err);
-      }
-
-      if (supabase) {
-        try {
-          let data: any = null;
-          let error: any = null;
-
-          const rpcRes = await supabase.rpc('get_fest_leaderboard');
-          if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
-            data = rpcRes.data;
-          } else {
-            const viewRes = await supabase
-              .from('fest_leaderboard')
-              .select('*')
-              .order('rank', { ascending: true });
-            data = viewRes.data;
-            error = viewRes.error;
-          }
-
-          if (!error && Array.isArray(data) && data.length > 0) {
-            const colleges = this.getColleges();
-            const formatted: LeaderboardEntry[] = data.map(row => {
-              const matchedCol = colleges.find(c => Number(c.affl_no) === Number(row.affl_no));
-              return {
-                rank: Number(row.rank),
-                college: matchedCol || ({
-                  id: row.college_id || `col-${row.affl_no}`,
-                  affl_no: Number(row.affl_no),
-                  affiliation_no: String(row.affl_no),
-                  name: row.college_name || '',
-                  short_name: row.college_short_name || '',
-                  code: row.college_short_name || '',
-                  type: row.college_type || 'wafy',
-                  st_foundation: 0,
-                  st_thamheediya: 0,
-                  st_aliya: 0,
-                  manual_lock_override: false,
-                } as College),
-                points: Number(row.points) || 0,
-                gold: Number(row.gold) || 0,
-                silver: Number(row.silver) || 0,
-                bronze: Number(row.bronze) || 0,
-                total_medals: Number(row.total_medals) || 0,
-              };
-            });
-            this.setStorage('leaderboard', formatted);
-            return formatted;
-          }
-        } catch (e) {
-          console.warn('[festService] fetchServerLeaderboard View fallback:', e);
-        }
       }
 
       return this.getLeaderboard();
@@ -6340,42 +6303,30 @@ class FestService {
 
   public getLeaderboard(): LeaderboardEntry[] {
     const cached = this.getStorage<LeaderboardEntry[]>('leaderboard', []);
-    if (cached && cached.length > 0) {
+    if (cached && cached.length > 0 && cached[0].percentage !== undefined) {
       return cached;
     }
 
-    // Offline / fallback calculation if server response is not yet cached
+    // Unified single percentage-based championship calculation
     const colleges = this.getColleges();
+    const items = this.getItems();
     const results = this.getResults().filter(r => r.published);
-    const itemsById = new Map<number, Item>(this.getItems().map(i => [Number(i.item_id), i]));
-
-    const standingsMap = new Map<number, { gold: number; silver: number; bronze: number; points: number }>();
-    colleges.forEach(c => standingsMap.set(c.affl_no, { gold: 0, silver: 0, bronze: 0, points: 0 }));
-
-    results.forEach(res => {
-      if (res.college_affl_no) {
-        const curr = standingsMap.get(res.college_affl_no);
-        if (curr) {
-          const itm = res.item_id != null ? itemsById.get(Number(res.item_id)) : undefined;
-          curr.points += isNonTabulationEvent(itm) ? 0 : (res.points || 0);
-          if (res.rank === 1) curr.gold += 1;
-          else if (res.rank === 2) curr.silver += 1;
-          else if (res.rank === 3) curr.bronze += 1;
-        }
-      }
+    const standings = computeChampionshipStandings({
+      colleges,
+      items,
+      results,
+      section: 'overall',
     });
 
-    const list = colleges
-      .map(c => ({
-        college: c,
-        ...(standingsMap.get(c.affl_no) || { gold: 0, silver: 0, bronze: 0, points: 0 })
-      }))
-      .sort((a, b) => b.points - a.points || b.gold - a.gold);
-
-    return list.map((item, idx) => ({
-      ...item,
-      rank: idx + 1,
-      total_medals: item.gold + item.silver + item.bronze,
+    return standings.map(s => ({
+      rank: s.rank,
+      college: s.college,
+      points: s.points,
+      percentage: Number(s.percentage.toFixed(2)),
+      gold: s.gold,
+      silver: s.silver,
+      bronze: s.bronze,
+      total_medals: s.totalMedals,
     }));
   }
 

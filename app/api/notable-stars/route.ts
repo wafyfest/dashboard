@@ -13,10 +13,14 @@ interface SafeStarStudent {
   cic_no: string | number | null;
   phase: string;
   chest_no: string;
+  college_affl_no: number | null;
+  photo_url?: string | null;
 }
 
 interface NotableStarEntry {
   student: SafeStarStudent;
+  collegeName?: string;
+  collegeShort?: string;
   points: number;
   golds: number;
   silvers: number;
@@ -80,6 +84,239 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  if (scope === 'top5') {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
+    const supabaseKey =
+      serviceRoleKey && serviceRoleKey !== 'your-service-role-key' ? serviceRoleKey : publicKey;
+
+    if (!supabaseUrl || !supabaseKey) {
+      return NextResponse.json({ stars: [] }, { status: 200 });
+    }
+
+    try {
+      const mainClient = createClient(supabaseUrl, supabaseKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
+      const [resultsRes, eventsRes, collegesRes] = await Promise.all([
+        mainClient
+          .from('results')
+          .select('item_id, chest_no, college_affl_no, rank, grade, points, published')
+          .eq('published', true),
+        mainClient
+          .from('events')
+          .select('item_id, name_eng, point_type, category, tabulation'),
+        mainClient
+          .from('colleges')
+          .select('affl_no, name, short_name'),
+      ]);
+
+      const eventsById = new Map<number, any>(
+        (eventsRes.data || []).map((ev: any) => [Number(ev.item_id), ev])
+      );
+      const collegesByAffl = new Map<number, { name: string; short_name: string }>(
+        (collegesRes.data || []).map((c: any) => [
+          Number(c.affl_no),
+          { name: String(c.name || ''), short_name: String(c.short_name || '') },
+        ])
+      );
+
+      // 1. Tally points per (chest_no, college_affl_no) for individual published events first
+      const rawTally = new Map<
+        string,
+        {
+          chestNo: string;
+          afflNo: number | null;
+          points: number;
+          golds: number;
+          silvers: number;
+          bronzes: number;
+          wins: Array<{
+            itemName: string;
+            rank: number;
+            points: number;
+            grade?: string;
+            prize: string;
+          }>;
+        }
+      >();
+
+      for (const res of resultsRes.data || []) {
+        const ev = res.item_id != null ? eventsById.get(Number(res.item_id)) : undefined;
+        if (!ev) continue;
+        const isGroup = ev.point_type === 'group' || ev.item_type === 'Group';
+        const isNonTab = ev.tabulation === false || String(ev.category || '').trim().toUpperCase() === 'D';
+        if (isGroup || isNonTab) continue;
+
+        const rankNum = res.rank != null ? Number(res.rank) : 0;
+        const gradeStr = String(res.grade || '').trim();
+        const hasPlaceOrGrade =
+          rankNum > 0 ||
+          (gradeStr !== '' && gradeStr.toLowerCase() !== 'none' && gradeStr.toLowerCase() !== 'null');
+        if (!hasPlaceOrGrade) continue;
+
+        const rawChest = String(res.chest_no || '').trim();
+        if (!rawChest) continue;
+
+        const resAffl = res.college_affl_no != null ? Number(res.college_affl_no) : null;
+        const key = `${resAffl ?? 'na'}:${rawChest.toUpperCase()}`;
+
+        let entry = rawTally.get(key);
+        if (!entry) {
+          entry = {
+            chestNo: rawChest,
+            afflNo: resAffl,
+            points: 0,
+            golds: 0,
+            silvers: 0,
+            bronzes: 0,
+            wins: [],
+          };
+          rawTally.set(key, entry);
+        }
+
+        const pts = Number(res.points) || 0;
+        entry.points += pts;
+        if (rankNum === 1) entry.golds += 1;
+        else if (rankNum === 2) entry.silvers += 1;
+        else if (rankNum === 3) entry.bronzes += 1;
+
+        entry.wins.push({
+          itemName: String(ev.name_eng || 'Competition Event'),
+          rank: rankNum,
+          points: pts,
+          grade: gradeStr && gradeStr !== 'None' ? gradeStr : undefined,
+          prize:
+            rankNum === 1
+              ? '1st Prize'
+              : rankNum === 2
+                ? '2nd Prize'
+                : rankNum === 3
+                  ? '3rd Prize'
+                  : 'Merit',
+        });
+      }
+
+      const topRaw = Array.from(rawTally.values())
+        .filter((e) => e.points > 0)
+        .sort((a, b) =>
+          b.points - a.points ||
+          b.golds - a.golds ||
+          b.silvers - a.silvers ||
+          b.bronzes - a.bronzes ||
+          a.chestNo.localeCompare(b.chestNo)
+        )
+        .slice(0, 15);
+
+      if (topRaw.length === 0) {
+        return NextResponse.json({ stars: [] }, { status: 200 });
+      }
+
+      // 2. Resolve chest_no -> cic_no -> student (using Main DB, matching public-search pattern)
+      const chestCandidates = Array.from(new Set(topRaw.map((e) => e.chestNo)));
+      const { data: chestRows } = await mainClient
+        .from('chest_no')
+        .select('cic_no, chest_no')
+        .in('chest_no', chestCandidates);
+
+      const cicByChest = new Map<string, string>();
+      const candidateCics = new Set<number>();
+      for (const row of chestRows || []) {
+        const ch = String(row.chest_no ?? '').trim();
+        const cicNum = Number(row.cic_no);
+        if (ch && Number.isFinite(cicNum) && cicNum > 0) {
+          cicByChest.set(ch.toUpperCase(), String(cicNum));
+          candidateCics.add(cicNum);
+        }
+      }
+
+      const uuidChests: string[] = [];
+      for (const e of topRaw) {
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.chestNo)) {
+          uuidChests.push(e.chestNo);
+          continue;
+        }
+        const stripped = e.chestNo.replace(/^(ST-|CH-)/i, '');
+        if (/^\d+$/.test(stripped)) {
+          const n = Number(stripped);
+          if (Number.isFinite(n) && n > 0) candidateCics.add(n);
+        }
+      }
+
+      const [byCicRes, byIdRes] = await Promise.all([
+        candidateCics.size > 0
+          ? mainClient
+              .from('students')
+              .select('id, name, cic_no, phase, college_affl_no')
+              .in('cic_no', Array.from(candidateCics))
+          : Promise.resolve({ data: [] }),
+        uuidChests.length > 0
+          ? mainClient
+              .from('students')
+              .select('id, name, cic_no, phase, college_affl_no')
+              .in('id', uuidChests)
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const studentRows = [...(byCicRes.data || []), ...(byIdRes.data || [])];
+      const studentById = new Map<string, any>();
+      const studentByCic = new Map<string, any>();
+      const studentByAfflAndCic = new Map<string, any>();
+      for (const s of studentRows) {
+        if (s.id) studentById.set(String(s.id).toUpperCase(), s);
+        const cic = s.cic_no != null ? String(s.cic_no).trim() : '';
+        if (!cic) continue;
+        studentByCic.set(cic.toUpperCase(), s);
+        if (s.college_affl_no != null) {
+          studentByAfflAndCic.set(`${Number(s.college_affl_no)}:${cic.toUpperCase()}`, s);
+        }
+      }
+
+      const stars = topRaw.slice(0, 5).map((e) => {
+        const mappedCic = cicByChest.get(e.chestNo.toUpperCase()) || e.chestNo.replace(/^(ST-|CH-)/i, '');
+        const stu =
+          studentById.get(e.chestNo.toUpperCase()) ||
+          (e.afflNo != null ? studentByAfflAndCic.get(`${e.afflNo}:${mappedCic.toUpperCase()}`) : undefined) ||
+          studentByCic.get(mappedCic.toUpperCase());
+
+        const stuAffl = stu?.college_affl_no != null ? Number(stu.college_affl_no) : e.afflNo;
+        const col = stuAffl != null ? collegesByAffl.get(stuAffl) : undefined;
+        const resolvedCic = stu?.cic_no ?? (cicByChest.get(e.chestNo.toUpperCase()) || null);
+
+        return {
+          student: {
+            id: stu ? String(stu.id) : `chest-${e.chestNo}`,
+            name: stu?.name ? String(stu.name) : `Chest #${e.chestNo}`,
+            cic_no: resolvedCic,
+            phase: stu?.phase ? String(stu.phase) : '',
+            chest_no: e.chestNo,
+            college_affl_no: stuAffl,
+          },
+          collegeName: col?.name || col?.short_name || (stuAffl ? `College #${stuAffl}` : 'Wafy College'),
+          collegeShort: col?.short_name || (stuAffl ? `#${stuAffl}` : ''),
+          points: e.points,
+          golds: e.golds,
+          silvers: e.silvers,
+          bronzes: e.bronzes,
+          topWins: e.wins.sort((a, b) => (a.rank || 99) - (b.rank || 99)).slice(0, 3),
+        };
+      });
+
+      return NextResponse.json(
+        { stars },
+        {
+          status: 200,
+          headers: { 'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180' },
+        }
+      );
+    } catch (err) {
+      console.error('[API /api/notable-stars?scope=top5] Error:', err);
+      return NextResponse.json({ stars: [] }, { status: 200 });
+    }
+  }
+
   const rawAffl = req.nextUrl.searchParams.get('college_affl_no');
   const afflNo = rawAffl ? Number(rawAffl) : NaN;
 
@@ -102,17 +339,37 @@ export async function GET(req: NextRequest) {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
-    const [resultsRes, studentsRes] = await Promise.all([
+    const [resultsRes, studentsRes, eventsRes, collegeRes] = await Promise.all([
       adminClient
         .from('results')
-        .select('chest_no, rank, points, published')
+        .select('item_id, chest_no, rank, points, published')
         .eq('college_affl_no', afflNo)
         .eq('published', true),
       adminClient
         .from('students')
-        .select('id, name, cic_no, phase')
+        .select('id, name, cic_no, phase, college_affl_no')
         .eq('college_affl_no', afflNo),
+      adminClient
+        .from('events')
+        .select('item_id, point_type, category, tabulation'),
+      adminClient
+        .from('colleges')
+        .select('affl_no, name, short_name')
+        .eq('affl_no', afflNo)
+        .maybeSingle(),
     ]);
+
+    const excludedItemIds = new Set<number>(
+      (eventsRes.data || [])
+        .filter((ev: any) => {
+          const isGroup = ev.point_type === 'group' || ev.item_type === 'Group';
+          const isNonTab = ev.tabulation === false || String(ev.category || '').trim().toUpperCase() === 'D';
+          return isGroup || isNonTab;
+        })
+        .map((ev: any) => Number(ev.item_id))
+    );
+    const collegeName = collegeRes.data?.name || '';
+    const collegeShort = collegeRes.data?.short_name || '';
 
     const { data: resultsData, error: resErr } = resultsRes;
     if (resErr || !resultsData || resultsData.length === 0) {
@@ -161,6 +418,7 @@ export async function GET(req: NextRequest) {
         cic_no: s.cic_no ?? null,
         phase: String(s.phase || ''),
         chest_no: mappedChest,
+        college_affl_no: s.college_affl_no != null ? Number(s.college_affl_no) : afflNo,
       };
       if (mappedChest) {
         studentByKey.set(mappedChest.toUpperCase(), safeStu);
@@ -174,6 +432,7 @@ export async function GET(req: NextRequest) {
 
     const tally = new Map<string, NotableStarEntry>();
     for (const res of resultsData) {
+      if (res.item_id != null && excludedItemIds.has(Number(res.item_id))) continue;
       const rawIdentifier = String(res.chest_no ?? '').trim();
       if (!rawIdentifier) continue;
 
@@ -186,6 +445,8 @@ export async function GET(req: NextRequest) {
 
       const entry = tally.get(matched.id) ?? {
         student: matched,
+        collegeName,
+        collegeShort,
         points: 0,
         golds: 0,
         silvers: 0,
@@ -209,7 +470,7 @@ export async function GET(req: NextRequest) {
         if (b.silvers !== a.silvers) return b.silvers - a.silvers;
         return b.bronzes - a.bronzes;
       })
-      .slice(0, 4);
+      .slice(0, 5);
 
     return NextResponse.json(
       { stars },

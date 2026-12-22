@@ -108,7 +108,10 @@ export default function RootLayout({
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} ${notoSansMalayalam.variable} ${anekMalayalam.variable} ${caveat.variable}`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen flex flex-col antialiased bg-[var(--bg-page)] text-[var(--text-primary)] selection:bg-neutral-900 selection:text-white dark:selection:bg-white dark:selection:text-black transition-colors duration-150">
+      <body
+        suppressHydrationWarning
+        className="min-h-screen flex flex-col antialiased bg-[var(--bg-page)] text-[var(--text-primary)] selection:bg-neutral-900 selection:text-white dark:selection:bg-white dark:selection:text-black transition-colors duration-150"
+      >
         <Script
           id="theme-preloader-init"
           strategy="beforeInteractive"

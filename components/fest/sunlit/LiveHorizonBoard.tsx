@@ -7,6 +7,7 @@ import type { LeaderboardEntry } from '@/lib/types/fest';
 
 interface LiveHorizonBoardProps {
   initialStandings?: LeaderboardEntry[];
+  isPointTableLocked?: boolean;
 }
 
 interface LatestResultRow {
@@ -56,13 +57,14 @@ interface ParticipantSearchResult {
   }>;
 }
 
-export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProps) {
+export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = false }: LiveHorizonBoardProps) {
   const hasInitialStandings = initialStandings.length > 0;
   const [query, setQuery] = useState('');
+  const [isTableLocked, setIsTableLocked] = useState(isPointTableLocked);
   const [topStandings, setTopStandings] = useState<LeaderboardEntry[]>(() =>
     initialStandings.slice(0, 3)
   );
-  const [isLoadingStandings, setIsLoadingStandings] = useState(!hasInitialStandings);
+  const [isLoadingStandings, setIsLoadingStandings] = useState(!hasInitialStandings && !isPointTableLocked);
 
   const [searching, setSearching] = useState(false);
   const [hasAnyPublished, setHasAnyPublished] = useState(false);
@@ -103,8 +105,15 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
       if (document.visibilityState !== 'visible') return;
       try {
         const res = await festService.fetchServerLeaderboard(true);
-        if (active && Array.isArray(res)) {
-          setTopStandings(res.slice(0, 3));
+        const lockedNow = Boolean(festService.getFestSettings().point_table_locked) ||
+          (festService.getFestSettings().point_table_hidden_sections || []).includes('overall');
+        if (active) {
+          setIsTableLocked(lockedNow);
+          if (lockedNow) {
+            setTopStandings([]);
+          } else if (Array.isArray(res)) {
+            setTopStandings(res.slice(0, 3));
+          }
         }
       } catch {
         // Retain SSR standings if available
@@ -211,21 +220,31 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
             <div className="flex items-center justify-between gap-2 mb-6">
               <div className="flex items-center gap-2.5">
                 <Trophy className="w-5 h-5 text-[#D97706]" />
-                <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#2D1B06]">
-                  Campus Standings
-                </h3>
+                <div>
+                  <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#2D1B06]">
+                    Campus Standings
+                  </h3>
+                  <p className="text-[11px] font-body font-semibold text-[#9A5B13]">
+                    Overall (Thamheediyya, Aliya &amp; General)
+                  </p>
+                </div>
               </div>
               <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13] whitespace-nowrap shrink-0">
                 Live Top 3
               </span>
             </div>
 
-            {isLoadingStandings ? (
+            {isTableLocked ? (
+              <p className="text-sm font-body text-[#78440E] text-center py-6">
+                Championship standings are currently locked by the Tabulation Committee.
+              </p>
+            ) : isLoadingStandings ? (
               <div className="py-8 flex justify-center">
                 <Loader2 className="w-6 h-6 animate-spin text-[#D97706]" />
               </div>
             ) : !topStandings.some(
               (entry) =>
+                (entry.percentage ?? 0) > 0 ||
                 entry.points > 0 ||
                 (entry.gold || 0) + (entry.silver || 0) + (entry.bronze || 0) > 0
             ) ? (
@@ -235,35 +254,43 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {topStandings.map((entry) => {
-                  const pct = Math.max(8, Math.round((entry.points / maxPoints) * 100));
+                  const displayPct = entry.percentage !== undefined
+                    ? entry.percentage
+                    : (maxPoints > 0 ? (entry.points / maxPoints) * 100 : 0);
+                  const barPct = Math.max(6, Math.min(100, Math.round(displayPct)));
                   return (
                     <div
                       key={entry.college.affl_no}
                       className="rounded-2xl bg-[#FFFDF5]/85 border border-[#F59E0B]/25 p-4 flex flex-col justify-between gap-3"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-full bg-[#FFB800]/30 text-[#3D2409] font-body font-extrabold text-xs flex items-center justify-center">
+                            <span className="w-6 h-6 rounded-full bg-[#FFB800]/30 text-[#3D2409] font-body font-extrabold text-xs flex items-center justify-center shrink-0">
                               {entry.rank}
                             </span>
                             <span className="font-body font-bold text-sm text-[#2D1B06] line-clamp-1">
                               {entry.college.name}
                             </span>
                           </div>
-                          <span className="font-body font-extrabold text-lg text-[#E62E2D] tabular-nums">
-                            {entry.points}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-body font-extrabold text-lg text-[#E62E2D] tabular-nums block leading-tight">
+                            {displayPct.toFixed(2)}%
+                          </span>
+                          <span className="text-[11px] font-body font-semibold text-[#9A5B13] tabular-nums">
+                            {entry.points} pts
                           </span>
                         </div>
-                        <div className="h-2 rounded-full bg-[#F3E2A9] overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-700"
-                            style={{
-                              width: `${pct}%`,
-                              background: 'linear-gradient(90deg, #FFB800 0%, #E62E2D 100%)',
-                            }}
-                          />
-                        </div>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#F3E2A9] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-700"
+                          style={{
+                            width: `${barPct}%`,
+                            background: 'linear-gradient(90deg, #FFB800 0%, #E62E2D 100%)',
+                          }}
+                        />
                       </div>
                     </div>
                   );
