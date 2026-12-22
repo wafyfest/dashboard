@@ -29,12 +29,14 @@ const CampusMapSection = dynamic(
 
 interface HomeClientProps {
   initialStandings?: LeaderboardEntry[];
+  isPointTableLocked?: boolean;
   initialClouds?: CategoryCloud[];
   totalEventsCount?: number;
 }
 
 export function HomeClient({
   initialStandings = [],
+  isPointTableLocked = false,
   initialClouds = [],
   totalEventsCount = 0,
 }: HomeClientProps) {
@@ -121,7 +123,7 @@ export function HomeClient({
         <FestKeyNumbers />
         <FestExpoSection />
         <SeedCloudCategories initialClouds={initialClouds} totalEventsCount={totalEventsCount} />
-        <LiveHorizonBoard initialStandings={initialStandings} />
+        <LiveHorizonBoard initialStandings={initialStandings} isPointTableLocked={isPointTableLocked} />
         <CampusMapSection />
         <PhotoGalleryShowcase />
       </main>

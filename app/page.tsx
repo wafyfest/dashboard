@@ -1,6 +1,7 @@
 import React from 'react';
 import { createClient } from '@supabase/supabase-js';
-import type { College, LeaderboardEntry } from '@/lib/types/fest';
+import type { College, Item, LeaderboardEntry, Result } from '@/lib/types/fest';
+import { computeChampionshipStandings } from '@/lib/utils/championshipStandings';
 import type { CategoryCloud } from '@/components/fest/sunlit/festData';
 import { HomeClient } from '@/components/fest/sunlit/HomeClient';
 
@@ -43,10 +44,11 @@ const CLOUD_TEMPLATES = [
 
 async function getInitialData(): Promise<{
   initialStandings: LeaderboardEntry[];
+  isPointTableLocked: boolean;
   initialClouds: CategoryCloud[];
   totalEventsCount: number;
 }> {
-  const emptyResult = { initialStandings: [], initialClouds: [], totalEventsCount: 0 };
+  const emptyResult = { initialStandings: [], isPointTableLocked: false, initialClouds: [], totalEventsCount: 0 };
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -62,11 +64,23 @@ async function getInitialData(): Promise<{
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const [rpcRes, eventsRes, stagesRes, schedulesRes] = await Promise.all([
-      supabase.rpc('get_fest_leaderboard'),
+    const [collegesRes, resultsRes, settingsRes, eventsRes, stagesRes, schedulesRes] = await Promise.all([
+      supabase
+        .from('colleges')
+        .select('id, affl_no, name, short_name, type, place, st_pre_foundation, st_foundation, st_thamheediya, st_aliya')
+        .order('affl_no', { ascending: true }),
+      supabase
+        .from('results')
+        .select('id, item_id, college_affl_no, rank, points, published')
+        .eq('published', true),
+      supabase
+        .from('fest_settings')
+        .select('point_table_locked, point_table_hidden_sections')
+        .limit(1)
+        .maybeSingle(),
       supabase
         .from('events')
-        .select('id, item_id, item_code, name_eng, name_mal, phase, mode, point_type')
+        .select('id, item_id, item_code, name_eng, name_mal, phase, category, mode, point_type, tabulation')
         .order('item_code', { ascending: true }),
       supabase
         .from('stages')
@@ -77,43 +91,59 @@ async function getInitialData(): Promise<{
         .select('item_id, stage_number, stage_id'),
     ]);
 
-    let rows = !rpcRes.error && Array.isArray(rpcRes.data) ? rpcRes.data : null;
-
-    if (!rows || rows.length === 0) {
-      const viewRes = await supabase
-        .from('fest_leaderboard')
-        .select('*')
-        .order('rank', { ascending: true })
-        .limit(3);
-      if (!viewRes.error && Array.isArray(viewRes.data)) {
-        rows = viewRes.data;
-      }
-    }
-
-    const initialStandings: LeaderboardEntry[] = (rows || []).slice(0, 3).map((row: Record<string, unknown>) => ({
-      rank: Number(row.rank),
-      college: {
-        id: (row.college_id as string) || `col-${row.affl_no}`,
-        affl_no: Number(row.affl_no),
-        affiliation_no: String(row.affl_no),
-        name: (row.college_name as string) || '',
-        short_name: (row.college_short_name as string) || '',
-        code: (row.college_short_name as string) || '',
-        type: ((row.college_type as string) || 'wafy') as College['type'],
-        place: (row.place as string) || (row.college_place as string) || undefined,
-        st_foundation: 0,
-        st_thamheediya: 0,
-        st_aliya: 0,
-        manual_lock_override: false,
-      } as College,
-      points: Number(row.points) || 0,
-      gold: Number(row.gold) || 0,
-      silver: Number(row.silver) || 0,
-      bronze: Number(row.bronze) || 0,
-      total_medals: Number(row.total_medals) || 0,
-    }));
+    const settings = settingsRes.data as {
+      point_table_locked?: boolean;
+      point_table_hidden_sections?: string[];
+    } | null;
+    const hiddenSections = Array.isArray(settings?.point_table_hidden_sections)
+      ? settings.point_table_hidden_sections
+      : [];
+    const isPointTableLocked =
+      Boolean(settings?.point_table_locked) || hiddenSections.includes('overall');
 
     const eventRows = !eventsRes.error && Array.isArray(eventsRes.data) ? eventsRes.data : [];
+
+    const collegesList = (!collegesRes.error && Array.isArray(collegesRes.data) ? collegesRes.data : []).map((c: any) => ({
+      ...c,
+      affl_no: Number(c.affl_no),
+      code: c.short_name || c.code || '',
+    })) as College[];
+
+    const itemsList = eventRows.map((ev: any) => ({
+      ...ev,
+      id: ev.item_id ?? ev.id,
+      item_id: Number(ev.item_id ?? ev.id),
+    })) as Item[];
+
+    const resultsList = (!resultsRes.error && Array.isArray(resultsRes.data) ? resultsRes.data : []).map((r: any) => ({
+      ...r,
+      item_id: r.item_id != null ? Number(r.item_id) : null,
+      college_affl_no: r.college_affl_no != null ? Number(r.college_affl_no) : null,
+      rank: r.rank != null ? Number(r.rank) : null,
+      points: Number(r.points) || 0,
+      published: Boolean(r.published),
+    })) as Result[];
+
+    const initialStandings: LeaderboardEntry[] = isPointTableLocked
+      ? []
+      : computeChampionshipStandings({
+          colleges: collegesList,
+          items: itemsList,
+          results: resultsList,
+          section: 'overall',
+        })
+          .slice(0, 3)
+          .map((s) => ({
+            rank: s.rank,
+            college: s.college,
+            points: s.points,
+            percentage: Number(s.percentage.toFixed(2)),
+            gold: s.gold,
+            silver: s.silver,
+            bronze: s.bronze,
+            total_medals: s.totalMedals,
+          }));
+
     const stageRows = !stagesRes.error && Array.isArray(stagesRes.data) ? stagesRes.data : [];
     const scheduleRows = !schedulesRes.error && Array.isArray(schedulesRes.data) ? schedulesRes.data : [];
 
@@ -212,6 +242,7 @@ async function getInitialData(): Promise<{
 
     return {
       initialStandings,
+      isPointTableLocked,
       initialClouds,
       totalEventsCount: eventRows.length,
     };
@@ -221,10 +252,11 @@ async function getInitialData(): Promise<{
 }
 
 export default async function HomePage() {
-  const { initialStandings, initialClouds, totalEventsCount } = await getInitialData();
+  const { initialStandings, isPointTableLocked, initialClouds, totalEventsCount } = await getInitialData();
   return (
     <HomeClient
       initialStandings={initialStandings}
+      isPointTableLocked={isPointTableLocked}
       initialClouds={initialClouds}
       totalEventsCount={totalEventsCount}
     />

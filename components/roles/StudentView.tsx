@@ -346,25 +346,27 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
       .sort((a, b) => (Number(a.rank) || 99) - (Number(b.rank) || 99) || (Number(b.points) || 0) - (Number(a.points) || 0));
   }, [results, userAfflNo]);
 
-  const [serverNotableStars, setServerNotableStars] = useState<
-    Array<{ student: Partial<Student>; points: number; golds: number; silvers: number; bronzes: number }>
-  >([]);
+  const [serverTop5Stars, setServerTop5Stars] = useState<any[]>([]);
+  const [isLoadingNotableStars, setIsLoadingNotableStars] = useState(true);
 
   useEffect(() => {
-    if (!userAfflNo) {
-      setServerNotableStars([]);
-      return;
-    }
     let active = true;
-    festService.fetchNotableStars(userAfflNo).then(stars => {
-      if (active && stars.length > 0) {
-        setServerNotableStars(stars);
-      }
-    });
+    setIsLoadingNotableStars(true);
+    fetch('/api/notable-stars?scope=top5')
+      .then(r => (r.ok ? r.json() : { stars: [] }))
+      .then(payload => {
+        if (active && Array.isArray(payload?.stars) && payload.stars.length > 0) {
+          setServerTop5Stars(payload.stars);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingNotableStars(false);
+      });
     return () => {
       active = false;
     };
-  }, [userAfflNo, refreshKey]);
+  }, [refreshKey]);
 
   const clientNotableStars = useMemo(() => {
     if (!userAfflNo) return [];
@@ -444,65 +446,149 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
       .slice(0, 5);
   }, [students, results]);
 
-  // Enrich notable stars with college name, photo CIC, and top winning event/prize/grade details (up to top 5)
+  // Top 5 Notable Stars derived directly from individual-event Student Points (published only)
   const notableStars = useMemo(() => {
-    const primary = serverNotableStars.length > 0 ? serverNotableStars : clientNotableStars;
-    const seenKeys = new Set(
-      primary.map(s => String(s.student?.id || s.student?.cic_no || s.student?.chest_no || ''))
-    );
-    const combined = [...primary];
-    for (const fw of festWideNotableStars) {
-      if (combined.length >= 5) break;
-      const key = String(fw.student?.id || fw.student?.cic_no || fw.student?.chest_no || '');
-      if (key && !seenKeys.has(key)) {
-        seenKeys.add(key);
-        combined.push(fw);
+    const itemsById = new Map(items.map(i => [Number(i.item_id || i.id), i]));
+    const collegesByAffl = new Map(colleges.map(c => [Number(c.affl_no), c]));
+
+    type StarTally = {
+      key: string;
+      student: Partial<Student>;
+      collegeName: string;
+      collegeShort: string;
+      points: number;
+      golds: number;
+      silvers: number;
+      bronzes: number;
+      wins: Array<{
+        itemName: string;
+        rank: number;
+        points: number;
+        grade?: string;
+        prize: string;
+      }>;
+    };
+
+    const map = new Map<string, StarTally>();
+
+    results.forEach(res => {
+      if (!res.published || !hasResultPlaceOrGrade(res)) return;
+      const itm = res.item_id != null ? itemsById.get(Number(res.item_id)) : res.item;
+      const isGroup = itm?.point_type === 'group' || itm?.item_type === 'Group';
+      if (isGroup || isNonTabulationEvent(itm)) return;
+
+      const cleanChest = (res.chest_no || '').trim();
+      if (!cleanChest && !res.student?.id) return;
+
+      const resAffl = res.college_affl_no != null ? Number(res.college_affl_no) : undefined;
+      const matchedStu =
+        (cleanChest ? findStudentByIdentifier(students, cleanChest, resAffl) : undefined) ||
+        res.student ||
+        undefined;
+
+      const resolvedAffl = matchedStu?.college_affl_no != null
+        ? Number(matchedStu.college_affl_no)
+        : resAffl;
+      const col = resolvedAffl != null
+        ? collegesByAffl.get(resolvedAffl)
+        : colleges.find(c => c.id === matchedStu?.college_id);
+
+      const canonicalChest = matchedStu ? getCanonicalChestNo(matchedStu) : '';
+      const chestNo = canonicalChest && canonicalChest !== '—' ? canonicalChest : cleanChest;
+
+      const stuObj: Partial<Student> = matchedStu
+        ? { ...matchedStu, chest_no: chestNo }
+        : {
+            id: (res as any).student_id || `chest-${chestNo}`,
+            name: `Chest #${chestNo}`,
+            full_name: `Chest #${chestNo}`,
+            chest_no: chestNo,
+            college_affl_no: resolvedAffl,
+            phase: itm?.phase || '',
+          };
+
+      const key = stuObj.id
+        ? `id:${stuObj.id}`
+        : chestNo
+          ? `chest:${chestNo.toUpperCase()}`
+          : `cic:${stuObj.cic_no}`;
+
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          key,
+          student: stuObj,
+          collegeName: col?.name || col?.short_name || (resolvedAffl ? `College #${resolvedAffl}` : 'Wafy College'),
+          collegeShort: col?.short_name || col?.code || (resolvedAffl ? `#${resolvedAffl}` : ''),
+          points: 0,
+          golds: 0,
+          silvers: 0,
+          bronzes: 0,
+          wins: [],
+        };
+        map.set(key, entry);
       }
-    }
-    const base = combined.slice(0, 5);
 
-    return base.map((star) => {
-      const matchedFromList =
-        findStudentByIdentifier(students, String(star.student?.cic_no || star.student?.chest_no || star.student?.id || '')) ||
-        star.student;
-      const stu = { ...star.student, ...matchedFromList };
-      const col = colleges.find(
-        c => Number(c.affl_no) === Number(stu.college_affl_no || userAfflNo) || c.id === stu.college_id
-      );
-      const starChest = stu.chest_no ? String(stu.chest_no).trim() : '';
-      const wins = results
-        .filter(r => {
-          if (!r.published) return false;
-          const byChest = Boolean(starChest && r.chest_no && r.chest_no.trim() === starChest);
-          const byId = Boolean(stu.id && ((r as any).student_id === stu.id || r.student?.id === stu.id));
-          return byChest || byId;
-        })
-        .sort((a, b) => (Number(a.rank) || 99) - (Number(b.rank) || 99))
-        .slice(0, 3)
-        .map(r => ({
-          itemName: r.item?.name_eng || r.item?.name || 'Competition Event',
-          rank: Number(r.rank) || 0,
-          points: Number(r.points) || 0,
-          grade: r.grade && r.grade !== 'None' ? String(r.grade) : undefined,
-          prize:
-            Number(r.rank) === 1
-              ? '1st Prize'
-              : Number(r.rank) === 2
-                ? '2nd Prize'
-                : Number(r.rank) === 3
-                  ? '3rd Prize'
-                  : (r as any).prize || 'Merit',
-        }));
+      const pts = Number(res.points) || 0;
+      const rankNum = Number(res.rank) || 0;
+      entry.points += pts;
+      if (rankNum === 1) entry.golds += 1;
+      else if (rankNum === 2) entry.silvers += 1;
+      else if (rankNum === 3) entry.bronzes += 1;
 
-      return {
-        ...star,
-        student: stu,
-        collegeName: col?.name || col?.short_name || studentCollege?.name || 'Wafy College',
-        collegeShort: col?.short_name || col?.code || studentCollege?.short_name || '',
-        topWins: wins,
-      };
+      entry.wins.push({
+        itemName: itm?.name_eng || itm?.name || 'Competition Event',
+        rank: rankNum,
+        points: pts,
+        grade: res.grade && res.grade !== 'None' ? String(res.grade) : undefined,
+        prize:
+          rankNum === 1
+            ? '1st Prize'
+            : rankNum === 2
+              ? '2nd Prize'
+              : rankNum === 3
+                ? '3rd Prize'
+                : 'Merit',
+      });
     });
-  }, [serverNotableStars, clientNotableStars, festWideNotableStars, students, colleges, userAfflNo, results, studentCollege]);
+
+    const top5FromPointsTable = Array.from(map.values())
+      .filter(e => e.points > 0)
+      .sort((a, b) =>
+        b.points - a.points ||
+        b.golds - a.golds ||
+        b.silvers - a.silvers ||
+        b.bronzes - a.bronzes ||
+        String(a.student.full_name || a.student.name || '').localeCompare(
+          String(b.student.full_name || b.student.name || '')
+        )
+      )
+      .slice(0, 5)
+      .map(e => ({
+        student: e.student,
+        points: e.points,
+        golds: e.golds,
+        silvers: e.silvers,
+        bronzes: e.bronzes,
+        collegeName: e.collegeName,
+        collegeShort: e.collegeShort,
+        topWins: [...e.wins].sort((a, b) => (a.rank || 99) - (b.rank || 99)).slice(0, 3),
+      }));
+
+    if (serverTop5Stars.length > 0) {
+      return serverTop5Stars.slice(0, 5);
+    }
+
+    if (isLoadingNotableStars) {
+      return [];
+    }
+
+    if (top5FromPointsTable.length > 0) {
+      return top5FromPointsTable;
+    }
+
+    return [];
+  }, [serverTop5Stars, isLoadingNotableStars, results, items, students, colleges]);
 
   const publishedResults = useMemo(() => {
     return results
@@ -515,21 +601,30 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   }, [publishedResults, resultsDisplayCount]);
 
   const topCollegesDisplay = useMemo(() => {
+    const settings = festService.getFestSettings();
+    const hiddenSections = Array.isArray(settings.point_table_hidden_sections)
+      ? settings.point_table_hidden_sections
+      : [];
+    const isLocked = Boolean(settings.point_table_locked) || hiddenSections.includes('overall');
+    if (isLocked) {
+      return { list: [], isUserInTop3: false, userEntry: null, isLocked: true };
+    }
+
     const fullLeaderboard = festService.getLeaderboard();
     const top3 = fullLeaderboard.slice(0, 3);
     const userCollegeInTop3 = top3.some(c => Number(c.college.affl_no) === Number(userAfflNo));
 
     if (userCollegeInTop3 || !userAfflNo) {
-      return { list: top3, isUserInTop3: true, userEntry: null };
+      return { list: top3, isUserInTop3: true, userEntry: null, isLocked: false };
     }
 
     const userEntry = fullLeaderboard.find(c => Number(c.college.affl_no) === Number(userAfflNo));
     if (userEntry) {
-      return { list: [...top3, userEntry], isUserInTop3: false, userEntry };
+      return { list: [...top3, userEntry], isUserInTop3: false, userEntry, isLocked: false };
     }
 
-    return { list: top3, isUserInTop3: false, userEntry: null };
-  }, [leaderboard, userAfflNo]);
+    return { list: top3, isUserInTop3: false, userEntry: null, isLocked: false };
+  }, [leaderboard, userAfflNo, refreshKey]);
 
   const myResults = useMemo(() => {
     if (!targetStu) return [];
@@ -1094,6 +1189,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
               studentCollege={studentCollege}
               myCollegeResults={myCollegeResults}
               notableStars={notableStars}
+            isLoadingNotableStars={isLoadingNotableStars}
               topCollegesDisplay={topCollegesDisplay}
               userAfflNo={userAfflNo}
               publishedResults={publishedResults}

@@ -90,6 +90,7 @@ export interface LeaderboardEntry {
   rank: number;
   college: College;
   points: number;
+  percentage?: number;
   gold: number;
   silver: number;
   bronze: number;

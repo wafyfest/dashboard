@@ -53,8 +53,10 @@ interface StudentDashboardTabProps {
   studentCollege: any;
   myCollegeResults: any[];
   notableStars: EnrichedNotableStar[];
+  isLoadingNotableStars?: boolean;
   topCollegesDisplay: {
     list: any[];
+    isLocked?: boolean;
   };
   userAfflNo?: number;
   publishedResults: any[];
@@ -69,6 +71,18 @@ interface StudentDashboardTabProps {
   myWinCount?: number;
   myTotalPoints?: number;
   myResults?: any[];
+}
+
+function getResultParticipantLabel(res: any): string {
+  const isGroup = res?.item?.point_type === 'group' || res?.item?.item_type === 'Group';
+  if (isGroup) {
+    return res?.college?.short_name || res?.college?.name
+      ? `${res.college.short_name || res.college.name} Team`
+      : 'Group Team';
+  }
+  const name = res?.student?.full_name || res?.student?.name;
+  if (name && String(name).trim()) return String(name).trim();
+  return res?.chest_no ? `Chest ${res.chest_no}` : 'Participant';
 }
 
 function RankBadge({ rank }: { rank: number | null | undefined }) {
@@ -129,16 +143,54 @@ function formatCountdownLabel(startTimeMs: number, nowMs: number, isLive: boolea
   return mins > 0 ? `In ${hrs}h ${mins}m` : `In ${hrs}h`;
 }
 
-function StarAvatar({ cic, name }: { cic?: string | number | null; name: string }) {
-  const [failed, setFailed] = useState(false);
-  const src = cic ? `/api/student-photo?cic=${encodeURIComponent(String(cic))}` : null;
-  if (src && !failed) {
+function buildPhotoCandidates(
+  cic?: string | number | null,
+  _chestNo?: string | null,
+  photoUrl?: string | null
+): string[] {
+  const list: string[] = [];
+  const cicStr = cic != null ? String(cic).trim() : '';
+  if (cicStr) {
+    list.push(`/api/student-photo?cic=${encodeURIComponent(cicStr)}`);
+  }
+  if (photoUrl) {
+    list.push(photoUrl);
+  }
+  return list;
+}
+
+function StarAvatar({
+  cic,
+  chestNo,
+  photoUrl,
+  name,
+}: {
+  cic?: string | number | null;
+  chestNo?: string | null;
+  photoUrl?: string | null;
+  name: string;
+}) {
+  const candidatesKey = `${cic ?? ''}|${chestNo ?? ''}|${photoUrl ?? ''}`;
+  const candidates = useMemo(
+    () => buildPhotoCandidates(cic, chestNo, photoUrl),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidatesKey]
+  );
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [candidatesKey]);
+
+  const src = candidates[idx] || null;
+  if (src) {
     return (
       <img
+        key={src}
         src={src}
         alt={name}
         className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-[#FFD23F]/60 shadow-md shrink-0"
-        onError={() => setFailed(true)}
+        onError={() => setIdx(prev => prev + 1)}
       />
     );
   }
@@ -157,17 +209,39 @@ const NOTABLE_STAR_GRADIENTS = [
   'linear-gradient(168deg, rgb(56, 16, 22) 8%, rgb(105, 30, 41) 54%, rgb(36, 9, 13) 92%)',
 ];
 
-function StarPortrait({ cic, name }: { cic?: string | number | null; name: string }) {
-  const [failed, setFailed] = useState(false);
-  const src = cic ? `/api/student-photo?cic=${encodeURIComponent(String(cic))}` : null;
+function StarPortrait({
+  cic,
+  chestNo,
+  photoUrl,
+  name,
+}: {
+  cic?: string | number | null;
+  chestNo?: string | null;
+  photoUrl?: string | null;
+  name: string;
+}) {
+  const candidatesKey = `${cic ?? ''}|${chestNo ?? ''}|${photoUrl ?? ''}`;
+  const candidates = useMemo(
+    () => buildPhotoCandidates(cic, chestNo, photoUrl),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidatesKey]
+  );
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+  }, [candidatesKey]);
+
+  const src = candidates[idx] || null;
   return (
     <div className="w-[87px] h-[112px] rounded-[18px] bg-black/20 border border-white/15 overflow-hidden flex items-center justify-center shrink-0">
-      {src && !failed ? (
+      {src ? (
         <img
+          key={src}
           src={src}
           alt={name}
           className="w-full h-full object-cover"
-          onError={() => setFailed(true)}
+          onError={() => setIdx(prev => prev + 1)}
         />
       ) : (
         <GraduationCap className="w-7 h-7 text-[#FFD23F]" />
@@ -183,6 +257,7 @@ export function StudentDashboardTab({
   studentCollege,
   myCollegeResults,
   notableStars,
+  isLoadingNotableStars = false,
   topCollegesDisplay,
   userAfflNo,
   publishedResults,
@@ -215,11 +290,15 @@ export function StudentDashboardTab({
     prizeLine: string;
     collegeName: string;
     cic?: string | number | null;
+    chestNo?: string | null;
+    photoUrl?: string | null;
   }> = useMemo(() => {
     if (notableStars.length > 0) {
       return notableStars.map((star, idx) => {
         const starName = star.student?.full_name || star.student?.name || 'Participant';
         const cic = star.student?.cic_no || star.student?.admission_no;
+        const chestNo = star.student?.chest_no || null;
+        const photoUrl = star.student?.photo_url || null;
         const topWin = star.topWins?.[0];
         return {
           isPlaceholder: false,
@@ -227,10 +306,12 @@ export function StudentDashboardTab({
           name: starName,
           eventName: topWin?.itemName || '',
           prizeLine: topWin
-            ? `${topWin.prize}${topWin.grade ? ` • Grade ${topWin.grade}` : ''} • +${topWin.points} pts`
-            : `${star.points} pts`,
+            ? `${topWin.prize}${topWin.grade ? ` • Grade ${topWin.grade}` : ''}`
+            : '',
           collegeName: star.collegeName || studentCollege?.name || 'Wafy Arts Fest',
           cic,
+          chestNo,
+          photoUrl,
         };
       });
     }
@@ -238,14 +319,16 @@ export function StudentDashboardTab({
       {
         isPlaceholder: true,
         id: 'placeholder-empty',
-        name: 'Awaiting Results',
+        name: isLoadingNotableStars ? 'Loading Stars…' : 'Awaiting Results',
         eventName: '',
         prizeLine: '',
-        collegeName: 'Stars appear as results are published',
+        collegeName: isLoadingNotableStars ? 'Fetching verified winners' : 'Stars appear as results are published',
         cic: null,
+        chestNo: null,
+        photoUrl: null,
       },
     ];
-  }, [notableStars, studentCollege]);
+  }, [notableStars, isLoadingNotableStars, studentCollege]);
 
   const loopedStars = useMemo(() => {
     if (displayStars.length <= 1) return displayStars;
@@ -638,7 +721,12 @@ export function StudentDashboardTab({
                         <Star className="w-6 h-6 text-[#FFD23F]/60" />
                       </div>
                     ) : (
-                      <StarPortrait cic={star.cic} name={star.name} />
+                      <StarPortrait
+                        cic={star.cic}
+                        chestNo={star.chestNo}
+                        photoUrl={star.photoUrl}
+                        name={star.name}
+                      />
                     )}
                   </div>
                 </section>
@@ -742,8 +830,8 @@ export function StudentDashboardTab({
                   <div className="font-heading font-bold text-[var(--sp-ink)] truncate">
                     {res.item?.name_eng || res.item?.name}
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                    Chest {res.chest_no} {res.grade && res.grade !== 'None' ? `• Grade ${res.grade}` : '• Published'}
+                  <div className="text-[11px] text-[var(--text-muted)] font-sans mt-0.5 truncate">
+                    {getResultParticipantLabel(res)} {res.grade && res.grade !== 'None' ? `• Grade ${res.grade}` : '• Published'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0">
@@ -797,7 +885,7 @@ export function StudentDashboardTab({
                       <span className="font-heading font-semibold text-[var(--text-secondary)]">
                         {res.college?.name || res.college?.short_name || res.college?.code}
                       </span>{' '}
-                      • Chest {res.chest_no} • {res.item?.phase}
+                      • {getResultParticipantLabel(res)} • {res.item?.phase}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -846,7 +934,11 @@ export function StudentDashboardTab({
             </p>
           </div>
 
-          {topCollegesDisplay.list.length === 0 ? (
+          {topCollegesDisplay.isLocked ? (
+            <div className="p-10 text-center text-xs text-[var(--text-muted)] font-sans">
+              Championship Point Table is currently locked by the tabulation committee.
+            </div>
+          ) : topCollegesDisplay.list.length === 0 ? (
             <div className="p-10 text-center text-xs text-[var(--text-muted)] font-sans">
               Leaderboard will populate as stage results are ratified.
             </div>
@@ -900,7 +992,7 @@ export function StudentDashboardTab({
                     </div>
                     <div className="text-right shrink-0 space-y-0.5">
                       <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
-                        {entry.points}
+                        {entry.percentage !== undefined ? `${Number(entry.percentage).toFixed(2)}%` : `${entry.points} pts`}
                       </div>
                       <MedalTally gold={entry.gold} silver={entry.silver} bronze={entry.bronze} />
                     </div>
@@ -949,8 +1041,8 @@ export function StudentDashboardTab({
                   <div className="font-heading font-bold text-[var(--sp-ink)] truncate">
                     {res.item?.name_eng || res.item?.name}
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                    Chest {res.chest_no} {res.grade && res.grade !== 'None' ? `• Grade ${res.grade}` : '• Published'}
+                  <div className="text-[11px] text-[var(--text-muted)] font-sans mt-0.5 truncate">
+                    {getResultParticipantLabel(res)} {res.grade && res.grade !== 'None' ? `• Grade ${res.grade}` : '• Published'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0">
@@ -1071,7 +1163,12 @@ export function StudentDashboardTab({
                   <div key={star.student?.id || idx} className="rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-subtle)]/35 p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <StarAvatar cic={cic} name={starName} />
+                        <StarAvatar
+                          cic={cic}
+                          chestNo={star.student?.chest_no}
+                          photoUrl={star.student?.photo_url}
+                          name={starName}
+                        />
                         <div className="min-w-0">
                           <div className="text-sm font-heading font-extrabold text-[var(--sp-ink)] truncate">
                             #{idx + 1} {starName}
@@ -1081,9 +1178,9 @@ export function StudentDashboardTab({
                           </div>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-xl bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] font-mono font-extrabold text-xs shrink-0">
-                        {star.points} pts
-                      </span>
+                      <div className="px-2.5 py-1 rounded-xl bg-[var(--sp-gold-soft)] shrink-0">
+                        <MedalTally gold={star.golds} silver={star.silvers} bronze={star.bronzes} />
+                      </div>
                     </div>
                     {star.topWins && star.topWins.length > 0 && (
                       <div className="pt-2 border-t border-[var(--sp-border)] space-y-1">
@@ -1092,7 +1189,9 @@ export function StudentDashboardTab({
                             <span className="text-[var(--sp-ink)] font-medium truncate">
                               <strong className="text-[var(--sp-emerald-text)]">{w.prize}</strong> • {w.itemName}
                             </span>
-                            <span className="font-mono text-[var(--text-muted)] shrink-0">+{w.points} pts</span>
+                            {w.grade && (
+                              <span className="font-mono text-[var(--text-muted)] shrink-0">Grade {w.grade}</span>
+                            )}
                           </div>
                         ))}
                       </div>

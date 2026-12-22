@@ -201,10 +201,11 @@ export function ResultsTab({ onRefresh }: ResultsTabProps) {
                     </TableRow>
                   ) : (
                     visibleLeaderboard.map((entry, idx) => {
-                      const pct =
-                        maxPoints > 0 && entry.points > 0
+                      const pct = entry.percentage !== undefined
+                        ? Math.max(4, Math.min(100, Math.round(entry.percentage)))
+                        : (maxPoints > 0 && entry.points > 0
                           ? Math.max(4, Math.min(100, Math.round((entry.points / maxPoints) * 100)))
-                          : 0;
+                          : 0);
                       return (
                         <TableRow
                           key={entry.college.id || entry.college.affl_no || idx}
@@ -234,7 +235,7 @@ export function ResultsTab({ onRefresh }: ResultsTabProps) {
                             {entry.bronze}
                           </TableCell>
                           <TableCell className="text-right font-mono text-sm font-extrabold text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)] tabular-nums">
-                            {entry.points}
+                            {entry.percentage !== undefined ? `${entry.percentage.toFixed(2)}%` : entry.points}
                           </TableCell>
                         </TableRow>
                       );
