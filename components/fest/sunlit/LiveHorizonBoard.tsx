@@ -317,7 +317,7 @@ export function LiveHorizonBoard({ initialStandings = [] }: LiveHorizonBoardProp
                         className="rounded-2xl bg-[#FFFDF5]/85 border border-[#F59E0B]/20 p-3.5 space-y-1"
                       >
                         <span className="inline-block px-2 py-0.5 rounded-full bg-[#FFB800]/25 text-[10px] font-body font-bold text-[#78440E]">
-                          {res.rank ? `Rank #${res.rank}` : res.grade || 'Published'} • +{res.points} pts
+                          {res.rank ? `Rank #${res.rank}` : res.grade || 'Published'}
                         </span>
                         <p className="font-body font-bold text-xs text-[#2D1B06] line-clamp-1">
                           {res.eventName}
