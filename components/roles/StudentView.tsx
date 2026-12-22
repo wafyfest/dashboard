@@ -347,9 +347,11 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
   }, [results, userAfflNo]);
 
   const [serverTop5Stars, setServerTop5Stars] = useState<any[]>([]);
+  const [isLoadingNotableStars, setIsLoadingNotableStars] = useState(true);
 
   useEffect(() => {
     let active = true;
+    setIsLoadingNotableStars(true);
     fetch('/api/notable-stars?scope=top5')
       .then(r => (r.ok ? r.json() : { stars: [] }))
       .then(payload => {
@@ -357,7 +359,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
           setServerTop5Stars(payload.stars);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingNotableStars(false);
+      });
     return () => {
       active = false;
     };
@@ -574,12 +579,16 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
       return serverTop5Stars.slice(0, 5);
     }
 
+    if (isLoadingNotableStars) {
+      return [];
+    }
+
     if (top5FromPointsTable.length > 0) {
       return top5FromPointsTable;
     }
 
     return [];
-  }, [serverTop5Stars, results, items, students, colleges]);
+  }, [serverTop5Stars, isLoadingNotableStars, results, items, students, colleges]);
 
   const publishedResults = useMemo(() => {
     return results
@@ -1180,6 +1189,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
               studentCollege={studentCollege}
               myCollegeResults={myCollegeResults}
               notableStars={notableStars}
+            isLoadingNotableStars={isLoadingNotableStars}
               topCollegesDisplay={topCollegesDisplay}
               userAfflNo={userAfflNo}
               publishedResults={publishedResults}

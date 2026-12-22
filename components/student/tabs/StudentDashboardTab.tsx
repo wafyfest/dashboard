@@ -53,6 +53,7 @@ interface StudentDashboardTabProps {
   studentCollege: any;
   myCollegeResults: any[];
   notableStars: EnrichedNotableStar[];
+  isLoadingNotableStars?: boolean;
   topCollegesDisplay: {
     list: any[];
     isLocked?: boolean;
@@ -256,6 +257,7 @@ export function StudentDashboardTab({
   studentCollege,
   myCollegeResults,
   notableStars,
+  isLoadingNotableStars = false,
   topCollegesDisplay,
   userAfflNo,
   publishedResults,
@@ -317,16 +319,16 @@ export function StudentDashboardTab({
       {
         isPlaceholder: true,
         id: 'placeholder-empty',
-        name: 'Awaiting Results',
+        name: isLoadingNotableStars ? 'Loading Stars…' : 'Awaiting Results',
         eventName: '',
         prizeLine: '',
-        collegeName: 'Stars appear as results are published',
+        collegeName: isLoadingNotableStars ? 'Fetching verified winners' : 'Stars appear as results are published',
         cic: null,
         chestNo: null,
         photoUrl: null,
       },
     ];
-  }, [notableStars, studentCollege]);
+  }, [notableStars, isLoadingNotableStars, studentCollege]);
 
   const loopedStars = useMemo(() => {
     if (displayStars.length <= 1) return displayStars;
