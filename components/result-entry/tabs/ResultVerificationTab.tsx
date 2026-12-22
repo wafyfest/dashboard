@@ -4,15 +4,57 @@ import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge } from '@/components/ui/badge';
-import { FileCheck2, Trophy } from 'lucide-react';
+import { FileCheck2, Trophy, Copy, Check } from 'lucide-react';
 import { Item, Result } from '@/lib/types/fest';
 import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
 export interface EnrichedParticipant extends Result {
   studentName: string;
   collegeName: string;
+  collegeShortName?: string;
   collegeCode: string;
   displayChestNo: string;
+}
+
+function formatWhatsAppResult(agg: VerificationItemSummary): string {
+  const item = agg.item;
+  const eventName = String(item?.name_eng || item?.name || `Event #${agg.item_id}`).trim();
+  const category = String(item?.phase || item?.category || '').trim();
+  const header = category ? `${eventName} ${category}` : eventName;
+
+  const topThree = agg.enrichedParticipants
+    .filter((p) => Number(p.rank) >= 1 && Number(p.rank) <= 3)
+    .sort((a, b) => Number(a.rank) - Number(b.rank));
+
+  const gradeOnly = agg.enrichedParticipants.filter((p) => {
+    const r = Number(p.rank || 0);
+    const g = String(p.grade || '').trim();
+    return (r === 0 || r > 3) && g !== '' && g !== '—' && g !== '-';
+  });
+
+  const lines: string[] = [header];
+
+  for (const p of topThree) {
+    const r = Number(p.rank);
+    const medal = r === 1 ? '🥇' : r === 2 ? '🥈' : '🥉';
+    const shortClg = (p.collegeShortName || p.collegeCode || p.collegeName).trim();
+    const g = String(p.grade || '').trim();
+    const gradeText = g && g !== '—' && g !== '-' ? ` with ${g} Grade` : '';
+    lines.push(`${medal} ${r}. ${p.studentName} Team ${shortClg}${gradeText}`);
+  }
+
+  if (gradeOnly.length > 0) {
+    lines.push('');
+    lines.push(' GRADE ONLY');
+    lines.push('');
+    for (const p of gradeOnly) {
+      const shortClg = (p.collegeShortName || p.collegeCode || p.collegeName).trim();
+      const g = String(p.grade || '').trim();
+      lines.push(`📌 ${p.studentName} Team ${shortClg} with ${g} Grade`);
+    }
+  }
+
+  return lines.join('\n');
 }
 
 export interface VerificationItemSummary {
@@ -30,6 +72,30 @@ interface ResultVerificationTabProps {
 
 export function ResultVerificationTab({ verificationList, phases }: ResultVerificationTabProps) {
   const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
+  const [copiedItemId, setCopiedItemId] = useState<number | null>(null);
+
+  const handleCopyResult = async (agg: VerificationItemSummary) => {
+    const text = formatWhatsAppResult(agg);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedItemId(agg.item_id);
+      setTimeout(() => {
+        setCopiedItemId((prev) => (prev === agg.item_id ? null : prev));
+      }, 2000);
+    } catch {
+      // Fallback for restricted clipboard contexts
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopiedItemId(agg.item_id);
+      setTimeout(() => {
+        setCopiedItemId((prev) => (prev === agg.item_id ? null : prev));
+      }, 2000);
+    }
+  };
   const filteredList = useMemo(
     () =>
       verificationList.filter(agg =>
@@ -96,7 +162,28 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyResult(agg)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                      copiedItemId === agg.item_id
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    {copiedItemId === agg.item_id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Result</span>
+                      </>
+                    )}
+                  </button>
                   <span className="text-xs font-mono font-bold text-[var(--f-saffron-text)] bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-lg">
                     Total {agg.totalPoints} Championship Pts
                   </span>

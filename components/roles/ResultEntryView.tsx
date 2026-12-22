@@ -421,6 +421,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
               ? `${col?.name || `College #${res.college_affl_no}`} (Institutional Entry)`
               : (stu?.full_name || stu?.name || `Candidate (${res.chest_no || res.code_letter})`),
             collegeName: col?.name || `College #${res.college_affl_no || 'N/A'}`,
+            collegeShortName: col?.short_name || col?.code || col?.name || `College #${res.college_affl_no || 'N/A'}`,
             collegeCode: col?.code || col?.short_name || `#${res.college_affl_no || ''}`,
             displayChestNo: (stuChest && stuChest !== '—') ? stuChest : (res.chest_no || '—'),
           };
