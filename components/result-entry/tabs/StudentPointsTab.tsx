@@ -139,8 +139,8 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
 
     const list = Array.from(map.values());
     list.sort((a, b) => {
-      if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
       if (b.individualPoints !== a.individualPoints) return b.individualPoints - a.individualPoints;
+      if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
       if (b.gold !== a.gold) return b.gold - a.gold;
       if (b.silver !== a.silver) return b.silver - a.silver;
       if (b.bronze !== a.bronze) return b.bronze - a.bronze;

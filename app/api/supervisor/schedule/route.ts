@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireServerRole } from '@/lib/serverAuth';
 import { getSupervisorDb } from '@/lib/supervisorDb';
 import { SUPERVISOR_TOKEN_COOKIE, verifySupervisorToken } from '@/lib/supervisorSession';
+import { getEffectiveScheduleStatus } from '@/lib/utils/scheduleStatusCore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,8 +55,10 @@ export async function GET(req: NextRequest) {
       eventMap.set(Number(ev.item_id), ev);
     });
 
+    const nowMs = Date.now();
     const schedules = (schedulesData || []).map(s => ({
       ...s,
+      status: getEffectiveScheduleStatus(s as any, nowMs),
       stage: stageMap.get(Number(s.stage_number)) || null,
       item: eventMap.get(Number(s.item_id)) || null,
     }));

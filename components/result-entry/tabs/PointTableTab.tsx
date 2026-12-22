@@ -20,7 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { College, Item, Result, isSpecialEvent } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
-import { computeChampionshipStandings, ChampionshipSection, CollegeChampionshipStanding } from '@/lib/utils/championshipStandings';
+import { computeChampionshipStandings, computeEmergingCollegeStandings, ChampionshipSection, CollegeChampionshipStanding } from '@/lib/utils/championshipStandings';
 import { NotableStarsManager } from '../NotableStarsManager';
 
 export type PointTableViewMode = ChampionshipSection | 'notable-stars';
@@ -109,13 +109,17 @@ export function PointTableTab({
     return computeStandings(activeSection);
   }, [activeSection, results, colleges, items, includeDrafts]);
 
-  // Emerging College (Rule 4: Top College from Thamheediyya Oola / 1st year)
+  // Emerging College (Rule 4: Top College from Thamheediyya Oola / TH-1 only)
   const emergingCollege = useMemo(() => {
-    const thStandings = activeSection === 'thamheediyya'
-      ? currentStandings
-      : computeStandings('thamheediyya');
-    return thStandings.find(s => s.points > 0);
-  }, [activeSection, currentStandings, results, colleges, items, includeDrafts]);
+    const standings = computeEmergingCollegeStandings({
+      colleges,
+      items,
+      results,
+      students: festService.getStudents(),
+      includeDrafts,
+    });
+    return standings[0] || null;
+  }, [results, colleges, items, includeDrafts]);
 
   // Filter by search query
   const filteredStandings = useMemo(() => {
@@ -195,7 +199,7 @@ export function PointTableTab({
               <div className="px-3 py-2 rounded-xl bg-orange-500/10 border border-orange-500/30 text-right">
                 <span className="text-[10px] text-orange-600 dark:text-orange-400 font-bold flex items-center gap-1 justify-end">
                   <Flame className="w-3 h-3 text-orange-500" />
-                  Emerging College (Thamheediyya)
+                  Emerging College (TH-1)
                 </span>
                 <span className="text-xs font-bold text-[var(--text-primary)] truncate max-w-[190px] inline-block">
                   {emergingCollege.college.short_name || emergingCollege.college.name} ({emergingCollege.points} pts)
