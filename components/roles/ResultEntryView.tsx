@@ -16,6 +16,7 @@ import {
   Layers,
   Users,
   RotateCcw,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Item,
@@ -35,10 +36,11 @@ import { EventStatusTab } from '../result-entry/tabs/EventStatusTab';
 import { ScoreEntryTab, ScoreEntryRow } from '../result-entry/tabs/ScoreEntryTab';
 import { ResultPublishingTab } from '../result-entry/tabs/ResultPublishingTab';
 import { ResultVerificationTab } from '../result-entry/tabs/ResultVerificationTab';
+import { ResultAnalyseTab } from '../result-entry/tabs/ResultAnalyseTab';
 import { PointTableTab } from '../result-entry/tabs/PointTableTab';
 import { StudentPointsTab } from '../result-entry/tabs/StudentPointsTab';
 
-export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'student-points' | 'point-table';
+export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'result-analyse' | 'student-points' | 'point-table';
 export type ResultEntryTabType = ResultEntryTab;
 
 interface ResultEntryViewProps {
@@ -460,6 +462,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                 {activeTab === 'score-entry' && <ClipboardPen className="w-6 h-6 text-[var(--f-saffron-text)]" />}
                 {activeTab === 'result-publishing' && <Globe className="w-6 h-6 text-sky-500" />}
                 {activeTab === 'result-verification' && <FileCheck2 className="w-6 h-6 text-teal-600 dark:text-teal-400" />}
+                {activeTab === 'result-analyse' && <TrendingUp className="w-6 h-6 text-emerald-500" />}
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -471,6 +474,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                     {activeTab === 'score-entry' && 'SCORING CONSOLE'}
                     {activeTab === 'result-publishing' && 'OFFICIAL RELEASE'}
                     {activeTab === 'result-verification' && 'AUDIT & VERIFICATION'}
+                    {activeTab === 'result-analyse' && 'STANDINGS & STRATEGY'}
                   </Badge>
                 </div>
                 <h2 className="text-xl font-heading font-black text-[var(--text-primary)] tracking-tight mt-0.5 text-balance">
@@ -478,6 +482,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                   {activeTab === 'score-entry' && 'Score Entry Console'}
                   {activeTab === 'result-publishing' && 'Result Publishing Registry'}
                   {activeTab === 'result-verification' && 'Result Verification & Standings'}
+                  {activeTab === 'result-analyse' && 'Result Analyse & Strategy Simulator'}
                 </h2>
                 {/* Live Status Counts Pill Summary */}
                 <div className="flex items-center gap-1.5 mt-2 flex-wrap tabular-nums">
@@ -553,6 +558,14 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         <ResultVerificationTab
           verificationList={filteredVerificationList}
           phases={distinctPhases}
+        />
+      )}
+
+      {activeTab === 'result-analyse' && (
+        <ResultAnalyseTab
+          verificationList={filteredVerificationList}
+          colleges={colleges}
+          onPublishEvent={(itemId) => handleTogglePublish(itemId, false)}
         />
       )}
 
