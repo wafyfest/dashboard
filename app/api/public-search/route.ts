@@ -189,6 +189,7 @@ export async function GET(req: NextRequest) {
         .from('results')
         .select('id, item_id, college_affl_no, chest_no, rank, grade, points')
         .eq('published', true)
+        .in('rank', [1, 2, 3])
         .order('id', { ascending: false })
         .limit(200);
 
@@ -206,7 +207,7 @@ export async function GET(req: NextRequest) {
       }
 
       // Group rows by item_id preserving newest-published event order,
-      // and sort each event's rows by place (Rank 1, 2, 3... then grades).
+      // and sort each event's rows by rank (1, 2, 3).
       const eventOrder: number[] = [];
       const rowsByEvent = new Map<number, typeof rows>();
       for (const r of rows) {
@@ -218,21 +219,8 @@ export async function GET(req: NextRequest) {
         rowsByEvent.get(itemId)!.push(r);
       }
 
-      const gradeOrder = (g: string | null) => {
-        const up = String(g || '').trim().toUpperCase();
-        if (up === 'A') return 1;
-        if (up === 'B') return 2;
-        if (up === 'C') return 3;
-        return 9;
-      };
-
       for (const list of rowsByEvent.values()) {
-        list.sort((a, b) => {
-          const ra = a.rank && Number(a.rank) > 0 ? Number(a.rank) : 999;
-          const rb = b.rank && Number(b.rank) > 0 ? Number(b.rank) : 999;
-          if (ra !== rb) return ra - rb;
-          return gradeOrder(a.grade) - gradeOrder(b.grade);
-        });
+        list.sort((a, b) => Number(a.rank || 999) - Number(b.rank || 999));
       }
 
       // Round-robin across newly published events so new events appear in the summary
