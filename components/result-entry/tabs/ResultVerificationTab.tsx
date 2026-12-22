@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge, CategoryBadge } from '@/components/ui/badge';
-import { FileCheck2, Trophy, Copy, Check } from 'lucide-react';
+import { FileCheck2, Trophy, Copy, Check, ChevronDown } from 'lucide-react';
 import { Item, Result } from '@/lib/types/fest';
 import { EventFilterBar, EventFilterState, DEFAULT_EVENT_FILTERS, matchesEventFilters } from '../EventFilterBar';
 
@@ -73,6 +73,7 @@ interface ResultVerificationTabProps {
 export function ResultVerificationTab({ verificationList, phases }: ResultVerificationTabProps) {
   const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
   const [copiedItemId, setCopiedItemId] = useState<number | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
   const handleCopyResult = async (agg: VerificationItemSummary) => {
     const text = formatWhatsAppResult(agg);
@@ -107,6 +108,29 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
     [verificationList, filters]
   );
 
+  const toggleExpand = (itemId: number) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const allExpanded =
+    filteredList.length > 0 && filteredList.every(agg => expandedIds.has(agg.item_id));
+
+  const toggleExpandAll = () => {
+    if (allExpanded) {
+      setExpandedIds(new Set());
+    } else {
+      setExpandedIds(new Set(filteredList.map(agg => agg.item_id)));
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Card>
@@ -120,9 +144,20 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
               Review finalized standings with resolved candidate names, college affiliations, and awarded points for each scored event.
             </CardDescription>
           </div>
-          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
-            {filteredList.length} / {verificationList.length} Events With Scored Results
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+              {filteredList.length} / {verificationList.length} Events With Scored Results
+            </span>
+            {filteredList.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleExpandAll}
+                className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-amber-500/40 transition-colors cursor-pointer"
+              >
+                {allExpanded ? 'Collapse All' : 'Expand All'}
+              </button>
+            )}
+          </div>
         </CardHeader>
         <EventFilterBar filters={filters} onChange={setFilters} phases={phases} />
       </Card>
@@ -136,16 +171,31 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
       ) : (
         filteredList.map(agg => {
           const item = agg.item;
+          const isExpanded = expandedIds.has(agg.item_id);
 
           return (
             <Card key={agg.item_id} className="overflow-hidden">
-              <div className="bg-[var(--bg-subtle)] px-6 py-4 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => toggleExpand(agg.item_id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggleExpand(agg.item_id);
+                  }
+                }}
+                aria-expanded={isExpanded}
+                className={`w-full text-left bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  isExpanded ? 'border-b border-[var(--border-subtle)]' : ''
+                }`}
+              >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[var(--f-saffron-text)] flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
                     <Trophy className="w-4 h-4 text-[var(--f-saffron-text)]" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-bold text-[var(--f-saffron-text)]">
                         {item?.item_code || item?.code}
                       </span>
@@ -165,7 +215,10 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => handleCopyResult(agg)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCopyResult(agg);
+                    }}
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                       copiedItemId === agg.item_id
                         ? 'bg-emerald-600 text-white border-emerald-600'
@@ -184,6 +237,9 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
                       </>
                     )}
                   </button>
+                  <span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2.5 py-1 rounded-lg">
+                    {agg.enrichedParticipants.length} Entries
+                  </span>
                   <span className="text-xs font-mono font-bold text-[var(--f-saffron-text)] bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-lg">
                     Total {agg.totalPoints} Championship Pts
                   </span>
@@ -196,10 +252,16 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
                       Draft
                     </Badge>
                   )}
+                  <ChevronDown
+                    className={`w-4 h-4 text-[var(--text-muted)] transition-transform duration-200 ${
+                      isExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
                 </div>
               </div>
 
-              <CardContent className="p-0 overflow-x-auto">
+              {isExpanded && (
+                <CardContent className="p-0 overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -273,7 +335,8 @@ export function ResultVerificationTab({ verificationList, phases }: ResultVerifi
                     ))}
                   </TableBody>
                 </Table>
-              </CardContent>
+                </CardContent>
+              )}
             </Card>
           );
         })
