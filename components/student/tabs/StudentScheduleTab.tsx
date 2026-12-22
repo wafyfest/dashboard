@@ -361,16 +361,7 @@ export function StudentScheduleTab({
 
                       <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--sp-border)] shrink-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] uppercase font-heading font-semibold text-[var(--text-muted)]">
-                            Code
-                          </span>
-                          {reg?.code_letter ? (
-                            <span className="px-2 py-0.5 rounded-md bg-[var(--sp-gold-soft)] text-[var(--sp-gold-text)] font-mono font-extrabold text-xs border border-[var(--sp-gold)]/35">
-                              {reg.code_letter}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-[var(--text-muted)]">Stage</span>
-                          )}
+                          <span className="text-[11px] text-[var(--text-muted)]">At Stage</span>
                         </div>
                         {isExpanded ? (
                           <ChevronUp className="w-4 h-4 text-[var(--text-muted)]" />

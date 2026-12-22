@@ -178,7 +178,7 @@ export function CollegeParticipantsTab({
       const itemIsSubmission = isSubmissionEvent(r.item);
       const itemIsScreening = isScreeningEvent(r.item);
       const isGroup = itemType.toLowerCase() === 'group';
-      const blindCode = r.code_letter || 'Unassigned';
+      const blindCode = 'Confidential';
 
       const isInstitutional = (r.chest_no && r.chest_no.startsWith('COL-')) || isSpecialGroupEvent(r.item);
       const participants = isInstitutional
@@ -679,13 +679,9 @@ export function CollegeParticipantsTab({
                     />
                   </TableCell>
                   <TableCell className="text-center">
-                    {p.blindCode !== 'Unassigned' ? (
-                      <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-900 dark:text-amber-300 text-xs">
-                        {p.blindCode}
-                      </span>
-                    ) : (
-                      <span className="text-[var(--text-muted)] text-xs font-sans">Unassigned</span>
-                    )}
+                    <span className="text-[var(--text-muted)] text-xs font-sans">
+                      {p.isReplaced ? 'Replaced' : 'At Stage'}
+                    </span>
                   </TableCell>
                   <TableCell className="text-center">
                     <div className="flex flex-col items-center gap-1">
