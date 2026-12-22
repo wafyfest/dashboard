@@ -29,7 +29,9 @@ function formatWhatsAppResult(agg: VerificationItemSummary): string {
   const gradeOnly = agg.enrichedParticipants.filter((p) => {
     const r = Number(p.rank || 0);
     const g = String(p.grade || '').trim();
-    return (r === 0 || r > 3) && g !== '' && g !== '—' && g !== '-';
+    const hasValidGrade =
+      g !== '' && !/^(no\s*grade|none|n\/?a|nil|null|—|-|0)$/i.test(g);
+    return (r === 0 || r > 3) && hasValidGrade;
   });
 
   const lines: string[] = [header];
