@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getGameSupabaseAdmin } from '@/lib/gameSupabase';
+import { getEffectiveScheduleStatus } from '@/lib/utils/scheduleStatusCore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -102,30 +103,9 @@ export async function GET() {
     if (!itemId) continue;
 
     const festDay = toIstDate(s.starting);
-    const startMs = s.starting ? new Date(s.starting).getTime() : NaN;
-    const endMs = s.ending ? new Date(s.ending).getTime() : NaN;
-    const override = Boolean(s.status_override);
-    const statusStr = String(s.status || '');
-
-    let isOngoing = false;
-    let isEnded = false;
-
-    if (override) {
-      isOngoing = statusStr === 'On_Going';
-      isEnded = statusStr === 'Ended';
-    } else {
-      if (statusStr === 'On_Going') {
-        isOngoing = true;
-      } else if (statusStr === 'Ended') {
-        isEnded = true;
-      } else if (!Number.isNaN(startMs)) {
-        if (!Number.isNaN(endMs) && nowMs > endMs) {
-          isEnded = true;
-        } else if (nowMs >= startMs && (Number.isNaN(endMs) || nowMs <= endMs)) {
-          isOngoing = true;
-        }
-      }
-    }
+    const effectiveStatus = getEffectiveScheduleStatus(s as any, nowMs);
+    const isOngoing = effectiveStatus === 'On_Going';
+    const isEnded = effectiveStatus === 'Ended';
 
     if (isOngoing) {
       ongoingSchedules.push({
