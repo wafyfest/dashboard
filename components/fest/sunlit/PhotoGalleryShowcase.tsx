@@ -1,8 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
-import { Camera, ShieldCheck, FolderArchive, ExternalLink, ArrowRight } from 'lucide-react';
+import { Camera, ShieldCheck, FolderArchive, ExternalLink } from 'lucide-react';
 import { PHOTO_GALLERY_URL } from './festData';
 
 export function PhotoGalleryShowcase() {
@@ -50,14 +49,6 @@ export function PhotoGalleryShowcase() {
                   <span>Open Find My Photos</span>
                   <ExternalLink className="w-3.5 h-3.5 opacity-90" />
                 </a>
-
-                <Link
-                  href="/gallery"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-body font-semibold text-[#3D2409] bg-[#FFFDF5]/90 border border-[#F59E0B]/30 hover:bg-[#FFFDF5] transition-colors shadow-sm"
-                >
-                  <span>How It Works</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#D97706]" />
-                </Link>
               </div>
             </div>
 

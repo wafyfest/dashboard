@@ -154,5 +154,4 @@ export const CATEGORY_CLOUDS: CategoryCloud[] = [
   },
 ];
 
-export const PHOTO_GALLERY_URL =
-  'https://wafy-fest-faces.wafy-fest-faces.workers.dev/?code=WAFY26';
+export const PHOTO_GALLERY_URL = 'https://wsfpicpicker.vercel.app/';
