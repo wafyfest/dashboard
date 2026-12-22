@@ -73,7 +73,7 @@ export async function GET() {
       .from('schedules')
       .select('item_id, stage_number, starting, ending, status, status_override')
       .order('starting', { ascending: true }),
-    mainDb.from('items').select('id, name, code, category, phase'),
+    mainDb.from('events').select('item_id, item_code, name_eng, name_mal, phase'),
     mainDb.from('colleges').select('affl_no, name, short_name'),
     gameDb
       ? gameDb
@@ -139,10 +139,10 @@ export async function GET() {
     { name: string; code: string; category: string }
   >();
   for (const it of itemsRes.data || []) {
-    itemMap.set(Number(it.id), {
-      name: String(it.name || `Event ${it.id}`),
-      code: String(it.code || ''),
-      category: String(it.category || it.phase || ''),
+    itemMap.set(Number(it.item_id), {
+      name: String(it.name_eng || it.name_mal || it.item_code || `Event ${it.item_id}`),
+      code: String(it.item_code || ''),
+      category: String(it.phase || ''),
     });
   }
 

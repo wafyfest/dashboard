@@ -31,7 +31,7 @@ export async function GET() {
   const [stagesRes, schedulesRes, itemsRes, handoversRes] = await Promise.all([
     db.from('stages').select('stage_number, name').order('stage_number', { ascending: true }),
     db.from('schedules').select('item_id, stage_number, starting').order('starting', { ascending: true }),
-    db.from('items').select('id, name, code, category, phase'),
+    db.from('events').select('item_id, item_code, name_eng, name_mal, phase'),
     db
       .from('result_handovers')
       .select('id, stage_number, stage_name, item_id, event_name, event_code, status, requested_at, picked_up_at')
@@ -59,10 +59,10 @@ export async function GET() {
     { name: string; code: string; category: string }
   >();
   for (const it of itemsRes.data || []) {
-    itemMap.set(Number(it.id), {
-      name: String(it.name || `Programme ${it.id}`),
-      code: String(it.code || ''),
-      category: String(it.category || it.phase || ''),
+    itemMap.set(Number(it.item_id), {
+      name: String(it.name_eng || it.name_mal || it.item_code || `Programme ${it.item_id}`),
+      code: String(it.item_code || ''),
+      category: String(it.phase || ''),
     });
   }
 
