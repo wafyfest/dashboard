@@ -118,10 +118,9 @@ export default function ResultHandoverPage() {
     return map;
   }, [handovers, selectedStage]);
 
-  // Top status cards for selected stage (or all recent if none on current stage)
+  // Top status cards strictly for the selected stage only
   const topStageHandovers = useMemo(() => {
-    const forStage = handovers.filter((h) => h.stage_number === selectedStage);
-    return forStage.length > 0 ? forStage : handovers.slice(0, 5);
+    return handovers.filter((h) => h.stage_number === selectedStage);
   }, [handovers, selectedStage]);
 
   const handleRequestHandover = async (prog: StageProgramme) => {

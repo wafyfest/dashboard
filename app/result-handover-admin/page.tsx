@@ -58,28 +58,58 @@ export default function ResultHandoverAdminPage() {
 
   const knownRequestedIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
 
-  const triggerAlertForRow = useCallback((row: HandoverRow) => {
-    const msg = `${row.stage_name}: "${row.event_name}" result is ready to take in!`;
-    setLiveAlert(msg);
-    playNotificationChime();
-    setTimeout(() => setLiveAlert(null), 6000);
-
+  const showBrowserNotification = useCallback(async (title: string, body: string, tag: string) => {
     if (
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted'
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
     ) {
-      try {
-        new Notification('Result Ready to Take In!', {
-          body: msg,
-          icon: '/images/fest-logo.png',
-        });
-      } catch {
-        // Ignore notification errors on restricted mobile webviews
+      return;
+    }
+
+    const opts: NotificationOptions & { vibrate?: number[] } = {
+      body,
+      icon: '/images/fest-logo.png',
+      badge: '/images/fest-logo.png',
+      tag,
+      requireInteraction: true,
+      vibrate: [200, 100, 200],
+    };
+
+    try {
+      // ServiceWorkerRegistration.showNotification works reliably on Android Chrome & Desktop
+      const reg =
+        swRegRef.current ||
+        (typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+          ? await navigator.serviceWorker.getRegistration('/sw-handover.js')
+          : undefined);
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, opts);
+        return;
       }
+    } catch {
+      // Fall back to window.Notification
+    }
+
+    try {
+      new Notification(title, opts);
+    } catch {
+      // Ignore if browser blocks direct constructor
     }
   }, []);
+
+  const triggerAlertForRow = useCallback(
+    (row: HandoverRow) => {
+      const msg = `${row.stage_name}: "${row.event_name}" result is ready to take in!`;
+      setLiveAlert(msg);
+      playNotificationChime();
+      setTimeout(() => setLiveAlert(null), 7000);
+      showBrowserNotification('Result Ready to Take In!', msg, `handover-${row.id}`);
+    },
+    [showBrowserNotification]
+  );
 
   const loadHandovers = useCallback(
     async (silent = false) => {
@@ -113,8 +143,17 @@ export default function ResultHandoverAdminPage() {
     [triggerAlertForRow]
   );
 
-  // Request notification permission on entry + subscribe to realtime
+  // Register Service Worker & request notification permission on entry
   useEffect(() => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw-handover.js')
+        .then((reg) => {
+          swRegRef.current = reg;
+        })
+        .catch(() => {});
+    }
+
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setNotifPerm(Notification.permission);
       if (Notification.permission === 'default') {
@@ -155,6 +194,14 @@ export default function ResultHandoverAdminPage() {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const p = await Notification.requestPermission();
     setNotifPerm(p);
+    if (p === 'granted') {
+      playNotificationChime();
+      await showBrowserNotification(
+        'Handover Alerts Enabled',
+        'You will now receive alerts whenever a stage requests result take-in.',
+        'handover-test'
+      );
+    }
   };
 
   const handleMarkPickedUp = async (row: HandoverRow) => {
@@ -276,6 +323,22 @@ export default function ResultHandoverAdminPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {notifPerm === 'granted' && (
+              <button
+                type="button"
+                onClick={() =>
+                  showBrowserNotification(
+                    'Test Handover Alert',
+                    'Browser notifications are working! You will be alerted for new stage requests.',
+                    'handover-manual-test'
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold cursor-pointer"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Test Alert</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportPdf}
