@@ -1085,6 +1085,7 @@ export interface Result {
   code_letter?: string | null;
   college_affl_no?: number | null;
   chest_no?: string | null;
+  student_name?: string | null;
   mark_percentage?: number | null;
   grade?: string | null;
   rank?: number | null;

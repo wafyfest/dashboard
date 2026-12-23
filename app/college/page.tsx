@@ -984,9 +984,11 @@ export default function CollegePortalPage() {
               students={students}
               allItems={allItems}
               leaderboard={leaderboard}
-              onRefresh={() => {
-                festService.fetchLeaderboard();
-                festService.fetchResults();
+              onRefresh={async () => {
+                await Promise.all([
+                  festService.fetchLeaderboard(true),
+                  festService.fetchResults(undefined, true),
+                ]);
                 triggerRefresh();
               }}
             />

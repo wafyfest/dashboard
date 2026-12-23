@@ -14,8 +14,8 @@ const MARQUEE_ITEMS = [
   { label: '23 Wafy & 26 Wafiyya Colleges • 1,585 Participants', accent: '#569E26' },
   { label: '190 Curated Events • 3,278 Entries', accent: '#D97706' },
   { label: 'Expo: Live Art & Vibe in Values', accent: '#3F7D18' },
-  { label: 'On-Stage: Dec 21–23, 2026 • Markaz Campus, Valanchery', accent: '#E62E2D' },
-  { label: 'Convocation & Award Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },
+  { label: 'All Competitions Completed • Results Publishing', accent: '#E62E2D' },
+  { label: 'Convocation & Awarding Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },
   { label: 'ഇസ്ലാം: ലളിതം സുന്ദരം', accent: '#6E4110', ml: true },
 ];
 

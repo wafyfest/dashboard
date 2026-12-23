@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Zap } from 'lucide-react';
-import type { LeaderboardEntry } from '@/lib/types/fest';
+import type { PointTableMode } from '@/lib/utils/championshipStandings';
 import type { CategoryCloud } from '@/components/fest/sunlit/festData';
 import { SunlitAtmosphereOverlay, OrganicStalksFrame } from '@/components/fest/sunlit/SunlitArtwork';
 import { SunlitWatercolorBackdrop } from '@/components/fest/sunlit/SunlitWatercolorBackdrop';
@@ -27,9 +27,11 @@ const CampusMapSection = dynamic(
   { ssr: false }
 );
 
+import type { LeaderboardEntry } from '@/lib/types/fest';
 interface HomeClientProps {
   initialStandings?: LeaderboardEntry[];
   isPointTableLocked?: boolean;
+  pointTableMode?: PointTableMode;
   initialClouds?: CategoryCloud[];
   totalEventsCount?: number;
 }
@@ -37,6 +39,7 @@ interface HomeClientProps {
 export function HomeClient({
   initialStandings = [],
   isPointTableLocked = false,
+  pointTableMode = 'percentage',
   initialClouds = [],
   totalEventsCount = 0,
 }: HomeClientProps) {
@@ -123,7 +126,11 @@ export function HomeClient({
         <FestKeyNumbers />
         <FestExpoSection />
         <SeedCloudCategories initialClouds={initialClouds} totalEventsCount={totalEventsCount} />
-        <LiveHorizonBoard initialStandings={initialStandings} isPointTableLocked={isPointTableLocked} />
+        <LiveHorizonBoard
+          initialStandings={initialStandings}
+          isPointTableLocked={isPointTableLocked}
+          pointTableMode={pointTableMode}
+        />
         <CampusMapSection />
         <PhotoGalleryShowcase />
       </main>

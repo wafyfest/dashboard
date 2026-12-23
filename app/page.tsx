@@ -1,7 +1,7 @@
 import React from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { College, Item, LeaderboardEntry, Result } from '@/lib/types/fest';
-import { computeChampionshipStandings } from '@/lib/utils/championshipStandings';
+import { computeChampionshipStandings, getPointTableMode, PointTableMode } from '@/lib/utils/championshipStandings';
 import type { CategoryCloud } from '@/components/fest/sunlit/festData';
 import { HomeClient } from '@/components/fest/sunlit/HomeClient';
 
@@ -45,10 +45,11 @@ const CLOUD_TEMPLATES = [
 async function getInitialData(): Promise<{
   initialStandings: LeaderboardEntry[];
   isPointTableLocked: boolean;
+  pointTableMode: PointTableMode;
   initialClouds: CategoryCloud[];
   totalEventsCount: number;
 }> {
-  const emptyResult = { initialStandings: [], isPointTableLocked: false, initialClouds: [], totalEventsCount: 0 };
+  const emptyResult = { initialStandings: [], isPointTableLocked: false, pointTableMode: 'percentage' as PointTableMode, initialClouds: [], totalEventsCount: 0 };
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -98,6 +99,7 @@ async function getInitialData(): Promise<{
     const hiddenSections = Array.isArray(settings?.point_table_hidden_sections)
       ? settings.point_table_hidden_sections
       : [];
+    const pointTableMode = getPointTableMode(hiddenSections);
     const isPointTableLocked =
       Boolean(settings?.point_table_locked) || hiddenSections.includes('overall');
 
@@ -131,6 +133,7 @@ async function getInitialData(): Promise<{
           items: itemsList,
           results: resultsList,
           section: 'overall',
+          rankingMode: pointTableMode,
         })
           .slice(0, 3)
           .map((s) => ({
@@ -243,6 +246,7 @@ async function getInitialData(): Promise<{
     return {
       initialStandings,
       isPointTableLocked,
+      pointTableMode,
       initialClouds,
       totalEventsCount: eventRows.length,
     };
@@ -252,11 +256,12 @@ async function getInitialData(): Promise<{
 }
 
 export default async function HomePage() {
-  const { initialStandings, isPointTableLocked, initialClouds, totalEventsCount } = await getInitialData();
+  const { initialStandings, isPointTableLocked, pointTableMode, initialClouds, totalEventsCount } = await getInitialData();
   return (
     <HomeClient
       initialStandings={initialStandings}
       isPointTableLocked={isPointTableLocked}
+      pointTableMode={pointTableMode}
       initialClouds={initialClouds}
       totalEventsCount={totalEventsCount}
     />

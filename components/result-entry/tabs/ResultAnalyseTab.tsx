@@ -134,6 +134,13 @@ export function ResultAnalyseTab({
   const [selectedDraftIds, setSelectedDraftIds] = useState<Set<number>>(new Set());
   const [publishingSim, setPublishingSim] = useState(false);
 
+  // Sync default college once async colleges/standings finish loading
+  useEffect(() => {
+    if (selectedAffl > 0 && colleges.some(c => Number(c.affl_no) === selectedAffl)) return;
+    const fallback = publishedStandings[1]?.affl_no || publishedStandings[0]?.affl_no || colleges[0]?.affl_no || 0;
+    if (fallback > 0) setSelectedAffl(fallback);
+  }, [selectedAffl, colleges, publishedStandings]);
+
   // Draft events where the selected college earned points
   const draftEventsForCollege = useMemo(() => {
     const leaderAffl = publishedStandings[0]?.affl_no;
@@ -160,6 +167,7 @@ export function ResultAnalyseTab({
 
   // Auto-suggest minimum drafts to push selected college to #1 when college changes
   useEffect(() => {
+    if (publishingSim) return;
     const currentLeaderPts = publishedStandings[0]?.points ?? 0;
     const currentTargetPts =
       publishedStandings.find((r) => r.affl_no === selectedAffl)?.points ?? 0;
@@ -179,7 +187,7 @@ export function ResultAnalyseTab({
       }
     }
     setSelectedDraftIds(picked);
-  }, [selectedAffl, draftEventsForCollege, publishedStandings]);
+  }, [selectedAffl, draftEventsForCollege, publishedStandings, publishingSim]);
 
   const simulatedStandings = useMemo(
     () => computeStandings(verificationList, colleges, false, selectedDraftIds),

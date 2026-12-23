@@ -28,6 +28,7 @@ import {
   isCampaignSettingEvent,
   getEffectiveStageMode,
   normalizeCategoryKey,
+  hasResultPlaceOrGrade,
 } from '@/lib/types/fest';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { TilePattern } from '@/components/fest/FestPattern';
@@ -67,6 +68,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   const [scoreRows, setScoreRows] = useState<ScoreEntryRow[]>([]);
   const [isLoadingEventData, setIsLoadingEventData] = useState(false);
   const [isSubmittingScores, setIsSubmittingScores] = useState(false);
+  const [isRefreshingData, setIsRefreshingData] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
   const showTemporaryMessage = (msg: string) => {
@@ -112,11 +114,37 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
     };
   }, [items, allResults]);
 
-  // Initial live sync for results and points matrix
+  // Initial live sync for results and points matrix (runs once on mount and triggers UI refresh)
   useEffect(() => {
-    festService.fetchResults();
-    festService.fetchPointsMatrix();
-  }, [refreshKey]);
+    let active = true;
+    Promise.all([
+      festService.fetchResults(undefined, true),
+      festService.fetchPointsMatrix(),
+    ]).then(() => {
+      if (active) triggerRefresh();
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRefreshFestData = async () => {
+    if (isRefreshingData) return;
+    setIsRefreshingData(true);
+    try {
+      await Promise.all([
+        festService.syncWithSupabase(undefined, true),
+        festService.fetchResults(undefined, true),
+        festService.fetchPointsMatrix(),
+      ]);
+      triggerRefresh();
+      showTemporaryMessage('Fest data synced with server.');
+    } catch (err: any) {
+      alert(err?.message || 'Failed to refresh fest data');
+    } finally {
+      setIsRefreshingData(false);
+    }
+  };
 
   // Format date helper
   const formatDate = (dateStr?: string | null) => {
@@ -213,27 +241,31 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
   }, [selectedEventId, allResults]);
   const isScoringLocked = isSelectedEventPublished && currentRole !== 'admin';
 
-  // When an event is selected, fetch participants, code letters, and existing results
+  // When an event is selected, force-fetch fresh participants, code letters, and existing results
   useEffect(() => {
     if (!selectedEventId) return;
     let isCancelled = false;
     setIsLoadingEventData(true);
 
     Promise.all([
-      festService.fetchEventParticipantsData(selectedEventId),
-      festService.fetchResults(selectedEventId),
+      festService.fetchEventParticipantsData(selectedEventId, { force: true }),
+      festService.fetchResults(selectedEventId, true),
       festService.fetchPointsMatrix(),
     ]).then(([participantsData, fetchedResults]) => {
       if (isCancelled) return;
 
-      const codeLetters = festService.getCodeLetters(selectedEventId);
+      const latestItems = festService.getItems();
+      const targetItem = latestItems.find(i => Number(i.item_id) === Number(selectedEventId)) || selectedScoringItem;
+      const latestStudents = festService.getStudents();
+      const latestColleges = festService.getColleges();
+      const codeLetters = participantsData?.codeLetters || festService.getCodeLetters(selectedEventId);
       const existingResults = (fetchedResults || []).filter(r => Number(r.item_id) === Number(selectedEventId));
 
       // Build rows directly from registered participants / chest numbers (attach code_letter if allotted)
-      const isGroup = selectedScoringItem?.point_type === 'group' || selectedScoringItem?.item_type === 'Group';
-      const regs = (participantsData?.registrations || allRegistrations).filter(
+      const isGroup = targetItem?.point_type === 'group' || targetItem?.item_type === 'Group';
+      const regs = (participantsData?.registrations || festService.getRegistrations()).filter(
         r => Number(r.item_id) === Number(selectedEventId) &&
-          (!isScreeningEvent(selectedScoringItem) || r.screening_status === 'qualified')
+          (!isScreeningEvent(targetItem) || r.screening_status === 'qualified')
       );
 
       // Deduplicate by college_affl_no for group events, or chest_no for single events
@@ -255,23 +287,37 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         return (a.chest_no || '').localeCompare(b.chest_no || '');
       });
 
+      const matchedResultKeys = new Set<string>();
+
       const initialRows: ScoreEntryRow[] = uniqueRegs.map(reg => {
         const cleanChest = (reg.chest_no || '').trim().toUpperCase();
+        const activeRound = reg.round2_qualified ? 2 : 1;
+        const roundCodes = codeLetters.filter(c => Number(c.round || 1) === activeRound);
         const matchingCode = isGroup
-          ? codeLetters.find(c => Number(c.college_affl_no) === Number(reg.college_affl_no))
-          : (cleanChest ? codeLetters.find(c => (c.chest_no || '').trim().toUpperCase() === cleanChest) : undefined);
-        const allottedCode = ((reg.code_letter || matchingCode?.code_letter || '') as string).trim().toUpperCase();
+          ? (roundCodes.find(c => Number(c.college_affl_no) === Number(reg.college_affl_no)) ||
+             codeLetters.find(c => Number(c.college_affl_no) === Number(reg.college_affl_no)))
+          : (cleanChest
+              ? (roundCodes.find(c => (c.chest_no || '').trim().toUpperCase() === cleanChest) ||
+                 codeLetters.find(c => (c.chest_no || '').trim().toUpperCase() === cleanChest))
+              : undefined);
+        const rawRegCode = activeRound === 2 ? (reg.round2_code_letter || reg.code_letter) : reg.code_letter;
+        const allottedCode = ((rawRegCode || matchingCode?.code_letter || '') as string).trim().toUpperCase();
 
         const existing = existingResults.find(r =>
           (isGroup && Number(r.college_affl_no) === Number(reg.college_affl_no)) ||
           (cleanChest && (r.chest_no || '').trim().toUpperCase() === cleanChest) ||
           (allottedCode && (r.code_letter || '').trim().toUpperCase() === allottedCode) ||
-          (Number(r.college_affl_no) === Number(reg.college_affl_no) && isSpecialGroupEvent(selectedScoringItem))
+          (Number(r.college_affl_no) === Number(reg.college_affl_no) && isSpecialGroupEvent(targetItem))
         );
+        if (existing) {
+          const rKey = `${(existing.chest_no || '').trim().toUpperCase()}::${(existing.code_letter || '').trim().toUpperCase()}::${existing.college_affl_no ?? ''}`;
+          matchedResultKeys.add(rKey);
+        }
+
         const stu = isGroup
           ? undefined
-          : (reg.student || (cleanChest ? findStudentByIdentifier(students, reg.cic_no || cleanChest, reg.college_affl_no) : undefined));
-        const col = reg.college || colleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
+          : (reg.student || (cleanChest ? findStudentByIdentifier(latestStudents, reg.cic_no || cleanChest, reg.college_affl_no) : undefined));
+        const col = reg.college || latestColleges.find(c => Number(c.affl_no) === Number(reg.college_affl_no));
         const groupChestNos = isGroup
           ? Array.from(
               new Set(
@@ -280,7 +326,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
                   .map(r => {
                     const cNo = (r.chest_no || '').trim().toUpperCase();
                     if (cNo) return cNo;
-                    const s = r.student || (r.cic_no ? findStudentByIdentifier(students, r.cic_no, r.college_affl_no) : undefined);
+                    const s = r.student || (r.cic_no ? findStudentByIdentifier(latestStudents, r.cic_no, r.college_affl_no) : undefined);
                     const canon = s ? getCanonicalChestNo(s) : '';
                     return canon && canon !== '—' ? canon.toUpperCase() : '';
                   })
@@ -297,11 +343,11 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
         const marks = existing?.mark_percentage !== null && existing?.mark_percentage !== undefined ? Number(existing.mark_percentage) : 0;
         const grade = existing?.grade || 'None';
         const rank = existing?.rank ? Number(existing.rank) : null;
-        const pts = isNonTabulationEvent(selectedScoringItem)
+        const pts = isNonTabulationEvent(targetItem)
           ? 0
           : existing?.points !== null && existing?.points !== undefined
             ? Number(existing.points)
-            : festService.calculatePoints(selectedScoringItem?.phase, selectedScoringItem?.category, grade, rank, selectedScoringItem?.tabulation, isGroup, selectedScoringItem);
+            : festService.calculatePoints(targetItem?.phase, targetItem?.category, grade, rank, targetItem?.tabulation, isGroup, targetItem);
 
         return {
           code_letter: existing?.code_letter || allottedCode || '',
@@ -310,7 +356,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           college_affl_no: Number(reg.college_affl_no),
           studentName: isGroup
             ? (col?.name || `College #${reg.college_affl_no}`)
-            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(selectedScoringItem) ? col?.name : undefined)),
+            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(targetItem) ? col?.name : undefined)),
           collegeName: col?.name,
           collegeCode: col?.short_name || col?.code,
           mark_percentage: marks,
@@ -319,6 +365,33 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           points: pts,
         };
       });
+
+      // Preserve any previously scored result rows whose registration wasn't matched so saving doesn't silently drop them
+      for (const existing of existingResults) {
+        const rKey = `${(existing.chest_no || '').trim().toUpperCase()}::${(existing.code_letter || '').trim().toUpperCase()}::${existing.college_affl_no ?? ''}`;
+        if (matchedResultKeys.has(rKey)) continue;
+        if (!hasResultPlaceOrGrade(existing) && !(Number(existing.points) > 0)) continue;
+
+        const cleanChest = (existing.chest_no || '').trim().toUpperCase();
+        const col = latestColleges.find(c => Number(c.affl_no) === Number(existing.college_affl_no));
+        const stu = !isGroup && cleanChest
+          ? findStudentByIdentifier(latestStudents, cleanChest, existing.college_affl_no || undefined)
+          : undefined;
+        initialRows.push({
+          code_letter: (existing.code_letter || '').trim().toUpperCase(),
+          chest_no: cleanChest || undefined,
+          college_affl_no: existing.college_affl_no != null ? Number(existing.college_affl_no) : undefined,
+          studentName: isGroup
+            ? (col?.name || `College #${existing.college_affl_no}`)
+            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(targetItem) ? col?.name : undefined)),
+          collegeName: col?.name,
+          collegeCode: col?.short_name || col?.code,
+          mark_percentage: existing.mark_percentage != null ? Number(existing.mark_percentage) : 0,
+          grade: existing.grade || 'None',
+          rank: existing.rank ? Number(existing.rank) : null,
+          points: Number(existing.points) || 0,
+        });
+      }
 
       setScoreRows(initialRows);
       setIsLoadingEventData(false);
@@ -386,11 +459,23 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       return;
     }
 
+    const hasAnyScoredRow = scoreRows.some(r => hasResultPlaceOrGrade(r) || Number(r.mark_percentage) > 0);
+    const hadExistingRows = allResults.some(r => Number(r.item_id) === Number(selectedEventId));
+    if (!hasAnyScoredRow && !hadExistingRows) {
+      alert('Assign at least one Place, Grade, or Mark before saving draft scores.');
+      return;
+    }
+
     setIsSubmittingScores(true);
     try {
-      const res = await festService.submitResultEntry(selectedEventId, scoreRows, false);
+      const payloadRows = hasAnyScoredRow ? scoreRows : [];
+      const res = await festService.submitResultEntry(selectedEventId, payloadRows, false);
       if (res.success) {
-        showTemporaryMessage('Scores successfully saved as draft! Go to the Result Publishing tab to publish.');
+        showTemporaryMessage(
+          hasAnyScoredRow
+            ? 'Scores successfully saved as draft! Go to the Result Publishing tab to publish.'
+            : 'Draft scores cleared.'
+        );
         setSelectedEventId(null);
         triggerRefresh();
       } else {
@@ -557,15 +642,13 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
 
             {/* Quick Refresh Button */}
             <button
-              onClick={() => {
-                festService.fetchResults();
-                festService.fetchPointsMatrix();
-                triggerRefresh();
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-amber-500/40 transition-colors cursor-pointer self-start md:self-auto focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none"
+              type="button"
+              disabled={isRefreshingData}
+              onClick={handleRefreshFestData}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--f-saffron-text)] hover:border-amber-500/40 transition-colors cursor-pointer self-start md:self-auto focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none disabled:opacity-50"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh Fest Data</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingData ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingData ? 'Syncing...' : 'Refresh Fest Data'}</span>
             </button>
           </div>
         </div>

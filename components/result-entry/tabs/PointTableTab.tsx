@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Trophy,
   Award,
@@ -20,7 +20,8 @@ import { Badge } from '@/components/ui/badge';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { College, Item, Result, isSpecialEvent } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
-import { computeChampionshipStandings, computeEmergingCollegeStandings, ChampionshipSection, CollegeChampionshipStanding } from '@/lib/utils/championshipStandings';
+import { useFest } from '@/lib/context/FestContext';
+import { computeChampionshipStandings, computeEmergingCollegeStandings, ChampionshipSection, CollegeChampionshipStanding, getPointTableMode, POINT_TABLE_MODE_TOKEN, PointTableMode } from '@/lib/utils/championshipStandings';
 import { NotableStarsManager } from '../NotableStarsManager';
 
 export type PointTableViewMode = ChampionshipSection | 'notable-stars';
@@ -50,15 +51,39 @@ export function PointTableTab({
   includeDrafts = false,
   showVisibilityControls = false,
 }: PointTableTabProps) {
+  const { festSettings } = useFest();
   const [activeSection, setActiveSection] = useState<PointTableViewMode>('overall');
   const [searchQuery, setSearchQuery] = useState('');
+  const [scope, setScope] = useState<'all_scored' | 'published_only'>(includeDrafts ? 'all_scored' : 'published_only');
+  const effectiveIncludeDrafts = includeDrafts && scope === 'all_scored';
   const [isTableLocked, setIsTableLocked] = useState<boolean>(
-    () => Boolean(festService.getFestSettings().point_table_locked)
+    () => Boolean(festSettings?.point_table_locked ?? festService.getFestSettings().point_table_locked)
   );
   const [hiddenSections, setHiddenSections] = useState<string[]>(
-    () => festService.getFestSettings().point_table_hidden_sections || []
+    () => festSettings?.point_table_hidden_sections ?? festService.getFestSettings().point_table_hidden_sections ?? []
   );
+
+  useEffect(() => {
+    setIsTableLocked(Boolean(festSettings?.point_table_locked));
+    setHiddenSections(Array.isArray(festSettings?.point_table_hidden_sections) ? festSettings.point_table_hidden_sections : []);
+  }, [festSettings?.point_table_locked, festSettings?.point_table_hidden_sections]);
   const [isSavingVisibility, setIsSavingVisibility] = useState(false);
+  const tableMode: PointTableMode = getPointTableMode(hiddenSections);
+  const showPercentageColumns = activeSection === 'overall' && tableMode === 'percentage';
+
+  const handleSetTableMode = async (nextMode: PointTableMode) => {
+    const cleaned = hiddenSections.filter(s => s !== POINT_TABLE_MODE_TOKEN);
+    const nextHidden = nextMode === 'points' ? [...cleaned, POINT_TABLE_MODE_TOKEN] : cleaned;
+    setIsSavingVisibility(true);
+    try {
+      await festService.setPointTableVisibility(isTableLocked, nextHidden);
+      setHiddenSections(nextHidden);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update point table mode');
+    } finally {
+      setIsSavingVisibility(false);
+    }
+  };
 
   const handleTogglePublicLock = async () => {
     const nextLocked = !isTableLocked;
@@ -88,10 +113,10 @@ export function PointTableTab({
     }
   };
 
-  // Published results (or all scored results including drafts when includeDrafts is enabled)
+  // Published results (or all scored results including drafts when effectiveIncludeDrafts is enabled)
   const publishedResults = useMemo(() => {
-    return includeDrafts ? results : results.filter(r => r.published);
-  }, [results, includeDrafts]);
+    return effectiveIncludeDrafts ? results : results.filter(r => r.published);
+  }, [results, effectiveIncludeDrafts]);
 
   // Compute standings per phase/section via shared championship engine
   const computeStandings = (section: PointTableViewMode): CollegeChampionshipStanding[] => {
@@ -101,13 +126,14 @@ export function PointTableTab({
       items,
       results,
       section,
-      includeDrafts,
+      includeDrafts: effectiveIncludeDrafts,
+      rankingMode: tableMode,
     });
   };
 
   const currentStandings = useMemo(() => {
     return computeStandings(activeSection);
-  }, [activeSection, results, colleges, items, includeDrafts]);
+  }, [activeSection, results, colleges, items, effectiveIncludeDrafts, tableMode]);
 
   // Emerging College (Rule 4: Top College from Thamheediyya Oola / TH-1 only)
   const emergingCollege = useMemo(() => {
@@ -116,10 +142,10 @@ export function PointTableTab({
       items,
       results,
       students: festService.getStudents(),
-      includeDrafts,
+      includeDrafts: effectiveIncludeDrafts,
     });
     return standings[0] || null;
-  }, [results, colleges, items, includeDrafts]);
+  }, [results, colleges, items, effectiveIncludeDrafts]);
 
   // Filter by search query
   const filteredStandings = useMemo(() => {
@@ -188,7 +214,9 @@ export function PointTableTab({
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
               {activeSection === 'overall'
-                ? 'Overall Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.'
+                ? (tableMode === 'points'
+                    ? 'Overall Championship is ranked by total points obtained across eligible events.'
+                    : 'Overall Championship is decided by percentage of marks obtained out of maximum possible marks across eligible events.')
                 : 'Category championship standings ranked by total points from published results.'}
             </p>
           </div>
@@ -213,7 +241,7 @@ export function PointTableTab({
               </span>
               <span className="text-xs font-bold text-amber-500 truncate max-w-[180px] inline-block">
                 {topLeader?.college.short_name || topLeader?.college.name || 'Pending'}
-                {activeSection !== 'special' && topLeader?.percentage
+                {showPercentageColumns && topLeader?.percentage
                   ? ` (${topLeader.percentage.toFixed(1)}%)`
                   : ` (${topLeader?.points || 0} pts)`}
               </span>
@@ -222,49 +250,109 @@ export function PointTableTab({
         </div>
 
         {/* Public Visibility & Lock Controls (Result Entry) */}
-        {showVisibilityControls && (
+        {(includeDrafts || showVisibilityControls) && (
           <div className="mt-4 pt-4 border-t border-[var(--border-subtle)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                disabled={isSavingVisibility}
-                onClick={handleTogglePublicLock}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-heading font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
-                  isTableLocked
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
-                    : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                }`}
-              >
-                {isTableLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span>{isTableLocked ? 'Public Point Table: Locked' : 'Public Point Table: Visible'}</span>
-              </button>
-              <span className="text-[11px] text-[var(--text-muted)]">
-                Hide specific tables from College &amp; Student portals:
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {PUBLIC_SECTION_OPTIONS.map(opt => {
-                const isHidden = hiddenSections.includes(opt.id);
-                return (
+              {includeDrafts && (
+                <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
                   <button
-                    key={opt.id}
+                    type="button"
+                    onClick={() => setScope('all_scored')}
+                    className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      scope === 'all_scored'
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Draft + Published
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScope('published_only')}
+                    className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                      scope === 'published_only'
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs font-bold'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Published Only
+                  </button>
+                </div>
+              )}
+
+              {showVisibilityControls && (
+                <>
+                  <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                    <button
+                      type="button"
+                      disabled={isSavingVisibility}
+                      onClick={() => handleSetTableMode('percentage')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                        tableMode === 'percentage'
+                          ? 'bg-amber-500 text-black shadow-xs font-bold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Percentage Wise
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingVisibility}
+                      onClick={() => handleSetTableMode('points')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                        tableMode === 'points'
+                          ? 'bg-amber-500 text-black shadow-xs font-bold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      Point Wise
+                    </button>
+                  </div>
+
+                  <button
                     type="button"
                     disabled={isSavingVisibility}
-                    onClick={() => handleTogglePublicSection(opt.id)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
-                      isHidden
-                        ? 'bg-slate-500/15 border-slate-500/30 text-[var(--text-muted)] line-through'
-                        : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-amber-500/40'
+                    onClick={handleTogglePublicLock}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-heading font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      isTableLocked
+                        ? 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-400'
+                        : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                     }`}
-                    title={isHidden ? `Click to show ${opt.label} to public` : `Click to hide ${opt.label} from public`}
                   >
-                    {isHidden ? <EyeOff className="w-3 h-3 text-rose-500" /> : <Eye className="w-3 h-3 text-emerald-500" />}
-                    <span>{opt.label}</span>
+                    {isTableLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    <span>{isTableLocked ? 'Public Point Table: Locked' : 'Public Point Table: Visible'}</span>
                   </button>
-                );
-              })}
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Hide specific tables from College &amp; Student portals:
+                  </span>
+                </>
+              )}
             </div>
+
+            {showVisibilityControls && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {PUBLIC_SECTION_OPTIONS.map(opt => {
+                  const isHidden = hiddenSections.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isSavingVisibility}
+                      onClick={() => handleTogglePublicSection(opt.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                        isHidden
+                          ? 'bg-slate-500/15 border-slate-500/30 text-[var(--text-muted)] line-through'
+                          : 'bg-[var(--bg-subtle)] border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-amber-500/40'
+                      }`}
+                      title={isHidden ? `Click to show ${opt.label} to public` : `Click to hide ${opt.label} from public`}
+                    >
+                      {isHidden ? <EyeOff className="w-3 h-3 text-rose-500" /> : <Eye className="w-3 h-3 text-emerald-500" />}
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -279,7 +367,7 @@ export function PointTableTab({
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>Overall Championship (%)</span>
+            <span>{tableMode === 'points' ? 'Overall Championship' : 'Overall Championship (%)'}</span>
           </button>
 
           <button
@@ -451,7 +539,7 @@ export function PointTableTab({
           </div>
 
           <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] font-mono">
-            {activeSection !== 'special' && (
+            {showPercentageColumns && (
               <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
                 Formula: (ലഭിച്ച മാർക്ക് / പരമാവധി മാർക്ക്) × 100
               </span>
@@ -468,41 +556,20 @@ export function PointTableTab({
                 <TableHead className="w-12 text-center">Rank</TableHead>
                 <TableHead className="min-w-[180px] max-w-[280px]">College</TableHead>
                 <TableHead className="w-16 text-center">Affl</TableHead>
-
-                {activeSection === 'overall' ? (
+                <TableHead className="w-24 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
+                  Eligible
+                </TableHead>
+                <TableHead className="w-28 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
+                  Max Marks
+                </TableHead>
+                <TableHead className="w-24 text-center" title="ലഭിച്ച മാർക്ക്">
+                  Obtained (Pts)
+                </TableHead>
+                {showPercentageColumns && (
                   <>
-                    <TableHead className="w-24 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
-                      Eligible
-                    </TableHead>
-                    <TableHead className="w-28 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
-                      Max Marks
-                    </TableHead>
-                    <TableHead className="w-20 text-center" title="ലഭിച്ച മാർക്ക്">
-                      Obtained
-                    </TableHead>
                     <TableHead className="w-20 text-center">On-Stage</TableHead>
                     <TableHead className="w-20 text-center">Off-Stage</TableHead>
                     <TableHead className="w-28 text-center" title="ശതമാനം">
-                      Percentage (%)
-                    </TableHead>
-                  </>
-                ) : (
-                  <>
-                    <TableHead className="w-16 text-center">1st</TableHead>
-                    <TableHead className="w-16 text-center">2nd</TableHead>
-                    <TableHead className="w-16 text-center">3rd</TableHead>
-                    <TableHead className="w-16 text-center" title="പങ്കെടുക്കാവുന്ന മത്സരങ്ങളുടെ എണ്ണം">
-                      Eligible
-                    </TableHead>
-                    <TableHead className="w-20 text-center" title="പരമാവധി ലഭിക്കുന്ന മാർക്ക്">
-                      Max Marks
-                    </TableHead>
-                    <TableHead className="w-20 text-center" title="ലഭിച്ച മാർക്ക്">
-                      Obtained
-                    </TableHead>
-                    <TableHead className="w-20 text-center">On-Stage</TableHead>
-                    <TableHead className="w-20 text-center">Off-Stage</TableHead>
-                    <TableHead className="w-24 text-center" title="ശതമാനം">
                       Percentage (%)
                     </TableHead>
                   </>
@@ -513,7 +580,7 @@ export function PointTableTab({
               {filteredStandings.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={activeSection === 'overall' ? 9 : 12}
+                    colSpan={showPercentageColumns ? 9 : 6}
                     className="text-center py-8 text-xs text-[var(--text-muted)]"
                   >
                     No colleges match your search query.
@@ -572,80 +639,35 @@ export function PointTableTab({
                         #{standing.college.affl_no}
                       </TableCell>
 
-                      {/* Overall Mode Columns */}
-                      {activeSection === 'overall' ? (
-                        <>
-                          {/* Eligible Events Count */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)]">
-                            {standing.eligibleEventsCount}
-                          </TableCell>
+                      {/* Eligible Events Count */}
+                      <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)]">
+                        {standing.eligibleEventsCount}
+                      </TableCell>
 
-                          {/* Max Possible Marks */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
-                            {standing.maxPossibleMarks}
-                          </TableCell>
+                      {/* Max Possible Marks */}
+                      <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
+                        {standing.maxPossibleMarks}
+                      </TableCell>
 
-                          {/* Obtained Marks */}
-                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
+                      {/* Obtained Points */}
+                      <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
+                        {!showPercentageColumns ? (
+                          <span
+                            className={
+                              standing.points > 0
+                                ? 'text-amber-600 dark:text-amber-400 font-black text-sm px-2 py-0.5 rounded-md bg-amber-500/10'
+                                : 'text-[var(--text-muted)]'
+                            }
+                          >
                             {standing.points}
-                          </TableCell>
+                          </span>
+                        ) : (
+                          standing.points
+                        )}
+                      </TableCell>
 
-                          {/* On-Stage % */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                            {standing.onstagePercentage.toFixed(1)}%
-                          </TableCell>
-
-                          {/* Off-Stage % */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                            {standing.offstagePercentage.toFixed(1)}%
-                          </TableCell>
-
-                          {/* Percentage (%) */}
-                          <TableCell className="text-center font-mono font-black text-sm">
-                            <span
-                              className={
-                                standing.percentage > 0
-                                  ? 'text-amber-600 dark:text-amber-400 font-extrabold px-2 py-0.5 rounded-md bg-amber-500/10'
-                                  : 'text-[var(--text-muted)]'
-                              }
-                            >
-                              {standing.percentage > 0 ? `${standing.percentage.toFixed(2)}%` : '0.00%'}
-                            </span>
-                          </TableCell>
-                        </>
-                      ) : (
-                        /* Phase Mode Columns */
+                      {showPercentageColumns && (
                         <>
-                          {/* 1st Places */}
-                          <TableCell className="text-center font-mono text-xs font-semibold text-amber-600 dark:text-amber-400">
-                            {standing.gold}
-                          </TableCell>
-
-                          {/* 2nd Places */}
-                          <TableCell className="text-center font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
-                            {standing.silver}
-                          </TableCell>
-
-                          {/* 3rd Places */}
-                          <TableCell className="text-center font-mono text-xs font-semibold text-orange-600 dark:text-orange-400">
-                            {standing.bronze}
-                          </TableCell>
-
-                          {/* Eligible Events Count */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)]">
-                            {standing.eligibleEventsCount}
-                          </TableCell>
-
-                          {/* Max Possible Marks */}
-                          <TableCell className="text-center font-mono text-xs text-[var(--text-muted)]">
-                            {standing.maxPossibleMarks}
-                          </TableCell>
-
-                          {/* Obtained Points */}
-                          <TableCell className="text-center font-mono text-xs font-bold text-[var(--text-primary)] tabular-nums">
-                            {standing.points}
-                          </TableCell>
-
                           {/* On-Stage % */}
                           <TableCell className="text-center font-mono text-xs text-[var(--text-secondary)] tabular-nums">
                             {standing.onstagePercentage.toFixed(1)}%

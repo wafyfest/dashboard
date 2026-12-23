@@ -23,7 +23,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
   });
 
   useEffect(() => {
-    const target = new Date('2026-12-21T09:00:00+05:30').getTime();
+    const target = new Date('2026-12-28T10:00:00+05:30').getTime();
     const update = () => {
       const now = Date.now();
       const diff = Math.max(0, target - now);
@@ -47,7 +47,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
       id="hero"
       className="relative min-h-[100svh] flex flex-col items-center justify-center pt-24 pb-5 px-4 sm:px-6 overflow-hidden"
     >
-      <div className="relative z-20 max-w-4xl mx-auto text-center flex flex-col items-center">
+      <div className="relative z-20 max-w-5xl mx-auto text-center flex flex-col items-center">
         {/* Official Appuppan Taadi Festival Emblem */}
         <motion.div
           initial={false}
@@ -117,8 +117,8 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
           className="mt-5 flex flex-col items-center justify-center gap-3 w-full"
         >
           {/* Unified Two-Part Schedule Bar */}
-          <div className="inline-flex flex-col sm:flex-row items-stretch sm:items-center justify-center rounded-2xl sm:rounded-full bg-[#FFF8E7]/80 backdrop-blur-md border border-[#F59E0B]/30 text-xs font-body font-semibold text-[#3D2409] shadow-sm divide-y sm:divide-y-0 sm:divide-x divide-[#9A5B13]/20 max-w-full">
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-4 py-2">
+          <div className="inline-flex flex-col md:flex-row items-stretch md:items-center justify-center rounded-2xl md:rounded-full bg-[#FFF8E7]/80 backdrop-blur-md border border-[#F59E0B]/30 text-xs font-body font-semibold text-[#3D2409] shadow-sm divide-y md:divide-y-0 md:divide-x divide-[#9A5B13]/20 max-w-full">
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-x-2 gap-y-0.5 px-4 py-2 lg:whitespace-nowrap">
               <span className="inline-flex items-center gap-1.5 text-[#2D1B06] font-bold">
                 <Calendar className="w-3.5 h-3.5 text-[#E62E2D] shrink-0" />
                 On-Stage: Dec 21–23, 2026
@@ -129,7 +129,7 @@ export function HeroWindStage({ ready }: HeroWindStageProps) {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-4 py-2">
+            <div className="flex flex-wrap lg:flex-nowrap items-center justify-center gap-x-2 gap-y-0.5 px-4 py-2 lg:whitespace-nowrap">
               <span className="inline-flex items-center gap-1.5 text-[#2D1B06] font-bold">
                 <Calendar className="w-3.5 h-3.5 text-[#E62E2D] shrink-0" />
                 Convocation &amp; Award Ceremony: Dec 28, 2026

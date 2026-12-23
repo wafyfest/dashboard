@@ -5,9 +5,12 @@ import { Search, Trophy, Loader2, Award, User, CalendarCheck2 } from 'lucide-rea
 import { festService } from '@/lib/services/festService';
 import type { LeaderboardEntry } from '@/lib/types/fest';
 
+import { getPointTableMode, PointTableMode } from '@/lib/utils/championshipStandings';
+
 interface LiveHorizonBoardProps {
   initialStandings?: LeaderboardEntry[];
   isPointTableLocked?: boolean;
+  pointTableMode?: PointTableMode;
 }
 
 interface LatestResultRow {
@@ -57,10 +60,15 @@ interface ParticipantSearchResult {
   }>;
 }
 
-export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = false }: LiveHorizonBoardProps) {
+export function LiveHorizonBoard({
+  initialStandings = [],
+  isPointTableLocked = false,
+  pointTableMode = 'percentage',
+}: LiveHorizonBoardProps) {
   const hasInitialStandings = initialStandings.length > 0;
   const [query, setQuery] = useState('');
   const [isTableLocked, setIsTableLocked] = useState(isPointTableLocked);
+  const [tableMode, setTableMode] = useState<PointTableMode>(pointTableMode);
   const [topStandings, setTopStandings] = useState<LeaderboardEntry[]>(() =>
     initialStandings.slice(0, 3)
   );
@@ -105,10 +113,13 @@ export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = f
       if (document.visibilityState !== 'visible') return;
       try {
         const res = await festService.fetchServerLeaderboard(true);
-        const lockedNow = Boolean(festService.getFestSettings().point_table_locked) ||
-          (festService.getFestSettings().point_table_hidden_sections || []).includes('overall');
+        const settings = festService.getFestSettings();
+        const hiddenSections = settings.point_table_hidden_sections || [];
+        const lockedNow = Boolean(settings.point_table_locked) ||
+          hiddenSections.includes('overall');
         if (active) {
           setIsTableLocked(lockedNow);
+          setTableMode(getPointTableMode(hiddenSections));
           if (lockedNow) {
             setTopStandings([]);
           } else if (Array.isArray(res)) {
@@ -122,13 +133,13 @@ export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = f
       }
     };
 
-    if (!hasInitialStandings) loadStandings();
-    const interval = setInterval(loadStandings, 120_000);
+    loadStandings();
+    const interval = setInterval(loadStandings, 60_000);
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [boardInView, hasInitialStandings]);
+  }, [boardInView]);
 
   // Debounced dynamic search against /api/public-search with cache & abort support
   useEffect(() => {
@@ -230,7 +241,7 @@ export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = f
                 </div>
               </div>
               <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13] whitespace-nowrap shrink-0">
-                Live Top 3
+                Current Top 3
               </span>
             </div>
 
@@ -257,7 +268,9 @@ export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = f
                   const displayPct = entry.percentage !== undefined
                     ? entry.percentage
                     : (maxPoints > 0 ? (entry.points / maxPoints) * 100 : 0);
-                  const barPct = Math.max(6, Math.min(100, Math.round(displayPct)));
+                  const barPct = tableMode === 'points'
+                    ? (maxPoints > 0 ? Math.max(6, Math.round((entry.points / maxPoints) * 100)) : 0)
+                    : Math.max(6, Math.min(100, Math.round(displayPct)));
                   return (
                     <div
                       key={entry.college.affl_no}
@@ -276,10 +289,7 @@ export function LiveHorizonBoard({ initialStandings = [], isPointTableLocked = f
                         </div>
                         <div className="text-right shrink-0">
                           <span className="font-body font-extrabold text-lg text-[#E62E2D] tabular-nums block leading-tight">
-                            {displayPct.toFixed(2)}%
-                          </span>
-                          <span className="text-[11px] font-body font-semibold text-[#9A5B13] tabular-nums">
-                            {entry.points} pts
+                            {tableMode === 'points' ? `${entry.points} pts` : `${displayPct.toFixed(2)}%`}
                           </span>
                         </div>
                       </div>

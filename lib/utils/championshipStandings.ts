@@ -2,6 +2,16 @@ import { College, Item, Result, Student, getEffectiveStageMode, isCampaignSettin
 import { findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 
 export type ChampionshipSection = 'overall' | 'foundation' | 'thamheediyya' | 'aliya' | 'general' | 'special';
+export type PointTableMode = 'percentage' | 'points';
+
+export const POINT_TABLE_MODE_TOKEN = '__mode:points';
+
+export function getPointTableMode(hiddenSections?: string[] | null): PointTableMode {
+  if (Array.isArray(hiddenSections) && hiddenSections.includes(POINT_TABLE_MODE_TOKEN)) {
+    return 'points';
+  }
+  return 'percentage';
+}
 
 export interface CollegeChampionshipStanding {
   rank: number;
@@ -118,8 +128,9 @@ export function computeChampionshipStandings(params: {
   results: Result[];
   section: ChampionshipSection;
   includeDrafts?: boolean;
+  rankingMode?: PointTableMode;
 }): CollegeChampionshipStanding[] {
-  const { colleges, items, results, section, includeDrafts = false } = params;
+  const { colleges, items, results, section, includeDrafts = false, rankingMode = 'percentage' } = params;
   const itemsById = new Map<number, Item>(items.map(i => [Number(i.item_id || i.id), i]));
   const eventMaxMarks = getEventMaxMarksMap(items);
   const publishedResults = includeDrafts ? results : results.filter(r => r.published);
@@ -262,7 +273,7 @@ export function computeChampionshipStandings(params: {
   });
 
   list.sort((a, b) => {
-    if (section === 'overall') {
+    if (rankingMode === 'percentage' && section === 'overall') {
       if (Math.abs(b.percentage - a.percentage) > 0.001) {
         return b.percentage - a.percentage;
       }
