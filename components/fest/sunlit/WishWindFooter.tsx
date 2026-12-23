@@ -122,7 +122,7 @@ export function WishWindFooter() {
   const activeWish = wishes.find((w) => w.id === activeWishId) ?? wishes[0] ?? null;
 
   return (
-    <footer ref={footerRef} className="relative z-10 bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-20 sm:pb-12 overflow-hidden">
+    <footer id="feedback" ref={footerRef} className="relative z-10 scroll-mt-24 bg-gradient-to-b from-[#F3E2A9] via-[#F7E8B8] to-[#FFCF56] pt-14 pb-20 sm:pb-12 overflow-hidden">
       <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
         <div className="relative rounded-[2.2rem] bg-gradient-to-b from-[#FFB800]/35 via-[#FFF8E7]/70 to-[#FFF8E7]/90 backdrop-blur-md border border-[#FFFDF5]/85 p-5 sm:p-9 shadow-[0_20px_60px_rgba(146,64,14,0.12)] overflow-hidden">
           {/* Tall Responsive Floating Wish Seeds Sky (Visible & Clickable on Mobile & Desktop) */}
