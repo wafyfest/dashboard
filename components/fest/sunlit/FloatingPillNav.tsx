@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -16,6 +16,8 @@ import {
   MessageSquareHeart,
   Download,
   ShieldCheck,
+  Trophy,
+  CheckCircle2,
 } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 import { PHOTO_GALLERY_URL } from './festData';
@@ -32,63 +34,14 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
   const [mobileOpen, setMobileOpen] = useState(false);
   const [portalOpen, setPortalOpen] = useState(false);
   const [vibeOpen, setVibeOpen] = useState(false);
-  const [brochureOpen, setBrochureOpen] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
 
-  const handleDownloadBrochure = async () => {
-    if (downloadProgress !== null) return;
-    setDownloadProgress(5);
-    try {
-      const res = await fetch('/Brochure.pdf');
-      if (!res.ok) throw new Error('Download failed');
+  const [brochureModalOpen, setBrochureModalOpen] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState(0);
+  const [downloadStatus, setDownloadStatus] = useState<
+    'downloading' | 'completed' | 'error'
+  >('downloading');
 
-      const total = Number(res.headers.get('content-length') || 0);
-      const reader = res.body?.getReader();
-
-      if (!reader) {
-        const blob = await res.blob();
-        setDownloadProgress(100);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'Wafy-State-Arts-Fest-2026-Brochure.pdf';
-        a.click();
-        URL.revokeObjectURL(url);
-        setTimeout(() => setDownloadProgress(null), 900);
-        return;
-      }
-
-      const chunks: BlobPart[] = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          received += value.length;
-          if (total > 0) {
-            setDownloadProgress(Math.min(99, Math.round((received / total) * 100)));
-          } else {
-            setDownloadProgress((prev) => Math.min(95, (prev ?? 10) + 12));
-          }
-        }
-      }
-
-      setDownloadProgress(100);
-      const blob = new Blob(chunks, { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'Wafy-State-Arts-Fest-2026-Brochure.pdf';
-      a.click();
-      URL.revokeObjectURL(url);
-      setTimeout(() => setDownloadProgress(null), 900);
-    } catch {
-      setDownloadProgress(null);
-      window.open('/Brochure.pdf', '_blank');
-    }
-  };
-
+  const navRef = useRef<HTMLElement>(null);
   const pathname = usePathname();
   const isHome = pathname === '/';
 
@@ -98,20 +51,86 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
     ? '/login'
     : `/${currentRole.replace('_', '-')}`;
 
+  // Close Portal & Vibe dropdowns when clicking or touching outside the navbar
   useEffect(() => {
-    if (!brochureOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setBrochureOpen(false);
+    if (!portalOpen && !vibeOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setPortalOpen(false);
+        setVibeOpen(false);
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [brochureOpen]);
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [portalOpen, vibeOpen]);
+
+  const startBrochureDownload = async () => {
+    setPortalOpen(false);
+    setVibeOpen(false);
+    setMobileOpen(false);
+    setBrochureModalOpen(true);
+    setDownloadStatus('downloading');
+    setDownloadProgress(8);
+
+    try {
+      const res = await fetch('/Brochure.pdf');
+      if (!res.ok) throw new Error('Download failed');
+
+      const total = Number(res.headers.get('content-length') || 0);
+      const reader = res.body?.getReader();
+
+      let blob: Blob;
+      if (!reader) {
+        blob = await res.blob();
+        setDownloadProgress(100);
+      } else {
+        const chunks: BlobPart[] = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.length;
+            if (total > 0) {
+              setDownloadProgress(Math.min(99, Math.round((received / total) * 100)));
+            } else {
+              setDownloadProgress((prev) => Math.min(95, prev + 12));
+            }
+          }
+        }
+        setDownloadProgress(100);
+        blob = new Blob(chunks, { type: 'application/pdf' });
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Wafy-State-Arts-Fest-2026-Brochure.pdf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      setDownloadStatus('completed');
+      setTimeout(() => {
+        setBrochureModalOpen(false);
+      }, 1800);
+    } catch {
+      setDownloadStatus('error');
+    }
+  };
 
   return (
     <>
       <header className="fixed top-4 left-0 right-0 z-50 px-3 sm:px-6 pointer-events-none">
         <div className="max-w-6xl mx-auto flex items-center justify-center">
           <nav
+            ref={navRef}
             aria-label="Primary navigation"
             className="pointer-events-auto w-full flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-2.5 rounded-full bg-[#FFF8E7]/80 backdrop-blur-md border border-[#F59E0B]/30 shadow-[0_8px_32px_rgba(146,64,14,0.10)]"
           >
@@ -135,26 +154,34 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               />
             </Link>
 
-            {/* Center Links (Desktop): Brochure, Photo Gallery, Feedback */}
-            <div className="hidden lg:flex items-center gap-1.5">
+            {/* Center Links (Desktop): Brochure, Results, Photo Gallery, Feedback */}
+            <div className="hidden lg:flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => {
-                  setPortalOpen(false);
-                  setVibeOpen(false);
-                  setBrochureOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors cursor-pointer"
+                onClick={startBrochureDownload}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 text-[#D97706]" />
                 <span>Brochure</span>
               </button>
 
+              <Link
+                href="/results"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold transition-colors ${
+                  pathname === '/results'
+                    ? 'bg-[#FFB800]/30 text-[#2D1B06]'
+                    : 'text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5 text-[#FFB800]" />
+                <span>Results</span>
+              </Link>
+
               <a
                 href={PHOTO_GALLERY_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
               >
                 <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />
                 <span>Photo Gallery</span>
@@ -167,7 +194,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
                     e.preventDefault();
                     scrollToSection('#feedback');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
                 >
                   <MessageSquareHeart className="w-3.5 h-3.5 text-[#569E26]" />
                   <span>Feedback</span>
@@ -175,7 +202,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               ) : (
                 <Link
                   href="/#feedback"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
                 >
                   <MessageSquareHeart className="w-3.5 h-3.5 text-[#569E26]" />
                   <span>Feedback</span>
@@ -317,27 +344,33 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
         {mobileOpen && (
           <div className="pointer-events-auto lg:hidden max-w-md mx-auto mt-2.5 p-4 rounded-3xl bg-[#FFF8E7]/95 backdrop-blur-xl border border-[#F59E0B]/35 shadow-[0_16px_40px_rgba(146,64,14,0.18)] space-y-3">
             {/* Main Links */}
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  setBrochureOpen(true);
-                }}
-                className="flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl text-[11px] font-body font-bold text-[#3D2409] bg-white/80 border border-[#F59E0B]/25 cursor-pointer"
+                onClick={startBrochureDownload}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-2xl text-xs font-body font-bold text-[#3D2409] bg-white/85 border border-[#F59E0B]/25 cursor-pointer"
               >
-                <FileText className="w-4 h-4 text-[#D97706]" />
+                <FileText className="w-3.5 h-3.5 text-[#D97706]" />
                 <span>Brochure</span>
               </button>
+
+              <Link
+                href="/results"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-2xl text-xs font-body font-bold text-[#3D2409] bg-white/85 border border-[#F59E0B]/25"
+              >
+                <Trophy className="w-3.5 h-3.5 text-[#FFB800]" />
+                <span>Results</span>
+              </Link>
 
               <a
                 href={PHOTO_GALLERY_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setMobileOpen(false)}
-                className="flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl text-[11px] font-body font-bold text-[#3D2409] bg-white/80 border border-[#F59E0B]/25"
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-2xl text-xs font-body font-bold text-[#3D2409] bg-white/85 border border-[#F59E0B]/25"
               >
-                <Camera className="w-4 h-4 text-[#E62E2D]" />
+                <Camera className="w-3.5 h-3.5 text-[#E62E2D]" />
                 <span>Photo Gallery</span>
               </a>
 
@@ -349,18 +382,18 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
                     setMobileOpen(false);
                     scrollToSection('#feedback');
                   }}
-                  className="flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl text-[11px] font-body font-bold text-[#3D2409] bg-white/80 border border-[#F59E0B]/25"
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-2xl text-xs font-body font-bold text-[#3D2409] bg-white/85 border border-[#F59E0B]/25"
                 >
-                  <MessageSquareHeart className="w-4 h-4 text-[#569E26]" />
+                  <MessageSquareHeart className="w-3.5 h-3.5 text-[#569E26]" />
                   <span>Feedback</span>
                 </a>
               ) : (
                 <Link
                   href="/#feedback"
                   onClick={() => setMobileOpen(false)}
-                  className="flex flex-col items-center justify-center gap-1 px-2 py-2.5 rounded-2xl text-[11px] font-body font-bold text-[#3D2409] bg-white/80 border border-[#F59E0B]/25"
+                  className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-2xl text-xs font-body font-bold text-[#3D2409] bg-white/85 border border-[#F59E0B]/25"
                 >
-                  <MessageSquareHeart className="w-4 h-4 text-[#569E26]" />
+                  <MessageSquareHeart className="w-3.5 h-3.5 text-[#569E26]" />
                   <span>Feedback</span>
                 </Link>
               )}
@@ -425,62 +458,58 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
         )}
       </header>
 
-      {/* Full-Screen Brochure PDF Viewer Modal */}
-      {brochureOpen && (
+      {/* Brochure Download Progress Modal */}
+      {brochureModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Festival Brochure PDF"
-          className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md flex flex-col"
+          aria-label="Downloading Brochure"
+          className="fixed inset-0 z-[100] bg-[#2D1B06]/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="flex items-center justify-between px-4 sm:px-6 py-3 bg-slate-900 border-b border-slate-800 text-white">
-            <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-amber-400" />
-              <span className="font-display font-bold text-sm sm:text-base">
-                Wafy State Arts Fest 2026 — Official Brochure
-              </span>
+          <div className="w-full max-w-xs rounded-3xl bg-[#FFF8E7] border-2 border-[#FFFDF5] p-6 text-center text-[#2D1B06] shadow-2xl space-y-4">
+            <div className="flex justify-center">
+              {downloadStatus === 'completed' ? (
+                <div className="w-12 h-12 rounded-full bg-[#569E26]/15 flex items-center justify-center text-[#569E26]">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+              ) : (
+                <div className="w-12 h-12 rounded-full bg-[#FFB800]/25 flex items-center justify-center text-[#D97706]">
+                  <Download className="w-6 h-6 animate-bounce" />
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadBrochure}
-                disabled={downloadProgress !== null}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-80 text-white text-xs font-extrabold shadow-sm cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>
-                  {downloadProgress !== null
-                    ? `Downloading ${downloadProgress}%`
-                    : 'Download PDF'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setBrochureOpen(false)}
-                aria-label="Close Brochure"
-                className="p-2 rounded-full bg-slate-800 hover:bg-slate-700 text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div>
+              <h3 className="font-display font-extrabold text-lg">
+                {downloadStatus === 'completed'
+                  ? 'Downloading Completed!'
+                  : downloadStatus === 'error'
+                  ? 'Download Failed'
+                  : 'Downloading Brochure...'}
+              </h3>
+              <p className="text-xs text-[#8A4B08] mt-1">
+                {downloadStatus === 'completed'
+                  ? 'Wafy State Arts Fest 2026 Brochure saved.'
+                  : downloadStatus === 'error'
+                  ? 'Could not download Brochure.pdf.'
+                  : `Fetching official PDF (${downloadProgress}%)`}
+              </p>
             </div>
-          </div>
 
-          {downloadProgress !== null && (
-            <div className="w-full h-1.5 bg-slate-800">
+            <div className="w-full h-2.5 rounded-full bg-[#F3E2A9] overflow-hidden border border-[#FFB800]/30">
               <div
-                className="h-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all duration-150"
+                className="h-full bg-gradient-to-r from-[#569E26] to-[#FFB800] transition-all duration-150"
                 style={{ width: `${downloadProgress}%` }}
               />
             </div>
-          )}
 
-          <div className="flex-1 w-full bg-slate-900">
-            <iframe
-              src="/Brochure.pdf#view=FitH"
-              title="Wafy State Arts Fest 2026 Brochure"
-              className="w-full h-full border-0"
-            />
+            <button
+              type="button"
+              onClick={() => setBrochureModalOpen(false)}
+              className="px-5 py-2 rounded-full bg-white border border-[#FFB800]/40 text-xs font-bold text-[#4A2C0A] cursor-pointer"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}
