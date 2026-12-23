@@ -141,10 +141,10 @@ export function CampusScorecardModal({
           <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#9A5B13]/15 rounded-2xl border border-[#9A5B13]/20 bg-[#FFF8E7]/75">
             <div className="p-3.5">
               <span className="block text-[10px] font-body font-bold uppercase tracking-wider text-[#78440E]">
-                {showPercentage ? 'Overall %' : 'Events Won'}
+                {showPercentage ? 'Overall %' : 'Total Points'}
               </span>
               <span className="font-display font-bold text-2xl text-[#E62E2D] tabular-nums">
-                {showPercentage ? `${standing.percentage.toFixed(2)}%` : standing.eventsCount}
+                {showPercentage ? `${standing.percentage.toFixed(2)}%` : standing.points}
               </span>
               <span className="block text-[11px] font-mono text-[#5C3811] tabular-nums">
                 {standing.eventsCount} events scored
@@ -158,10 +158,12 @@ export function CampusScorecardModal({
               <span className="font-display font-bold text-2xl text-[#2D1B06] tabular-nums">
                 {showPercentage
                   ? `${standing.onstagePercentage.toFixed(1)}%`
-                  : campusWins.filter((w) => w.effectiveMode === 'onstage').length}
+                  : standing.onstagePoints}
               </span>
               <span className="block text-[11px] font-mono text-[#5C3811] tabular-nums">
-                {campusWins.filter((w) => w.effectiveMode === 'onstage').length} placements
+                {showPercentage
+                  ? `${campusWins.filter((w) => w.effectiveMode === 'onstage').length} placements`
+                  : 'pts'}
               </span>
             </div>
 
@@ -172,10 +174,12 @@ export function CampusScorecardModal({
               <span className="font-display font-bold text-2xl text-[#2D1B06] tabular-nums">
                 {showPercentage
                   ? `${standing.offstagePercentage.toFixed(1)}%`
-                  : campusWins.filter((w) => w.effectiveMode === 'offstage').length}
+                  : standing.offstagePoints}
               </span>
               <span className="block text-[11px] font-mono text-[#5C3811] tabular-nums">
-                {campusWins.filter((w) => w.effectiveMode === 'offstage').length} placements
+                {showPercentage
+                  ? `${campusWins.filter((w) => w.effectiveMode === 'offstage').length} placements`
+                  : 'pts'}
               </span>
             </div>
 

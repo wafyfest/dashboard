@@ -15,7 +15,9 @@ import {
   CheckCircle2,
   Crown,
   ArrowUpRight,
+  ImagePlus,
 } from 'lucide-react';
+import { useFest } from '@/lib/context/FestContext';
 import type {
   PublicEventResult,
   PublicResultsPayload,
@@ -50,6 +52,7 @@ const SECTION_LABELS: Record<ChampionshipSection, string> = {
 };
 
 export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
+  const { isAuthenticated, currentRole } = useFest();
   const [data, setData] = useState<PublicResultsPayload>(initialData);
   const [refreshing, setRefreshing] = useState(false);
   const [activeSection, setActiveSection] = useState<ChampionshipSection>(
@@ -76,6 +79,9 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
     if (!top || (top.points <= 0 && top.percentage <= 0)) return null;
     return top;
   }, [data.isPointTableLocked, data.standingsBySection.overall, currentStandings]);
+
+  const posterHref =
+    isAuthenticated && currentRole === 'student' ? '/student' : '/student-login';
 
   const publishPercent =
     data.stats.totalEvents > 0
@@ -167,6 +173,22 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
                 <p className="font-body text-sm sm:text-base text-[#4A2C0A] leading-relaxed text-pretty">
                   Verified championship point tables, division trophies, individual stars, and published event score sheets — updated live from the Tabulation Directorate.
                 </p>
+
+                <div className="pt-1 print:hidden">
+                  <Link
+                    href={posterHref}
+                    className="relative overflow-hidden inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs sm:text-sm font-body font-extrabold text-[#FFFDF5] shadow-[0_10px_28px_rgba(230,46,45,0.34)] hover:shadow-[0_14px_34px_rgba(230,46,45,0.48)] transition-all duration-300 hover:-translate-y-0.5"
+                    style={{
+                      background:
+                        'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 55%, #D97706 100%)',
+                    }}
+                  >
+                    <span className="pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_2.4s_infinite] bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+                    <ImagePlus className="w-4 h-4 shrink-0" />
+                    <span>Generate Your Winner Poster</span>
+                    <ArrowUpRight className="w-4 h-4 opacity-90 shrink-0" />
+                  </Link>
+                </div>
               </div>
 
               {/* Right Column: Leader Spotlight / Official Crest + Quick Jump Pills */}
@@ -213,10 +235,12 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
                         <span className="block font-display font-bold text-2xl text-[#E62E2D] leading-none">
                           {data.pointTableMode === 'percentage'
                             ? `${spotlightLeader.percentage.toFixed(2)}%`
-                            : `#${spotlightLeader.rank}`}
+                            : spotlightLeader.points}
                         </span>
                         <span className="block text-[10px] font-mono text-[#78440E] mt-0.5">
-                          {spotlightLeader.eventsCount} events
+                          {data.pointTableMode === 'percentage'
+                            ? `${spotlightLeader.eventsCount} events`
+                            : 'Points'}
                         </span>
                       </div>
                     </div>

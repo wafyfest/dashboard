@@ -65,7 +65,7 @@ export function ChampionshipPodium({
     .slice(0, 3);
 
   const showPercentage = section === 'overall' && tableMode === 'percentage';
-  const maxEvents = Math.max(1, ...topThree.map((s) => s.eventsCount));
+  const maxPoints = Math.max(1, topThree[0]?.points || 1);
 
   if (topThree.length === 0) {
     return null;
@@ -114,19 +114,27 @@ export function ChampionshipPodium({
           const isFirst = entry.rank === 1;
           const primaryValue = showPercentage
             ? `${entry.percentage.toFixed(2)}%`
-            : `${entry.eventsCount}`;
-          const primaryUnit = showPercentage ? `${entry.eventsCount} events` : 'Events';
+            : `${entry.points}`;
+          const primaryUnit = showPercentage ? `${entry.eventsCount} events` : 'Points';
           const barWidth = showPercentage
             ? Math.max(8, Math.min(100, Math.round(entry.percentage)))
-            : Math.max(8, Math.round((entry.eventsCount / maxEvents) * 100));
+            : Math.max(8, Math.round((entry.points / maxPoints) * 100));
+
+          const orderClass =
+            ordered.length === 3
+              ? entry.rank === 1
+                ? 'order-1 md:order-2 md:pb-8'
+                : entry.rank === 2
+                  ? 'order-2 md:order-1'
+                  : 'order-3 md:order-3'
+              : '';
 
           return (
             <button
               key={entry.college.affl_no}
               type="button"
               onClick={() => onSelectCollege(entry)}
-              className={`group text-left w-full rounded-[1.6rem] border p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${style.surface} ${style.ring} ${isFirst && ordered.length === 3 ? 'md:pb-8' : ''
-                }`}
+              className={`group text-left w-full rounded-[1.6rem] border p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706] ${style.surface} ${style.ring} ${orderClass}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">

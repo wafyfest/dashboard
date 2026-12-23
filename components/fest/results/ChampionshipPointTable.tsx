@@ -55,8 +55,8 @@ export function ChampionshipPointTable({
     });
   }, [standings, searchQuery, typeFilter]);
 
-  const maxEvents = useMemo(
-    () => Math.max(1, ...standings.map((s) => s.eventsCount)),
+  const maxPoints = useMemo(
+    () => Math.max(1, ...standings.map((s) => s.points)),
     [standings]
   );
 
@@ -213,8 +213,10 @@ export function ChampionshipPointTable({
                 <th className="py-3.5 px-3 min-w-[260px]">Campus</th>
                 <th className="py-3.5 px-3 w-28 text-center">Events</th>
                 <th className="py-3.5 px-3 w-32 text-center">1st / 2nd / 3rd</th>
-                {showPercentage && (
+                {showPercentage ? (
                   <th className="py-3.5 pl-3 pr-5 w-44 text-right">Score %</th>
+                ) : (
+                  <th className="py-3.5 pl-3 pr-5 w-40 text-right">Points</th>
                 )}
                 <th className="py-3.5 pr-4 w-8 print:hidden" />
               </tr>
@@ -223,7 +225,7 @@ export function ChampionshipPointTable({
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={showPercentage ? 6 : 5}
+                    colSpan={6}
                     className="py-12 text-center font-body text-sm text-[#78440E]"
                   >
                     No campuses match your current filter.
@@ -231,10 +233,10 @@ export function ChampionshipPointTable({
                 </tr>
               ) : (
                 filtered.map((row) => {
-                  const hasScore = row.points > 0 || row.percentage > 0 || row.eventsCount > 0;
+                  const hasScore = row.points > 0 || row.percentage > 0;
                   const barPct = showPercentage
                     ? Math.max(row.percentage > 0 ? 4 : 0, Math.min(100, row.percentage))
-                    : Math.max(row.eventsCount > 0 ? 4 : 0, (row.eventsCount / maxEvents) * 100);
+                    : Math.max(row.points > 0 ? 4 : 0, (row.points / maxPoints) * 100);
 
                   return (
                     <tr
@@ -303,7 +305,7 @@ export function ChampionshipPointTable({
                         </div>
                       </td>
 
-                      {showPercentage && (
+                      {showPercentage ? (
                         <td className="py-3.5 pl-3 pr-5 text-right font-mono tabular-nums">
                           <div className="inline-flex flex-col items-end gap-1 w-32">
                             <span
@@ -311,6 +313,23 @@ export function ChampionshipPointTable({
                                 }`}
                             >
                               {row.percentage.toFixed(2)}%
+                            </span>
+                            <div className="w-full h-1.5 rounded-full bg-[#F3E2A9] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-[#F59E0B] to-[#E62E2D]"
+                                style={{ width: `${barPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                      ) : (
+                        <td className="py-3.5 pl-3 pr-5 text-right font-mono tabular-nums">
+                          <div className="inline-flex flex-col items-end gap-1 w-28">
+                            <span
+                              className={`text-sm font-extrabold ${row.points > 0 ? 'text-[#E62E2D]' : 'text-[#9A5B13]/60'
+                                }`}
+                            >
+                              {row.points}
                             </span>
                             <div className="w-full h-1.5 rounded-full bg-[#F3E2A9] overflow-hidden">
                               <div
@@ -341,10 +360,10 @@ export function ChampionshipPointTable({
             </div>
           ) : (
             filtered.map((row) => {
-              const hasScore = row.points > 0 || row.percentage > 0 || row.eventsCount > 0;
+              const hasScore = row.points > 0 || row.percentage > 0;
               const barPct = showPercentage
                 ? Math.max(row.percentage > 0 ? 4 : 0, Math.min(100, row.percentage))
-                : Math.max(row.eventsCount > 0 ? 4 : 0, (row.eventsCount / maxEvents) * 100);
+                : Math.max(row.points > 0 ? 4 : 0, (row.points / maxPoints) * 100);
 
               return (
                 <button
@@ -379,10 +398,10 @@ export function ChampionshipPointTable({
 
                     <div className="text-right shrink-0 tabular-nums">
                       <p className="font-display font-bold text-xl text-[#E62E2D] leading-none">
-                        {showPercentage ? `${row.percentage.toFixed(2)}%` : `${row.eventsCount}`}
+                        {showPercentage ? `${row.percentage.toFixed(2)}%` : `${row.points}`}
                       </p>
                       <p className="text-[10px] font-mono text-[#78440E] mt-0.5">
-                        {showPercentage ? `${row.eventsCount} events` : 'Events'}
+                        {showPercentage ? `${row.eventsCount} events` : 'Points'}
                       </p>
                     </div>
                   </div>
