@@ -1,9 +1,19 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NUMERIC_RE = /^\d+$/;
+const CHUNK_SIZE = 200;
+
+function chunkArray<T>(arr: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size));
+  }
+  return chunks;
+}
 
 /**
- * Resolves chest numbers (including ST-/CH- prefixed, numeric CICs, or student UUIDs)
+ * Resolves chest numbers (numeric chest_no, ST-/CH- prefixed, numeric CICs, or student UUIDs)
  * to student display names from `chest_no` and `students` tables.
  */
 export async function resolveStudentNamesByChest(
@@ -18,17 +28,33 @@ export async function resolveStudentNamesByChest(
   const candidateCics = new Set<number>();
   const uuidChests: string[] = [];
 
-  const { data: chestRows } = await supabase
-    .from('chest_no')
-    .select('chest_no, cic_no')
-    .in('chest_no', chestNos);
+  // chest_no.chest_no is BIGINT in Postgres: only query pure numeric values so non-numeric
+  // entries (e.g. TEAM-..., ST-..., UUIDs) do not cause an invalid-bigint error for the whole batch.
+  const numericChests = Array.from(
+    new Set(
+      chestNos
+        .filter((ch) => NUMERIC_RE.test(ch))
+        .map((ch) => Number(ch))
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+    )
+  );
 
-  for (const row of chestRows || []) {
-    const ch = String(row.chest_no ?? '').trim();
-    const cicNum = Number(row.cic_no);
-    if (ch && Number.isFinite(cicNum) && cicNum > 0) {
-      chestToCic.set(ch, String(cicNum));
-      candidateCics.add(cicNum);
+  if (numericChests.length > 0) {
+    const chestChunks = await Promise.all(
+      chunkArray(numericChests, CHUNK_SIZE).map((chunk) =>
+        supabase.from('chest_no').select('chest_no, cic_no').in('chest_no', chunk)
+      )
+    );
+
+    for (const res of chestChunks) {
+      for (const row of res.data || []) {
+        const ch = String(row.chest_no ?? '').trim();
+        const cicNum = Number(row.cic_no);
+        if (ch && Number.isFinite(cicNum) && cicNum > 0) {
+          chestToCic.set(ch, String(cicNum));
+          candidateCics.add(cicNum);
+        }
+      }
     }
   }
 
@@ -38,28 +64,39 @@ export async function resolveStudentNamesByChest(
       continue;
     }
     const stripped = ch.replace(/^(ST-|CH-)/i, '');
-    if (/^\d+$/.test(stripped)) {
+    if (NUMERIC_RE.test(stripped)) {
       const n = Number(stripped);
-      if (Number.isFinite(n) && n > 0) candidateCics.add(n);
+      if (Number.isSafeInteger(n) && n > 0) candidateCics.add(n);
     }
   }
 
-  const [byCicRes, byIdRes] = await Promise.all([
-    candidateCics.size > 0
-      ? supabase.from('students').select('id, name, cic_no').in('cic_no', Array.from(candidateCics))
-      : Promise.resolve({ data: [] }),
+  const cicList = Array.from(candidateCics);
+  const [cicChunks, idChunks] = await Promise.all([
+    cicList.length > 0
+      ? Promise.all(
+          chunkArray(cicList, CHUNK_SIZE).map((chunk) =>
+            supabase.from('students').select('id, name, cic_no').in('cic_no', chunk)
+          )
+        )
+      : Promise.resolve([]),
     uuidChests.length > 0
-      ? supabase.from('students').select('id, name, cic_no').in('id', uuidChests)
-      : Promise.resolve({ data: [] }),
+      ? Promise.all(
+          chunkArray(uuidChests, CHUNK_SIZE).map((chunk) =>
+            supabase.from('students').select('id, name, cic_no').in('id', chunk)
+          )
+        )
+      : Promise.resolve([]),
   ]);
 
   const nameByCic = new Map<string, string>();
   const nameById = new Map<string, string>();
-  for (const s of [...(byCicRes.data || []), ...(byIdRes.data || [])]) {
-    const name = String(s.name || '').trim();
-    if (!name) continue;
-    if (s.id) nameById.set(String(s.id), name);
-    if (s.cic_no != null) nameByCic.set(String(s.cic_no).trim(), name);
+  for (const res of [...cicChunks, ...idChunks]) {
+    for (const s of res.data || []) {
+      const name = String(s.name || '').trim();
+      if (!name) continue;
+      if (s.id) nameById.set(String(s.id), name);
+      if (s.cic_no != null) nameByCic.set(String(s.cic_no).trim(), name);
+    }
   }
 
   for (const ch of chestNos) {

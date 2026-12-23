@@ -156,7 +156,7 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
           </div>
 
           {/* Masthead & 4-Column Telemetry Strip */}
-          <section className="rounded-[2.25rem] bg-[#FFFDF5]/92 backdrop-blur-xl border border-[#FFFDF5] shadow-[0_22px_64px_rgba(146,64,14,0.13)] overflow-hidden">
+          <section className="rounded-[2.25rem] bg-[#FFFDF5]/96 border border-[#FFFDF5] shadow-[0_22px_64px_rgba(146,64,14,0.13)] overflow-hidden">
             <div className="p-6 sm:p-10 flex flex-col lg:flex-row lg:items-stretch justify-between gap-6 lg:gap-8">
               <div className="space-y-3 flex-1 min-w-0 max-w-2xl flex flex-col justify-between">
                 <div>

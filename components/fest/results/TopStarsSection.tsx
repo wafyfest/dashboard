@@ -220,7 +220,7 @@ export function TopStarsSection({
       <div
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
-        className="relative rounded-[2.25rem] overflow-hidden border border-[#F59E0B]/35 shadow-[0_18px_52px_rgba(146,64,14,0.10)] backdrop-blur-md"
+        className="relative rounded-[2.25rem] overflow-hidden border border-[#F59E0B]/35 shadow-[0_18px_52px_rgba(146,64,14,0.10)]"
         style={{
           background:
             'radial-gradient(circle at 50% 15%, rgba(255, 224, 130, 0.52) 0%, rgba(255, 248, 231, 0.92) 55%, rgba(255, 253, 245, 0.96) 100%)',

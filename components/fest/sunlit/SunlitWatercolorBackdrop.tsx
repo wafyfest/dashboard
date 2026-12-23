@@ -420,12 +420,16 @@ export function SunlitWatercolorBackdrop() {
         ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 
     let lastFrameDraw = 0;
+    let isScrolling = false;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+
     const draw = (now: number) => {
       if (document.visibilityState === 'visible') {
         rafId = requestAnimationFrame(draw);
       }
-      // Throttle foreground watercolor seed drift to ~30fps (or ~20fps on lowPower) to save fill-rate
-      const minInterval = lowPower ? 48 : 32;
+      if (isScrolling) return;
+      // Throttle foreground watercolor seed drift (~15fps, ~10fps on lowPower) to keep scrolling & UI snappy
+      const minInterval = lowPower ? 100 : 64;
       if (now - lastFrameDraw < minInterval) return;
       lastFrameDraw = now;
 
@@ -507,14 +511,25 @@ export function SunlitWatercolorBackdrop() {
       }
     };
 
+    const onScroll = () => {
+      isScrolling = true;
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        isScrolling = false;
+      }, 160);
+    };
+
     window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
     start();
 
     return () => {
       cancelAnimationFrame(rafId);
       if (resizeTimer) clearTimeout(resizeTimer);
+      if (scrollTimer) clearTimeout(scrollTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
@@ -522,7 +537,7 @@ export function SunlitWatercolorBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none opacity-85 mix-blend-normal"
+      className="fixed inset-0 z-0 pointer-events-none opacity-85 mix-blend-normal will-change-transform"
     >
       <canvas ref={bgRef} className="absolute inset-0 w-full h-full block" />
       <canvas ref={fgRef} className="absolute inset-0 w-full h-full block" />

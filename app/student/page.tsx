@@ -50,16 +50,19 @@ function StudentPageInner() {
   const handleTabChange = useCallback(
     (nextTab: StudentTab) => {
       setActiveTab(nextTab);
-      const params = new URLSearchParams(searchParams.toString());
-      if (nextTab === 'dashboard') {
-        params.delete('tab');
-      } else {
-        params.set('tab', nextTab);
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (nextTab === 'dashboard') {
+          params.delete('tab');
+        } else {
+          params.set('tab', nextTab);
+        }
+        const query = params.toString();
+        const nextUrl = query ? `${pathname}?${query}` : pathname;
+        window.history.replaceState(null, '', nextUrl);
       }
-      const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     },
-    [pathname, router, searchParams]
+    [pathname]
   );
 
   if (!isMounted) {

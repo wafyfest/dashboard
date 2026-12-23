@@ -227,6 +227,8 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     festService.getLeaderboard()
   );
 
+  const snapshotFetchedRef = React.useRef(false);
+
   useEffect(() => {
     let isMounted = true;
     festService.fetchServerLeaderboard().then(data => {
@@ -234,13 +236,16 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         setServerLeaderboard(data);
       }
     });
-    const hasMissingNames = festService
-      .getResults()
-      .some(r => r.published && r.chest_no && !r.student_name);
-    if (hasMissingNames) {
-      festService.fetchPublicSnapshotResults().then(ok => {
-        if (isMounted && ok) triggerRefresh();
-      });
+    if (!snapshotFetchedRef.current) {
+      const hasMissingNames = festService
+        .getResults()
+        .some(r => r.published && r.chest_no && !r.student_name);
+      if (hasMissingNames) {
+        snapshotFetchedRef.current = true;
+        festService.fetchPublicSnapshotResults().then(ok => {
+          if (isMounted && ok) triggerRefresh();
+        });
+      }
     }
     return () => {
       isMounted = false;
@@ -1183,14 +1188,13 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         </section>
       )}
 
-      {/* ── Active Tab View with Reduced-Motion-Safe Transitions ── */}
-      <AnimatePresence mode="wait">
+      {/* ── Active Tab View ── */}
+      <div>
         <motion.div
           key={activeTab}
-          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
+          transition={{ duration: 0.12, ease: 'easeOut' }}
         >
           {activeTab === 'dashboard' && (
             <StudentDashboardTab
@@ -1492,7 +1496,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
             </div>
           )}
         </motion.div>
-      </AnimatePresence>
+      </div>
 
       {/* ── Sticky Mobile Bottom Navigation Bar ── */}
       <StudentBottomNav
