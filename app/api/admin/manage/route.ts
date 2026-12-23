@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireServerRole } from '@/lib/serverAuth';
 import { assertStageControllerAccess } from '@/lib/stageSession';
 import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
@@ -495,6 +496,8 @@ export async function POST(req: NextRequest) {
         .select()
         .single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      revalidateTag('public-announcements', { expire: 0 });
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true, data });
     }
 
@@ -503,6 +506,8 @@ export async function POST(req: NextRequest) {
       if (!id) return NextResponse.json({ error: 'Valid announcement id is required.' }, { status: 400 });
       const { error } = await auth.db.from('announcements').delete().eq('id', id);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      revalidateTag('public-announcements', { expire: 0 });
+      revalidateTag('public-snapshot', { expire: 0 });
       return NextResponse.json({ success: true });
     }
 

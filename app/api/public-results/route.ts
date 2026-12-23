@@ -8,7 +8,7 @@ export async function GET() {
     const payload = await getPublicResultsPayload();
     return NextResponse.json(payload, {
       headers: {
-        'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       },
     });
   } catch (err: unknown) {

@@ -804,7 +804,7 @@ const getCachedPublicResults = unstable_cache(
     };
   },
   ['public-results-center-v1'],
-  { revalidate: 15, tags: ['public-snapshot'] }
+  { revalidate: 60, tags: ['public-snapshot'] }
 );
 
 export async function getPublicResultsPayload(): Promise<PublicResultsPayload> {

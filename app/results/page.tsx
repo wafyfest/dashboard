@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { getPublicResultsPayload } from '@/lib/server/publicResultsData';
 import { PublicResultsClient } from '@/components/fest/results/PublicResultsClient';
 
-export const revalidate = 30;
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: 'Live Public Results & Point Table',

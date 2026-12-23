@@ -6776,6 +6776,26 @@ class FestService {
   }
 
   public async fetchAllAnnouncements(): Promise<Announcement[]> {
+    if (this.isClient) {
+      try {
+        const res = await fetch('/api/announcements');
+        if (res.ok) {
+          const json = await res.json();
+          const data = Array.isArray(json?.announcements) ? json.announcements : null;
+          if (data) {
+            this.setStorage('announcements', data);
+            try {
+              window.localStorage.setItem('wsf_announcements', JSON.stringify(data));
+            } catch (e) { }
+            return data;
+          }
+        }
+      } catch (err) {
+        console.warn('Error fetching announcements from API:', err);
+      }
+      return this.getAnnouncements();
+    }
+
     if (supabase) {
       try {
         const { data, error } = await supabase
@@ -6785,11 +6805,6 @@ class FestService {
 
         if (!error && data) {
           this.setStorage('announcements', data);
-          if (this.isClient) {
-            try {
-              window.localStorage.setItem('wsf_announcements', JSON.stringify(data));
-            } catch (e) { }
-          }
           return data;
         }
       } catch (err) {

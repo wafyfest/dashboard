@@ -243,7 +243,7 @@ const getCachedPublicSnapshot = unstable_cache(
     };
   },
   ['public-snapshot-v2'],
-  { revalidate: 15, tags: ['public-snapshot'] }
+  { revalidate: 60, tags: ['public-snapshot'] }
 );
 
 export async function GET() {
@@ -251,7 +251,7 @@ export async function GET() {
     const data = await getCachedPublicSnapshot();
     return NextResponse.json(data, {
       headers: {
-        'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       },
     });
   } catch (err: unknown) {

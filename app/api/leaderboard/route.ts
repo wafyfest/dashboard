@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
+import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { LeaderboardEntry, College, Item, Result } from '@/lib/types/fest';
 import { computeChampionshipStandings, getPointTableMode } from '@/lib/utils/championshipStandings';
 
 export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  try {
+const getCachedLeaderboard = unstable_cache(
+  async () => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
     const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
@@ -17,10 +17,7 @@ export async function GET() {
         : publicKey;
 
     if (!supabaseUrl || !supabaseKey) {
-      return NextResponse.json(
-        { success: false, error: 'Database credentials not configured' },
-        { status: 500 }
-      );
+      throw new Error('Database credentials not configured');
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey, {
@@ -48,13 +45,7 @@ export async function GET() {
 
     if (collegesRes.error || resultsRes.error || eventsRes.error) {
       const dbError = collegesRes.error || resultsRes.error || eventsRes.error;
-      return NextResponse.json(
-        {
-          success: false,
-          error: dbError?.message || 'Database error computing leaderboard',
-        },
-        { status: 500 }
-      );
+      throw new Error(dbError?.message || 'Database error computing leaderboard');
     }
 
     const settings = settingsRes.data as {
@@ -69,24 +60,17 @@ export async function GET() {
       Boolean(settings?.point_table_locked) || hiddenSections.includes('overall');
 
     if (isLocked) {
-      return NextResponse.json(
-        {
-          success: true,
-          source: 'championship_percentage',
-          tableMode,
-          locked: true,
-          pointTableLocked: Boolean(settings?.point_table_locked),
-          hiddenSections,
-          data: [],
-          count: 0,
-          generated_at: new Date().toISOString(),
-        },
-        {
-          headers: {
-            'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
-          },
-        }
-      );
+      return {
+        success: true,
+        source: 'championship_percentage',
+        tableMode,
+        locked: true,
+        pointTableLocked: Boolean(settings?.point_table_locked),
+        hiddenSections,
+        data: [] as LeaderboardEntry[],
+        count: 0,
+        generated_at: new Date().toISOString(),
+      };
     }
 
     const colleges = (collegesRes.data || []).map((c: any) => ({
@@ -129,24 +113,30 @@ export async function GET() {
       total_medals: s.totalMedals,
     }));
 
-    return NextResponse.json(
-      {
-        success: true,
-        source: 'championship_percentage',
-        tableMode,
-        locked: false,
-        pointTableLocked: Boolean(settings?.point_table_locked),
-        hiddenSections,
-        data: formatted,
-        count: formatted.length,
-        generated_at: new Date().toISOString(),
+    return {
+      success: true,
+      source: 'championship_percentage',
+      tableMode,
+      locked: false,
+      pointTableLocked: Boolean(settings?.point_table_locked),
+      hiddenSections,
+      data: formatted,
+      count: formatted.length,
+      generated_at: new Date().toISOString(),
+    };
+  },
+  ['public-leaderboard-v1'],
+  { revalidate: 60, tags: ['public-snapshot'] }
+);
+
+export async function GET() {
+  try {
+    const payload = await getCachedLeaderboard();
+    return NextResponse.json(payload, {
+      headers: {
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       },
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
-        },
-      }
-    );
+    });
   } catch (err: any) {
     console.error('[API /api/leaderboard] Error:', err);
     return NextResponse.json(
