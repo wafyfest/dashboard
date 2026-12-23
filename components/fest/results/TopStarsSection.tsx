@@ -145,13 +145,11 @@ export function TopStarsSection({
 
       for (let i = 0; i < scorerCards.length; i += 3) {
         const chunk = scorerCards.slice(i, i + 3);
-        const arranged =
-          i === 0 && chunk.length === 3 ? [chunk[1], chunk[0], chunk[2]] : chunk;
         out.push({
           id: `scorers-${i}`,
           title: 'Top Individual Champions',
           subtitle: 'Top 6 individual scorers across published events',
-          items: arranged,
+          items: chunk,
         });
       }
     }
@@ -279,35 +277,15 @@ export function TopStarsSection({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: direction > 0 ? -40 : 40 }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                className={`grid grid-cols-1 gap-6 max-w-5xl mx-auto pt-7 pb-2 ${safeIdx === 0 && currentSlide.items[0]?.kind === 'scorer'
-                  ? 'items-end'
-                  : 'items-stretch'
-                  } ${currentSlide.items.length === 3
+                className={`grid grid-cols-1 gap-6 items-stretch max-w-5xl mx-auto pt-7 pb-2 ${currentSlide.items.length === 3
                     ? 'md:grid-cols-3'
                     : currentSlide.items.length === 2
                       ? 'md:grid-cols-2 max-w-2xl'
                       : 'md:grid-cols-1 max-w-xs'
                   }`}
               >
-                {currentSlide.items.map((star, idx) => {
-                  const isFirstPodiumSlide =
-                    safeIdx === 0 &&
-                    star.kind === 'scorer' &&
-                    currentSlide.items.length === 3;
-                  const isElevatedCenter = isFirstPodiumSlide && idx === 1;
-                  const palette = isFirstPodiumSlide
-                    ? idx === 1
-                      ? FRAME_PALETTES[0]
-                      : idx === 0
-                        ? FRAME_PALETTES[1]
-                        : FRAME_PALETTES[2]
-                    : FRAME_PALETTES[1];
-                  const highlightRing =
-                    star.rank === 1
-                      ? 'border-2 border-[#D97706] shadow-[0_24px_52px_rgba(180,83,9,0.28)]'
-                      : star.rank === 2 || star.rank === 3
-                        ? 'border border-[#9A5B13]/60 shadow-[0_20px_42px_rgba(45,27,6,0.24)]'
-                        : 'border border-[#5C3811]/35 shadow-[0_16px_36px_rgba(45,27,6,0.18)]';
+                {currentSlide.items.map((star) => {
+                  const palette = FRAME_PALETTES[1];
                   const isSelected = selectedKey === star.key;
 
                   return (
@@ -320,13 +298,9 @@ export function TopStarsSection({
                           : undefined
                       }
                       style={{ backgroundColor: palette.frameBg }}
-                      className={`group relative w-full max-w-[300px] mx-auto rounded-[1.5rem] p-4 sm:p-5 pb-5 text-left transition-transform duration-300 ${highlightRing} ${star.wins && star.wins.length > 0
-                        ? isElevatedCenter
-                          ? 'cursor-pointer md:-translate-y-3 hover:-translate-y-1.5 md:hover:-translate-y-4.5'
-                          : 'cursor-pointer hover:-translate-y-1.5'
-                        : isElevatedCenter
-                          ? 'cursor-default md:-translate-y-3'
-                          : 'cursor-default'
+                      className={`group relative w-full max-w-[300px] mx-auto rounded-[1.5rem] p-4 sm:p-5 pb-5 text-left border border-[#5C3811]/35 shadow-[0_16px_36px_rgba(45,27,6,0.18)] transition-transform duration-300 ${star.wins && star.wins.length > 0
+                        ? 'cursor-pointer hover:-translate-y-1.5'
+                        : 'cursor-default'
                         }`}
                     >
                       {/* Top-Left Corner Sticker: Floating Logo Without Background */}
