@@ -33,6 +33,61 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
   const [portalOpen, setPortalOpen] = useState(false);
   const [vibeOpen, setVibeOpen] = useState(false);
   const [brochureOpen, setBrochureOpen] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+
+  const handleDownloadBrochure = async () => {
+    if (downloadProgress !== null) return;
+    setDownloadProgress(5);
+    try {
+      const res = await fetch('/Brochure.pdf');
+      if (!res.ok) throw new Error('Download failed');
+
+      const total = Number(res.headers.get('content-length') || 0);
+      const reader = res.body?.getReader();
+
+      if (!reader) {
+        const blob = await res.blob();
+        setDownloadProgress(100);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Wafy-State-Arts-Fest-2026-Brochure.pdf';
+        a.click();
+        URL.revokeObjectURL(url);
+        setTimeout(() => setDownloadProgress(null), 900);
+        return;
+      }
+
+      const chunks: BlobPart[] = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.length;
+          if (total > 0) {
+            setDownloadProgress(Math.min(99, Math.round((received / total) * 100)));
+          } else {
+            setDownloadProgress((prev) => Math.min(95, (prev ?? 10) + 12));
+          }
+        }
+      }
+
+      setDownloadProgress(100);
+      const blob = new Blob(chunks, { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Wafy-State-Arts-Fest-2026-Brochure.pdf';
+      a.click();
+      URL.revokeObjectURL(url);
+      setTimeout(() => setDownloadProgress(null), 900);
+    } catch {
+      setDownloadProgress(null);
+      window.open('/Brochure.pdf', '_blank');
+    }
+  };
 
   const pathname = usePathname();
   const isHome = pathname === '/';
@@ -387,14 +442,19 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
             </div>
 
             <div className="flex items-center gap-2">
-              <a
-                href="/Brochure.pdf"
-                download="Wafy-State-Arts-Fest-2026-Brochure.pdf"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm"
+              <button
+                type="button"
+                onClick={handleDownloadBrochure}
+                disabled={downloadProgress !== null}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-80 text-white text-xs font-extrabold shadow-sm cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download PDF</span>
-              </a>
+                <span>
+                  {downloadProgress !== null
+                    ? `Downloading ${downloadProgress}%`
+                    : 'Download PDF'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setBrochureOpen(false)}
@@ -406,9 +466,18 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
             </div>
           </div>
 
+          {downloadProgress !== null && (
+            <div className="w-full h-1.5 bg-slate-800">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all duration-150"
+                style={{ width: `${downloadProgress}%` }}
+              />
+            </div>
+          )}
+
           <div className="flex-1 w-full bg-slate-900">
             <iframe
-              src="/Brochure.pdf"
+              src="/Brochure.pdf#view=FitH"
               title="Wafy State Arts Fest 2026 Brochure"
               className="w-full h-full border-0"
             />
