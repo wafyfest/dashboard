@@ -79,11 +79,19 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Photo not found' }, { status: 404 });
   }
 
-  // Fetch 400px thumbnail from Google Drive CDN (fast & lightweight)
-  const urls = [
-    `https://lh3.googleusercontent.com/d/${fileId}=w400`,
-    `https://drive.google.com/uc?export=view&id=${fileId}`,
-  ];
+  const isHd = req.nextUrl.searchParams.get('hd') === '1';
+
+  // Fetch full-resolution (s0) or high-res (w1200) image from Google Drive CDN
+  const urls = isHd
+    ? [
+        `https://lh3.googleusercontent.com/d/${fileId}=s0`,
+        `https://lh3.googleusercontent.com/d/${fileId}=w1600`,
+        `https://drive.google.com/uc?export=view&id=${fileId}`,
+      ]
+    : [
+        `https://lh3.googleusercontent.com/d/${fileId}=w1200`,
+        `https://drive.google.com/uc?export=view&id=${fileId}`,
+      ];
 
   for (const targetUrl of urls) {
     try {

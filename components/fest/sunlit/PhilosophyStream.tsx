@@ -283,9 +283,8 @@ export function PhilosophyStream() {
               className="absolute z-30 will-change-transform flex items-center justify-center"
               style={{ left: '50%', top: '0%', transform: 'translate(-50%, -58%)' }}
             >
-              <div className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#FFFDF5]/35 blur-md pointer-events-none" />
               <AppuppanTaadi3D
-                hairCount={700}
+                hairCount={1800}
                 cameraDistance={26}
                 autoRotateSpeed={0.008}
                 className="w-32 h-36 sm:w-44 sm:h-48"

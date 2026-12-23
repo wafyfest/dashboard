@@ -3,37 +3,238 @@
 @import "shadcn/tailwind.css";
 
 /* ─── Local Mokoko Font Family (public/fonts) ───────────────────────────── */
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoTh.otf') format('opentype'); font-weight: 100; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoThIt.otf') format('opentype'); font-weight: 100; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoLt.otf') format('opentype'); font-weight: 300; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoLtIt.otf') format('opentype'); font-weight: 300; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoRg.otf') format('opentype'); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoIt.otf') format('opentype'); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoMd.otf') format('opentype'); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoMdIt.otf') format('opentype'); font-weight: 500; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBd.otf') format('opentype'); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBdIt.otf') format('opentype'); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoXBd.otf') format('opentype'); font-weight: 800; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoXBdIt.otf') format('opentype'); font-weight: 800; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBlk.otf') format('opentype'); font-weight: 900; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Mokoko'; src: url('/fonts/MokokoBlkIt.otf') format('opentype'); font-weight: 900; font-style: italic; font-display: swap; }
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoTh.otf') format('opentype');
+  font-weight: 100;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoThIt.otf') format('opentype');
+  font-weight: 100;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoLt.otf') format('opentype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoLtIt.otf') format('opentype');
+  font-weight: 300;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoRg.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoIt.otf') format('opentype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoMd.otf') format('opentype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoMdIt.otf') format('opentype');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoBd.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoBdIt.otf') format('opentype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoXBd.otf') format('opentype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoXBdIt.otf') format('opentype');
+  font-weight: 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoBlk.otf') format('opentype');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Mokoko';
+  src: url('/fonts/MokokoBlkIt.otf') format('opentype');
+  font-weight: 900;
+  font-style: italic;
+  font-display: swap;
+}
 
 /* ─── Local Muller Font Family (public/fonts — Secondary) ──────────────── */
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERTHIN.TTF') format('truetype'); font-weight: 100; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERTHINITALIC.TTF') format('truetype'); font-weight: 100; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERULTRALIGHT.TTF') format('truetype'); font-weight: 200; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERULTRALIGHTITALIC.TTF') format('truetype'); font-weight: 200; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERLIGHT.TTF') format('truetype'); font-weight: 300; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERLIGHTITALIC.TTF') format('truetype'); font-weight: 300; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERREGULAR.TTF') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERREGULARITALIC.TTF') format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERMEDIUM.TTF') format('truetype'); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERMEDIUMITALIC.TTF') format('truetype'); font-weight: 500; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERBOLD.TTF') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERBOLDITALIC.TTF') format('truetype'); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLEREXTRABOLD.TTF') format('truetype'); font-weight: 800; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERBLACK.TTF') format('truetype'); font-weight: 900; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Muller'; src: url('/fonts/MULLERBLACKITALIC.TTF') format('truetype'); font-weight: 900; font-style: italic; font-display: swap; }
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERTHIN.TTF') format('truetype');
+  font-weight: 100;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERTHINITALIC.TTF') format('truetype');
+  font-weight: 100;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERULTRALIGHT.TTF') format('truetype');
+  font-weight: 200;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERULTRALIGHTITALIC.TTF') format('truetype');
+  font-weight: 200;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERLIGHT.TTF') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERLIGHTITALIC.TTF') format('truetype');
+  font-weight: 300;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERREGULAR.TTF') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERREGULARITALIC.TTF') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERMEDIUM.TTF') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERMEDIUMITALIC.TTF') format('truetype');
+  font-weight: 500;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERBOLD.TTF') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERBOLDITALIC.TTF') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLEREXTRABOLD.TTF') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERBLACK.TTF') format('truetype');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Muller';
+  src: url('/fonts/MULLERBLACKITALIC.TTF') format('truetype');
+  font-weight: 900;
+  font-style: italic;
+  font-display: swap;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -94,9 +295,15 @@
   --animate-ticker: ticker 28s linear infinite;
 
   @keyframes ticker {
-    0% { transform: translateX(0); }
-    100% { transform: translateX(-50%); }
+    0% {
+      transform: translateX(0);
+    }
+
+    100% {
+      transform: translateX(-50%);
+    }
   }
+
   --radius-xl: 0.75rem;
   --radius-2xl: 1rem;
 }
@@ -154,19 +361,28 @@
   /* ─── LIGHT BACKGROUNDS ─────────────────────────────────────────────
      Increased surface opacity to give cleaner contrast from page bg
   ── */
-  --bg-page: #F4F4F5;             /* zinc-100 — slightly deeper than #FAFAFA for more contrast */
-  --bg-surface: rgba(255, 255, 255, 0.95);  /* near-opaque white — crisp card separation */
-  --bg-subtle: rgba(244, 244, 245, 0.95);   /* zinc-100 — clearly distinct from surface */
-  --bg-elevated: rgba(255, 255, 255, 1.00); /* full white — maximum elevation clarity */
-  --bg-hover: rgba(228, 228, 231, 0.90);    /* zinc-200 tint — visible hover state */
-  --bg-active: rgba(212, 212, 216, 0.95);   /* zinc-300 — pressed / active state */
+  --bg-page: #F4F4F5;
+  /* zinc-100 — slightly deeper than #FAFAFA for more contrast */
+  --bg-surface: rgba(255, 255, 255, 0.95);
+  /* near-opaque white — crisp card separation */
+  --bg-subtle: rgba(244, 244, 245, 0.95);
+  /* zinc-100 — clearly distinct from surface */
+  --bg-elevated: rgba(255, 255, 255, 1.00);
+  /* full white — maximum elevation clarity */
+  --bg-hover: rgba(228, 228, 231, 0.90);
+  /* zinc-200 tint — visible hover state */
+  --bg-active: rgba(212, 212, 216, 0.95);
+  /* zinc-300 — pressed / active state */
 
   /* ─── LIGHT BORDERS — boosted opacity for visibility ───────────────
      Subtle borders need to be clearly visible in light mode
   ── */
-  --border-subtle: rgba(161, 161, 170, 0.50);  /* zinc-400 at 50% — visible on white */
-  --border-medium: rgba(113, 113, 122, 0.55);  /* zinc-500 at 55% */
-  --border-strong: rgba(63, 63, 70, 0.70);     /* zinc-700 at 70% */
+  --border-subtle: rgba(161, 161, 170, 0.50);
+  /* zinc-400 at 50% — visible on white */
+  --border-medium: rgba(113, 113, 122, 0.55);
+  /* zinc-500 at 55% */
+  --border-strong: rgba(63, 63, 70, 0.70);
+  /* zinc-700 at 70% */
   --glass-border: rgba(255, 255, 255, 0.90);
 
   /* ─── LIGHT TEXT TOKENS ─────────────────────────────────────────────
@@ -233,18 +449,26 @@
   /* ─── DARK SURFACES — increased opacity / lightness for layer clarity ──
      Each elevation step must be clearly distinct from the one below it.
   ── */
-  --bg-surface: rgba(22, 22, 22, 0.90);     /* neutral-900 ish — clearly above black */
-  --bg-subtle: rgba(14, 14, 14, 0.90);      /* slightly darker — sidebar / sub-panels */
-  --bg-elevated: rgba(32, 32, 32, 0.95);    /* modals, dropdowns, popovers */
-  --bg-hover: rgba(42, 42, 42, 0.90);       /* hover state — clearly distinct */
-  --bg-active: rgba(55, 55, 55, 0.95);      /* pressed / active state */
+  --bg-surface: rgba(22, 22, 22, 0.90);
+  /* neutral-900 ish — clearly above black */
+  --bg-subtle: rgba(14, 14, 14, 0.90);
+  /* slightly darker — sidebar / sub-panels */
+  --bg-elevated: rgba(32, 32, 32, 0.95);
+  /* modals, dropdowns, popovers */
+  --bg-hover: rgba(42, 42, 42, 0.90);
+  /* hover state — clearly distinct */
+  --bg-active: rgba(55, 55, 55, 0.95);
+  /* pressed / active state */
 
   /* ─── DARK BORDERS — boosted opacity for real visibility ────────────
      Borders at 10% white are almost invisible; boosting to 15–22%
   ── */
-  --border-subtle: rgba(255, 255, 255, 0.14);  /* 14% — visible hairline */
-  --border-medium: rgba(255, 255, 255, 0.22);  /* 22% — standard border */
-  --border-strong: rgba(255, 255, 255, 0.35);  /* 35% — emphasis border */
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  /* 14% — visible hairline */
+  --border-medium: rgba(255, 255, 255, 0.22);
+  /* 22% — standard border */
+  --border-strong: rgba(255, 255, 255, 0.35);
+  /* 35% — emphasis border */
   --glass-border: rgba(255, 255, 255, 0.18);
 
   /* ─── DARK TEXT TOKENS — All verified WCAG AA / AAA ────────────────
@@ -350,7 +574,12 @@ body {
 }
 
 /* Explicit Navigation, Headings & Brand Elements Hierarchy */
-h1, h2, h3, h4, h5, h6,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
 .font-heading {
   font-family: var(--font-heading) !important;
   letter-spacing: -0.02em;
@@ -378,7 +607,12 @@ button.btn-nav {
   letter-spacing: -0.015em;
 }
 
-code, kbd, samp, pre, .font-mono, .tabular-nums {
+code,
+kbd,
+samp,
+pre,
+.font-mono,
+.tabular-nums {
   font-family: var(--font-mono) !important;
   font-variant-numeric: tabular-nums lining-nums;
 }
@@ -443,9 +677,9 @@ code, kbd, samp, pre, .font-mono, .tabular-nums {
   backdrop-filter: blur(18px) saturate(180%);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-              border-color 0.2s ease,
-              background-color 0.2s ease;
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .glass-card-interactive:hover {
@@ -805,6 +1039,7 @@ select optgroup {
   border-color: rgba(59, 130, 246, 0.28);
   color: #1e3a8a;
 }
+
 .dark .alert-box-info {
   background-color: rgba(59, 130, 246, 0.12);
   border-color: rgba(59, 130, 246, 0.32);
@@ -816,6 +1051,7 @@ select optgroup {
   border-color: rgba(245, 158, 11, 0.32);
   color: #78350f;
 }
+
 .dark .alert-box-warning {
   background-color: rgba(245, 158, 11, 0.15);
   border-color: rgba(245, 158, 11, 0.35);
@@ -828,6 +1064,7 @@ select optgroup {
   border-color: rgba(244, 63, 94, 0.32);
   color: #881337;
 }
+
 .dark .alert-box-error,
 .dark .alert-box-destructive {
   background-color: rgba(244, 63, 94, 0.14);
@@ -840,6 +1077,7 @@ select optgroup {
   border-color: rgba(16, 185, 129, 0.32);
   color: #064e3b;
 }
+
 .dark .alert-box-success {
   background-color: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.35);
@@ -896,7 +1134,12 @@ textarea:focus {
 
 /* ─── Print Overrides ───────────────────────────────────────────────── */
 @media print {
-  body, .bg-white, .glass-panel, .glass-card, .shadow-card {
+
+  body,
+  .bg-white,
+  .glass-panel,
+  .glass-card,
+  .shadow-card {
     background: #FFFFFF !important;
     background-image: none !important;
     color: #000000 !important;
@@ -1024,9 +1267,20 @@ textarea:focus {
 }
 
 @keyframes indeterminate {
-  0% { transform: translateX(-100%); width: 40%; }
-  50% { transform: translateX(50%); width: 60%; }
-  100% { transform: translateX(200%); width: 40%; }
+  0% {
+    transform: translateX(-100%);
+    width: 40%;
+  }
+
+  50% {
+    transform: translateX(50%);
+    width: 60%;
+  }
+
+  100% {
+    transform: translateX(200%);
+    width: 40%;
+  }
 }
 
 .animate-indeterminate {
@@ -1036,54 +1290,123 @@ textarea:focus {
 
 /* ─── Fest Page: Scroll Reveal Keyframes ────────────────────────── */
 @keyframes revealUp {
-  from { opacity: 0; transform: translateY(40px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes revealDown {
-  from { opacity: 0; transform: translateY(-40px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-40px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes revealLeft {
-  from { opacity: 0; transform: translateX(-50px); }
-  to   { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(-50px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @keyframes revealRight {
-  from { opacity: 0; transform: translateX(50px); }
-  to   { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(50px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @keyframes revealScale {
-  from { opacity: 0; transform: scale(0.88); }
-  to   { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes floatOrb {
-  0%, 100% { transform: translateY(0px) translateX(0px); }
-  33%       { transform: translateY(-28px) translateX(14px); }
-  66%       { transform: translateY(14px) translateX(-10px); }
+
+  0%,
+  100% {
+    transform: translateY(0px) translateX(0px);
+  }
+
+  33% {
+    transform: translateY(-28px) translateX(14px);
+  }
+
+  66% {
+    transform: translateY(14px) translateX(-10px);
+  }
 }
 
 @keyframes shimmerLoad {
-  0%   { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
+  0% {
+    background-position: -400px 0;
+  }
+
+  100% {
+    background-position: 400px 0;
+  }
 }
 
 @keyframes drawLine {
-  from { transform: scaleY(0); }
-  to   { transform: scaleY(1); }
+  from {
+    transform: scaleY(0);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
 }
 
 @keyframes pulseDot {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-  50%       { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  }
+
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+  }
 }
 
 @keyframes countUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* ─── Reveal Utility Classes ─────────────────────────────────────────── */
@@ -1099,34 +1422,86 @@ textarea:focus {
   animation-play-state: paused;
 }
 
-.reveal-up.in-view    { animation-name: revealUp;    animation-play-state: running; }
-.reveal-down.in-view  { animation-name: revealDown;  animation-play-state: running; }
-.reveal-left.in-view  { animation-name: revealLeft;  animation-play-state: running; }
-.reveal-right.in-view { animation-name: revealRight; animation-play-state: running; }
-.reveal-scale.in-view { animation-name: revealScale; animation-play-state: running; }
+.reveal-up.in-view {
+  animation-name: revealUp;
+  animation-play-state: running;
+}
+
+.reveal-down.in-view {
+  animation-name: revealDown;
+  animation-play-state: running;
+}
+
+.reveal-left.in-view {
+  animation-name: revealLeft;
+  animation-play-state: running;
+}
+
+.reveal-right.in-view {
+  animation-name: revealRight;
+  animation-play-state: running;
+}
+
+.reveal-scale.in-view {
+  animation-name: revealScale;
+  animation-play-state: running;
+}
 
 /* Stagger delays for child elements */
-.stagger-children > *:nth-child(1)  { animation-delay: 0ms; }
-.stagger-children > *:nth-child(2)  { animation-delay: 100ms; }
-.stagger-children > *:nth-child(3)  { animation-delay: 200ms; }
-.stagger-children > *:nth-child(4)  { animation-delay: 300ms; }
-.stagger-children > *:nth-child(5)  { animation-delay: 400ms; }
-.stagger-children > *:nth-child(6)  { animation-delay: 500ms; }
-.stagger-children > *:nth-child(7)  { animation-delay: 600ms; }
-.stagger-children > *:nth-child(8)  { animation-delay: 700ms; }
-.stagger-children > *:nth-child(9)  { animation-delay: 800ms; }
-.stagger-children > *:nth-child(10) { animation-delay: 900ms; }
-.stagger-children > *:nth-child(11) { animation-delay: 1000ms; }
-.stagger-children > *:nth-child(12) { animation-delay: 1100ms; }
+.stagger-children>*:nth-child(1) {
+  animation-delay: 0ms;
+}
+
+.stagger-children>*:nth-child(2) {
+  animation-delay: 100ms;
+}
+
+.stagger-children>*:nth-child(3) {
+  animation-delay: 200ms;
+}
+
+.stagger-children>*:nth-child(4) {
+  animation-delay: 300ms;
+}
+
+.stagger-children>*:nth-child(5) {
+  animation-delay: 400ms;
+}
+
+.stagger-children>*:nth-child(6) {
+  animation-delay: 500ms;
+}
+
+.stagger-children>*:nth-child(7) {
+  animation-delay: 600ms;
+}
+
+.stagger-children>*:nth-child(8) {
+  animation-delay: 700ms;
+}
+
+.stagger-children>*:nth-child(9) {
+  animation-delay: 800ms;
+}
+
+.stagger-children>*:nth-child(10) {
+  animation-delay: 900ms;
+}
+
+.stagger-children>*:nth-child(11) {
+  animation-delay: 1000ms;
+}
+
+.stagger-children>*:nth-child(12) {
+  animation-delay: 1100ms;
+}
 
 /* Shimmer skeleton */
 .shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--bg-subtle) 25%,
-    var(--bg-hover)  50%,
-    var(--bg-subtle) 75%
-  );
+  background: linear-gradient(90deg,
+      var(--bg-subtle) 25%,
+      var(--bg-hover) 50%,
+      var(--bg-subtle) 75%);
   background-size: 400px 100%;
   animation: shimmerLoad 1.4s infinite linear;
 }
@@ -1143,7 +1518,10 @@ textarea:focus {
   animation: drawLine 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   animation-play-state: paused;
 }
-.draw-line.in-view { animation-play-state: running; }
+
+.draw-line.in-view {
+  animation-play-state: running;
+}
 
 /* Pulse dot for 14th edition */
 .pulse-dot {
@@ -1156,11 +1534,20 @@ textarea:focus {
   animation: countUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   animation-play-state: paused;
 }
-.count-up.in-view { animation-play-state: running; }
+
+.count-up.in-view {
+  animation-play-state: running;
+}
 
 /* ─── Wafy Arts Fest Typography, Focus & Animation ──────────────────── */
-.f-sans { font-family: var(--f-font); }
-.f-kufi { font-family: var(--f-kufi); font-variant-numeric: lining-nums; }
+.f-sans {
+  font-family: var(--f-font);
+}
+
+.f-kufi {
+  font-family: var(--f-kufi);
+  font-variant-numeric: lining-nums;
+}
 
 .f-focus:focus-visible {
   outline: 2px solid var(--f-saffron);
@@ -1169,17 +1556,30 @@ textarea:focus {
 
 /* One orchestrated moment: the hero loads in, nothing else on the page animates by itself. */
 @keyframes f-rise {
-  from { opacity: 0; transform: translateY(20px); }
-  to   { opacity: 1; transform: none; }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
+
 .f-rise {
   animation: f-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   animation-delay: var(--d, 0ms);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .f-rise { animation: none; }
-  html { scroll-behavior: auto; }
+  .f-rise {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* ─── Wafy Arts Fest Continuous Architecture & Surfaces ────────────── */
@@ -1249,9 +1649,12 @@ textarea:focus {
 }
 
 @keyframes pulseDotSaffron {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7), 0 0 8px var(--f-saffron);
   }
+
   50% {
     box-shadow: 0 0 0 6px rgba(245, 158, 11, 0), 0 0 14px var(--f-saffron);
   }
@@ -1280,9 +1683,12 @@ textarea:focus {
 }
 
 @keyframes pulseDotSky {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7), 0 0 8px #0ea5e9;
   }
+
   50% {
     box-shadow: 0 0 0 6px rgba(14, 165, 233, 0), 0 0 14px #0ea5e9;
   }
@@ -1366,18 +1772,24 @@ textarea:focus {
 }
 
 @keyframes gentle-sway {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: rotate(-3.2deg) translate3d(0, 0, 0);
   }
+
   50% {
     transform: rotate(3.6deg) translate3d(8px, -7px, 0);
   }
 }
 
 @keyframes gentle-sway-reverse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: rotate(2.8deg) translate3d(0, 0, 0);
   }
+
   50% {
     transform: rotate(-3.4deg) translate3d(-8px, 6px, 0);
   }
@@ -1440,6 +1852,7 @@ textarea:focus {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

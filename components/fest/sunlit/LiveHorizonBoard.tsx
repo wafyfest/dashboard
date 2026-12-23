@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Search, Trophy, Loader2, Award, User, CalendarCheck2 } from 'lucide-react';
+import Link from 'next/link';
+import { Search, Trophy, Loader2, Award, User, CalendarCheck2, ArrowRight } from 'lucide-react';
 import { festService } from '@/lib/services/festService';
 import type { LeaderboardEntry } from '@/lib/types/fest';
 
@@ -240,9 +241,18 @@ export function LiveHorizonBoard({
                   </p>
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13] whitespace-nowrap shrink-0">
-                Current Top 3
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-3 py-1 rounded-full bg-[#FFB800]/25 text-[11px] font-body font-bold uppercase tracking-wider text-[#9A5B13] whitespace-nowrap">
+                  Current Top 3
+                </span>
+                <Link
+                  href="/results"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2D1B06] text-[#FFFDF5] text-[11px] font-body font-bold hover:bg-[#4A2C0A] transition-colors whitespace-nowrap shadow-xs"
+                >
+                  <span>Full Point Table</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-[#FFD23F]" />
+                </Link>
+              </div>
             </div>
 
             {isTableLocked ? (

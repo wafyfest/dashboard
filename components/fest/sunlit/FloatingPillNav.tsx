@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, GraduationCap, LogIn, Camera, Zap, ChevronDown, Gamepad2 } from 'lucide-react';
+import { Menu, X, GraduationCap, LogIn, Camera, Zap, Trophy } from 'lucide-react';
 import { useFest } from '@/lib/context/FestContext';
 
 const NAV_LINKS = [
@@ -24,7 +24,6 @@ function scrollToSection(href: string) {
 export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => void }) {
   const { isAuthenticated, currentRole } = useFest();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [exploreOpen, setExploreOpen] = useState(false);
   const pathname = usePathname();
   const isHome = pathname === '/';
 
@@ -39,7 +38,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
       <div className="max-w-6xl mx-auto flex items-center justify-center">
         <nav
           aria-label="Primary navigation"
-          className="pointer-events-auto w-full flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 py-2.5 rounded-full bg-[#FFF8E7]/75 backdrop-blur-md border border-[#F59E0B]/30 shadow-[0_8px_32px_rgba(146,64,14,0.10)]"
+          className="pointer-events-auto w-full flex items-center justify-between gap-2 sm:gap-4 px-3.5 sm:px-5 py-2.5 rounded-full bg-[#FFF8E7]/88 backdrop-blur-xl border border-[#F59E0B]/35 shadow-[0_10px_34px_rgba(146,64,14,0.12)]"
         >
           {/* Brand Emblem + Title */}
           <Link
@@ -57,7 +56,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
             <img
               src="/images/logo-landscape.svg"
               alt="14th State Wafy Wafiyya Arts Fest"
-              className="h-6 sm:h-7 w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+              className="h-7 sm:h-8 w-auto object-contain transition-transform duration-300 group-hover:scale-[1.02]"
             />
           </Link>
 
@@ -74,7 +73,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
                       e.preventDefault();
                       scrollToSection(link.href);
                     }}
-                    className="px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors"
+                    className="px-3 py-1.5 rounded-full text-xs font-body font-semibold text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20 transition-colors whitespace-nowrap"
                   >
                     {link.label}
                   </a>
@@ -84,7 +83,7 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
                 <Link
                   key={link.href}
                   href={isHash ? `/${link.href}` : link.href}
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-body font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-body font-semibold transition-colors whitespace-nowrap ${
                     pathname === link.href
                       ? 'bg-[#FFB800]/30 text-[#2D1B06]'
                       : 'text-[#5C3811] hover:text-[#2D1B06] hover:bg-[#FFB800]/20'
@@ -126,63 +125,18 @@ export function FloatingPillNav({ onOpenFestMood }: { onOpenFestMood?: () => voi
               </button>
             )}
 
-            {/* Shining Explore Fest Dropdown (Festgram & Head to Swapna Nagari) */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setExploreOpen((prev) => !prev)}
-                className="relative overflow-hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] shadow-[0_6px_22px_rgba(230,46,45,0.42)] hover:shadow-[0_8px_28px_rgba(230,46,45,0.58)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
-                style={{
-                  background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 55%, #FFB800 100%)',
-                }}
-              >
-                <span className="pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_2.4s_infinite] bg-gradient-to-r from-transparent via-white/35 to-transparent" />
-                <span>Explore Fest</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                    exploreOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {exploreOpen && (
-                <div className="absolute right-0 mt-2.5 w-56 rounded-3xl bg-[#FFF8E7]/95 backdrop-blur-xl border border-[#FFB800]/50 shadow-[0_18px_45px_rgba(146,64,14,0.22)] p-2 space-y-1.5 z-50">
-                  <Link
-                    href="/fest-mood"
-                    onClick={() => setExploreOpen(false)}
-                    className="relative overflow-hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-extrabold text-[#FFFDF5] shadow-sm transition-transform hover:scale-[1.02]"
-                    style={{
-                      background: 'linear-gradient(135deg, #059669 0%, #0D9488 100%)',
-                    }}
-                  >
-                    <Zap className="w-4 h-4 fill-amber-300 text-amber-300 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="leading-none">Festgram</p>
-                      <p className="text-[10px] font-medium text-emerald-100 mt-0.5">
-                        Stories, Highlights &amp; Live Cheers
-                      </p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    href="/game"
-                    onClick={() => setExploreOpen(false)}
-                    className="relative overflow-hidden flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-extrabold text-[#FFFDF5] shadow-sm transition-transform hover:scale-[1.02]"
-                    style={{
-                      background: 'linear-gradient(135deg, #E62E2D 0%, #FF8A00 100%)',
-                    }}
-                  >
-                    <Gamepad2 className="w-4 h-4 text-amber-200 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="leading-none">Head to Swapna Nagari</p>
-                      <p className="text-[10px] font-medium text-amber-100 mt-0.5">
-                        Play 3D Runner &amp; Leaderboard
-                      </p>
-                    </div>
-                  </Link>
-                </div>
-              )}
-            </div>
+            {/* Shining Results Button */}
+            <Link
+              href="/results"
+              className="relative overflow-hidden inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs font-body font-extrabold text-[#FFFDF5] shadow-[0_6px_22px_rgba(230,46,45,0.42)] hover:shadow-[0_8px_28px_rgba(230,46,45,0.58)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer"
+              style={{
+                background: 'linear-gradient(135deg, #E62E2D 0%, #FF6B1A 55%, #FFB800 100%)',
+              }}
+            >
+              <span className="pointer-events-none absolute inset-0 -translate-x-full animate-[shimmer_2.4s_infinite] bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+              <Trophy className="w-3.5 h-3.5 text-[#FFFDF5] shrink-0" />
+              <span>Results</span>
+            </Link>
 
             <button
               type="button"

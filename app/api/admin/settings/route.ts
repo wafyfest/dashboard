@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
     revalidateTag('public-snapshot', { expire: 0 });
     revalidateTag('public-metadata', { expire: 0 });
     revalidatePath('/');
+    revalidatePath('/results');
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected server error.';

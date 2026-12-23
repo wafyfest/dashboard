@@ -150,6 +150,7 @@ export async function POST(req: NextRequest) {
 
       revalidateTag('public-snapshot', { expire: 0 });
       revalidatePath('/');
+      revalidatePath('/results');
       return NextResponse.json({ success: true });
     }
 
@@ -177,6 +178,7 @@ export async function POST(req: NextRequest) {
 
       revalidateTag('public-snapshot', { expire: 0 });
       revalidatePath('/');
+      revalidatePath('/results');
       return NextResponse.json({ success: true });
     }
 
