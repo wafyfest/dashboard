@@ -1,11 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import {
   MapPin,
   Navigation,
-  Calendar,
   ExternalLink,
   Globe,
 } from 'lucide-react';
@@ -238,21 +236,6 @@ export function CampusMapSection() {
               <p className="font-body text-sm text-[#4A2C0A] leading-relaxed">
                 {selectedNode.description}
               </p>
-
-              {selectedNode.kind === 'stage' && (
-                <div className="rounded-2xl bg-[#FFFDF5]/85 border border-[#F59E0B]/25 p-4 flex items-center justify-between gap-3">
-                  <div className="text-xs font-body text-[#5C3811]">
-                    Check real-time stage timings and active events on the official schedule.
-                  </div>
-                  <Link
-                    href="/schedule"
-                    className="inline-flex items-center gap-1.5 shrink-0 px-3.5 py-2 rounded-full bg-[#2D1B06] text-[#FFFDF5] text-[11px] font-body font-bold hover:bg-[#4A2C0A] transition-colors"
-                  >
-                    <Calendar className="w-3 h-3" />
-                    <span>Schedule</span>
-                  </Link>
-                </div>
-              )}
             </div>
 
             <div className="mt-6 pt-4 border-t border-[#F59E0B]/20 flex flex-wrap items-center justify-between gap-2 text-xs font-body text-[#5C3811]">

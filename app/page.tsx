@@ -65,7 +65,7 @@ async function getInitialData(): Promise<{
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const [collegesRes, resultsRes, settingsRes, eventsRes, stagesRes, schedulesRes] = await Promise.all([
+    const [collegesRes, resultsRes, settingsRes, eventsRes] = await Promise.all([
       supabase
         .from('colleges')
         .select('id, affl_no, name, short_name, type, place, st_pre_foundation, st_foundation, st_thamheediya, st_aliya')
@@ -83,13 +83,6 @@ async function getInitialData(): Promise<{
         .from('events')
         .select('id, item_id, item_code, name_eng, name_mal, phase, category, mode, point_type, tabulation')
         .order('item_code', { ascending: true }),
-      supabase
-        .from('stages')
-        .select('id, stage_number, name')
-        .order('stage_number', { ascending: true }),
-      supabase
-        .from('schedules')
-        .select('item_id, stage_number, stage_id'),
     ]);
 
     const settings = settingsRes.data as {
@@ -147,18 +140,6 @@ async function getInitialData(): Promise<{
             total_medals: s.totalMedals,
           }));
 
-    const stageRows = !stagesRes.error && Array.isArray(stagesRes.data) ? stagesRes.data : [];
-    const scheduleRows = !schedulesRes.error && Array.isArray(schedulesRes.data) ? schedulesRes.data : [];
-
-    const stageNameByNumber = new Map<number, string>();
-    const stageNameById = new Map<string, string>();
-    stageRows.forEach((s: { id?: string; stage_number?: number; name?: string }) => {
-      if (s.name && s.name.trim()) {
-        if (s.stage_number != null) stageNameByNumber.set(Number(s.stage_number), s.name.trim());
-        if (s.id) stageNameById.set(s.id, s.name.trim());
-      }
-    });
-
     const usedFeaturedNames = new Set<string>();
 
     // Count how many clouds each event name appears in so phase-unique events rank first
@@ -191,21 +172,6 @@ async function getInitialData(): Promise<{
             const onstageCount = onstageItems.length;
             const offstageCount = matched.length - onstageCount;
 
-            // Only map stages from actual on-stage scheduled items
-            const onstageItemIds = new Set(onstageItems.map((ev: Record<string, unknown>) => Number(ev.item_id)));
-            const phaseStageNames = Array.from(
-              new Set(
-                scheduleRows
-                  .filter((sch: { item_id?: number }) => onstageItemIds.has(Number(sch.item_id)))
-                  .map(
-                    (sch: { stage_number?: number | null; stage_id?: string | null }) =>
-                      (sch.stage_number != null ? stageNameByNumber.get(Number(sch.stage_number)) : undefined) ||
-                      (sch.stage_id ? stageNameById.get(sch.stage_id) : undefined)
-                  )
-                  .filter((n): n is string => Boolean(n))
-              )
-            );
-
             // Prioritize: 1) On-stage first, 2) Unique to this division (appears in fewest clouds), 3) Not shown in previous clouds
             const sortedMatched = [...matched].sort((a: Record<string, unknown>, b: Record<string, unknown>) => {
               const aOnstage = String(a.mode || '').toLowerCase() === 'onstage' ? 0 : 1;
@@ -232,10 +198,7 @@ async function getInitialData(): Promise<{
               title: tpl.title,
               malayalam: tpl.malayalam,
               eventCount: matched.length,
-              stageNames:
-                phaseStageNames.length > 0
-                  ? phaseStageNames.slice(0, 3)
-                  : [`${onstageCount} On-Stage`, `${offstageCount} Off-Stage`],
+              stageNames: [`${onstageCount} On-Stage`, `${offstageCount} Off-Stage`],
               featuredEvents,
               description: `${onstageCount} On-Stage • ${offstageCount} Off-Stage — ${tpl.description}`,
               blobShape: tpl.blobShape,
