@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { StudentTab } from '@/components/roles/StudentView';
+import type { PointTableMode } from '@/lib/utils/championshipStandings';
 import { Announcement, Schedule } from '@/lib/types/fest';
 import { getEffectiveScheduleStatus, useCurrentTimeMs } from '@/lib/utils/scheduleStatus';
 import { FestMoodHub } from '@/components/fest/mood/FestMoodHub';
@@ -57,6 +58,7 @@ interface StudentDashboardTabProps {
   topCollegesDisplay: {
     list: any[];
     isLocked?: boolean;
+    tableMode?: PointTableMode;
   };
   userAfflNo?: number;
   publishedResults: any[];
@@ -340,6 +342,15 @@ export function StudentDashboardTab({
     [allSchedules, nowMs]
   );
 
+  const publishedEventCount = useMemo(() => {
+    const ids = new Set<string>();
+    publishedResults.forEach((r) => {
+      const id = r.item_id ?? r.item?.item_id;
+      if (id != null) ids.add(String(id));
+    });
+    return ids.size;
+  }, [publishedResults]);
+
   const nextPersonalEvent = useMemo(() => {
     if (!isLoggedIn || isScheduleLocked || studentSchedules.length === 0) return null;
     const active = studentSchedules
@@ -411,11 +422,11 @@ export function StudentDashboardTab({
           {/* Top Live Fest Pulse Strip */}
           <div className="px-5 py-3.5 border-b border-[var(--sp-border)] bg-[var(--sp-subtle)]/50 flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 text-xs font-heading font-bold text-[var(--sp-ink)]">
-              <span className={`w-2 h-2 rounded-full ${liveStageCount > 0 ? 'bg-[var(--sp-crimson)] animate-pulse' : 'bg-[var(--sp-gold)]'}`} />
-              <span>{liveStageCount > 0 ? `${liveStageCount} Live Stage${liveStageCount > 1 ? 's' : ''} Active` : 'Live Fest Pulse'}</span>
+              <span className={`w-2 h-2 rounded-full ${liveStageCount > 0 ? 'bg-[var(--sp-crimson)] animate-pulse' : 'bg-[var(--sp-emerald)]'}`} />
+              <span>{liveStageCount > 0 ? `${liveStageCount} Live Stage${liveStageCount > 1 ? 's' : ''} Active` : 'Competitions Completed'}</span>
             </div>
             <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-              <span>{publishedResults.length} Results Published</span>
+              <span>{publishedEventCount} Event{publishedEventCount === 1 ? '' : 's'} Published</span>
               {topLeader && (
                 <span className="hidden sm:inline text-[var(--sp-emerald-text)] font-semibold">
                   • Lead: {topLeader.college.code || topLeader.college.short_name} ({topLeader.points} pts)
@@ -494,7 +505,7 @@ export function StudentDashboardTab({
                 <h2 className="text-base sm:text-lg font-heading font-extrabold text-[var(--sp-ink)] leading-snug">
                   {activeAnnouncement.title}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] font-sans leading-relaxed line-clamp-2">
+                <p className="text-xs text-[var(--text-secondary)] font-sans leading-relaxed">
                   {activeAnnouncement.message}
                 </p>
               </div>
@@ -552,14 +563,14 @@ export function StudentDashboardTab({
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[var(--sp-emerald-soft)] text-[var(--sp-emerald-text)] flex items-center justify-center shrink-0">
-                <Radio className="w-4 h-4 animate-pulse" />
+                <Radio className={`w-4 h-4 ${liveStageCount > 0 ? 'animate-pulse' : ''}`} />
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-heading font-bold text-[var(--sp-ink)] group-hover:text-[var(--sp-emerald-text)] transition-colors truncate">
-                  Live Stage Tracking
+                  {liveStageCount > 0 ? 'Live Stage Tracking' : 'Competition Schedule'}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)] font-sans truncate">
-                  Check current venue timings
+                  {liveStageCount > 0 ? 'Check current venue timings' : 'All stage & off-stage rounds completed'}
                 </div>
               </div>
             </div>
@@ -990,11 +1001,12 @@ export function StudentDashboardTab({
                         </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0 space-y-0.5">
+                    <div className="text-right shrink-0">
                       <div className="font-mono font-black text-sm tabular-nums text-[var(--sp-ink)]">
-                        {entry.percentage !== undefined ? `${Number(entry.percentage).toFixed(2)}%` : `${entry.points} pts`}
+                        {topCollegesDisplay.tableMode === 'points'
+                          ? `${entry.points} pts`
+                          : (entry.percentage !== undefined ? `${Number(entry.percentage).toFixed(2)}%` : `${entry.points} pts`)}
                       </div>
-                      <MedalTally gold={entry.gold} silver={entry.silver} bronze={entry.bronze} />
                     </div>
                   </button>
                 );

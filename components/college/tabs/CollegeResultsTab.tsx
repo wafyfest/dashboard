@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { College, Item, Registration, Result, Student, LeaderboardEntry, hasResultPlaceOrGrade } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
-import { computeChampionshipStandings, ChampionshipSection } from '@/lib/utils/championshipStandings';
+import { computeChampionshipStandings, ChampionshipSection, getPointTableMode } from '@/lib/utils/championshipStandings';
 import { findStudentByIdentifier, getCanonicalChestNo } from '@/lib/utils/studentIdentity';
 import { generateCollegeResultsPdf, CollegeResultPdfRow } from '@/lib/utils/collegeResultsPdf';
 import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
@@ -82,11 +82,12 @@ export function CollegeResultsTab({
   const festSettings = festService.getFestSettings();
   const isPointTableLocked = Boolean(festSettings.point_table_locked);
   const hiddenPointSections = festSettings.point_table_hidden_sections || [];
+  const pointTableMode = getPointTableMode(hiddenPointSections);
   const visiblePhaseTabs = useMemo(
     () =>
       (
         [
-          { id: 'overall', label: 'Overall Championship (%)' },
+          { id: 'overall', label: pointTableMode === 'points' ? 'Overall Championship' : 'Overall Championship (%)' },
           { id: 'foundation', label: 'Foundation' },
           { id: 'thamheediyya', label: 'Thamheediyya' },
           { id: 'aliya', label: 'Aliya' },
@@ -94,14 +95,15 @@ export function CollegeResultsTab({
           { id: 'special', label: 'Special Events' },
         ] as const
       ).filter(t => !hiddenPointSections.includes(t.id)),
-    [hiddenPointSections]
+    [hiddenPointSections, pointTableMode]
   );
   const effectivePhaseSection: ChampionshipSection =
     visiblePhaseTabs.some(t => t.id === phaseSection)
       ? phaseSection
       : (visiblePhaseTabs[0]?.id ?? 'overall');
+  const showOverallPercentage = effectivePhaseSection === 'overall' && pointTableMode === 'percentage';
 
-  // Effective Percentage-Based Standings
+  // Effective Standings
   const effectiveStandings = useMemo(() => {
     const resolvedColleges = colleges && colleges.length > 0 ? colleges : festService.getColleges();
     const resolvedResults = allResults && allResults.length > 0 ? allResults : festService.getResults();
@@ -111,6 +113,7 @@ export function CollegeResultsTab({
         items: allItems,
         results: resolvedResults,
         section: effectivePhaseSection,
+        rankingMode: pointTableMode,
       });
     }
     const fb = leaderboard && leaderboard.length > 0 ? leaderboard : festService.getLeaderboard();
@@ -133,7 +136,7 @@ export function CollegeResultsTab({
       offstageMaxMarks: 0,
       offstagePercentage: 0,
     }));
-  }, [colleges, allResults, allItems, effectivePhaseSection, leaderboard]);
+  }, [colleges, allResults, allItems, effectivePhaseSection, leaderboard, pointTableMode]);
 
   // Current College Standing in Leaderboard
   const myCollegeEntry = useMemo(() => {
@@ -495,7 +498,13 @@ export function CollegeResultsTab({
                   <span className="text-[11px] font-mono text-[var(--text-muted)]">
                     {myCollegeEntry.gold}G · {myCollegeEntry.silver}S · {myCollegeEntry.bronze}B
                     {firstPlaceEntry && (
-                      <> · Leader: {firstPlaceEntry.college.short_name || firstPlaceEntry.college.name} ({firstPlaceEntry.percentage.toFixed(2)}%)</>
+                      <> · Leader: {firstPlaceEntry.college.short_name || firstPlaceEntry.college.name} ({
+                        effectivePhaseSection === 'special'
+                          ? `${firstPlaceEntry.totalMedals} Medals`
+                          : showOverallPercentage
+                            ? `${firstPlaceEntry.percentage.toFixed(2)}%`
+                            : `${firstPlaceEntry.points} pts`
+                      })</>
                     )}
                   </span>
                 </div>
@@ -504,11 +513,17 @@ export function CollegeResultsTab({
               <div className="flex items-center gap-3 shrink-0">
                 <div className="text-right">
                   <span className="text-base font-mono font-black text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
-                    {phaseSection === 'special' ? `${myCollegeEntry.totalMedals} Medals` : `${myCollegeEntry.percentage.toFixed(2)}%`}
+                    {effectivePhaseSection === 'special'
+                      ? `${myCollegeEntry.totalMedals} Medals`
+                      : showOverallPercentage
+                        ? `${myCollegeEntry.percentage.toFixed(2)}%`
+                        : `${myCollegeEntry.points} Pts`}
                   </span>
-                  {phaseSection !== 'special' && myCollegeEntry.rank !== 1 && (
+                  {effectivePhaseSection !== 'special' && myCollegeEntry.rank !== 1 && (
                     <span className="text-[10px] text-[var(--text-muted)] block font-mono">
-                      -{pctBehindLeader.toFixed(2)}% from #1
+                      {showOverallPercentage
+                        ? `-${pctBehindLeader.toFixed(2)}% from #1`
+                        : `-${Math.max(0, (firstPlaceEntry?.points || 0) - myCollegeEntry.points)} pts from #1`}
                     </span>
                   )}
                 </div>
@@ -575,21 +590,20 @@ export function CollegeResultsTab({
                     <TableRow className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60">
                       <TableHead className="w-16 text-center font-heading font-semibold py-2.5">Rank</TableHead>
                       <TableHead className="min-w-[240px] font-heading font-semibold py-2.5">College / Institution</TableHead>
-                      <TableHead className="w-24 text-center font-heading font-semibold py-2.5">Type</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Gold</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Silver</TableHead>
-                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">Bronze</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">1st</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">2nd</TableHead>
+                      <TableHead className="w-20 text-center font-heading font-semibold py-2.5">3rd</TableHead>
                       <TableHead className="w-24 text-center font-heading font-semibold py-2.5">Medals</TableHead>
-                      <TableHead className="w-24 text-right font-heading font-semibold py-2.5">On-Stage</TableHead>
-                      <TableHead className="w-24 text-right font-heading font-semibold py-2.5">Off-Stage</TableHead>
-                      <TableHead className="w-28 text-right font-heading font-semibold py-2.5 pr-5">Percentage</TableHead>
+                      <TableHead className="w-28 text-right font-heading font-semibold py-2.5 pr-5">
+                        {showOverallPercentage ? 'Percentage' : 'Points'}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
 
                   <TableBody>
                     {filteredLeaderboard.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={10} className="text-center py-12 text-[var(--text-muted)]">
+                        <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)]">
                           <div className="max-w-md mx-auto space-y-2">
                             <Trophy className="w-8 h-8 text-[var(--text-muted)] mx-auto opacity-40" />
                             <div className="font-heading font-bold text-sm text-[var(--text-primary)]">
@@ -657,24 +671,17 @@ export function CollegeResultsTab({
                               </div>
                             </TableCell>
 
-                            {/* Type */}
-                            <TableCell className="py-3 text-center align-middle">
-                              <Badge variant="outline" className="text-[10px] uppercase font-mono px-2 py-0.5">
-                                {entry.college.type || 'Wafy'}
-                              </Badge>
-                            </TableCell>
-
-                            {/* Gold */}
+                            {/* 1st */}
                             <TableCell className="py-3 text-center align-middle font-mono font-bold text-amber-700 dark:text-amber-400">
                               {entry.gold > 0 ? entry.gold : <span className="text-[var(--text-muted)] opacity-60">0</span>}
                             </TableCell>
 
-                            {/* Silver */}
+                            {/* 2nd */}
                             <TableCell className="py-3 text-center align-middle font-mono font-bold text-slate-700 dark:text-slate-300">
                               {entry.silver > 0 ? entry.silver : <span className="text-[var(--text-muted)] opacity-60">0</span>}
                             </TableCell>
 
-                            {/* Bronze */}
+                            {/* 3rd */}
                             <TableCell className="py-3 text-center align-middle font-mono font-bold text-orange-700 dark:text-orange-400">
                               {entry.bronze > 0 ? entry.bronze : <span className="text-[var(--text-muted)] opacity-60">0</span>}
                             </TableCell>
@@ -684,22 +691,19 @@ export function CollegeResultsTab({
                               {totalMedals}
                             </TableCell>
 
-                            {/* On-Stage % */}
-                            <TableCell className="py-3 text-right align-middle font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                              {entry.onstagePercentage.toFixed(1)}%
-                            </TableCell>
-
-                            {/* Off-Stage % */}
-                            <TableCell className="py-3 text-right align-middle font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                              {entry.offstagePercentage.toFixed(1)}%
-                            </TableCell>
-
-                            {/* Percentage */}
+                            {/* Percentage or Points */}
                             <TableCell className="py-3 text-right pr-5 align-middle">
-                              <span className="font-mono font-black text-sm text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
-                                {entry.percentage.toFixed(2)}
-                                <span className="text-[10px] font-sans font-semibold text-[var(--text-muted)] ml-0.5">%</span>
-                              </span>
+                              {showOverallPercentage ? (
+                                <span className="font-mono font-black text-sm text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
+                                  {entry.percentage.toFixed(2)}
+                                  <span className="text-[10px] font-sans font-semibold text-[var(--text-muted)] ml-0.5">%</span>
+                                </span>
+                              ) : (
+                                <span className="font-mono font-black text-sm text-[var(--f-saffron-text)] dark:text-[var(--f-saffron)]">
+                                  {entry.points}
+                                  <span className="text-[10px] font-sans font-semibold text-[var(--text-muted)] ml-1">pts</span>
+                                </span>
+                              )}
                             </TableCell>
                           </TableRow>
                         );

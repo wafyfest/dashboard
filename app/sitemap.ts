@@ -12,6 +12,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1.0,
     },
     {
+      url: `${baseUrl}/results`,
+      lastModified,
+      changeFrequency: 'hourly',
+      priority: 0.95,
+    },
+    {
       url: `${baseUrl}/gallery`,
       lastModified,
       changeFrequency: 'daily',

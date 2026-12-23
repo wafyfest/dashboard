@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Badge, CategoryBadge, ScreeningBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,6 +50,11 @@ export function ScoreEntryModal({
 }: ScoreEntryModalProps) {
   const [modalSearch, setModalSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'podium' | 'graded'>('all');
+
+  useEffect(() => {
+    setModalSearch('');
+    setFilterMode('all');
+  }, [selectedEvent?.item_id, isOpen]);
 
   // Compute live podium positions from scoreRows (supporting joint ties)
   const firstPlaces = useMemo(() => scoreRows.filter(r => Number(r.rank) === 1), [scoreRows]);

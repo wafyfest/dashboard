@@ -6,7 +6,7 @@ import { Trophy, Search, Medal, X, Lock } from 'lucide-react';
 import { PublicNotableStarsSection } from '@/components/fest/PublicNotableStarsSection';
 import { College, Item, hasResultPlaceOrGrade } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
-import { computeChampionshipStandings, ChampionshipSection } from '@/lib/utils/championshipStandings';
+import { computeChampionshipStandings, ChampionshipSection, getPointTableMode } from '@/lib/utils/championshipStandings';
 
 interface StudentAllResultsTabProps {
   results: any[];
@@ -45,11 +45,12 @@ export function StudentAllResultsTab({
   const festSettings = festService.getFestSettings();
   const isPointTableLocked = Boolean(festSettings.point_table_locked);
   const hiddenPointSections = festSettings.point_table_hidden_sections || [];
+  const pointTableMode = getPointTableMode(hiddenPointSections);
   const visibleTrophyTabs = useMemo(
     () =>
       (
         [
-          { id: 'overall', label: 'Overall (%)' },
+          { id: 'overall', label: 'Overall' },
           { id: 'foundation', label: 'Foundation' },
           { id: 'thamheediyya', label: 'Thamheediyya' },
           { id: 'aliya', label: 'Aliya' },
@@ -91,13 +92,13 @@ export function StudentAllResultsTab({
       {
         id: string;
         item: any;
-        firstWinners: Array<{ college: string; names: string }>;
-        secondWinners: Array<{ college: string; names: string }>;
-        thirdWinners: Array<{ college: string; names: string }>;
+        firstWinners: Array<{ college: string; names: string; nameList: string[] }>;
+        secondWinners: Array<{ college: string; names: string; nameList: string[] }>;
+        thirdWinners: Array<{ college: string; names: string; nameList: string[] }>;
       }
     >();
 
-    const extractWinner = (row: any, reg: any) => {
+    const extractWinner = (row: any, reg: any, item: any) => {
       const college =
         row?.college?.code ||
         row?.college?.short_name ||
@@ -106,25 +107,31 @@ export function StudentAllResultsTab({
         reg?.college?.short_name ||
         reg?.college?.name ||
         '—';
-      const regNames = reg?.participants
-        ?.map((p: any) => p.full_name || p.name)
-        .filter(Boolean)
-        .join(', ');
-      const rowName = row?.student?.full_name || row?.student?.name;
-      const names = regNames || rowName || (row?.chest_no ? `Chest #${row.chest_no}` : '—');
-      return { college, names };
+      const regList: string[] = (reg?.participants || [])
+        .map((p: any) => String(p.full_name || p.name || '').trim())
+        .filter(Boolean);
+      const isGroup = item?.point_type === 'group' || item?.item_type === 'Group';
+      const rowName = isGroup
+        ? (row?.student_name || row?.student?.full_name || row?.student?.name)
+        : (row?.student?.full_name || row?.student?.name || row?.student_name);
+      const rowList = rowName
+        ? String(rowName).split(',').map((s: string) => s.trim()).filter(Boolean)
+        : [];
+      const fallback = row?.chest_no ? [`Chest #${row.chest_no}`] : ['—'];
+      const nameList = regList.length > 0 ? regList : (rowList.length > 0 ? rowList : fallback);
+      return { college, names: nameList.join(', '), nameList };
     };
 
-    const extractRankWinners = (rankRows: any[], fallbackReg: any) => {
+    const extractRankWinners = (rankRows: any[], fallbackReg: any, item: any) => {
       if (rankRows.length > 0) {
         return rankRows.map((row, idx) =>
-          extractWinner(row, idx === 0 ? fallbackReg : null)
+          extractWinner(row, idx === 0 ? fallbackReg : null, item)
         );
       }
       if (fallbackReg) {
-        return [extractWinner(null, fallbackReg)];
+        return [extractWinner(null, fallbackReg, item)];
       }
-      return [{ college: '—', names: '—' }];
+      return [{ college: '—', names: '—', nameList: ['—'] }];
     };
 
     const pubRows = results.filter(r => r.published && hasResultPlaceOrGrade(r));
@@ -138,9 +145,9 @@ export function StudentAllResultsTab({
         byItem.set(itemKey, {
           id: itemKey,
           item: r.item,
-          firstWinners: extractRankWinners(r1Rows, r.first_reg),
-          secondWinners: extractRankWinners(r2Rows, r.second_reg),
-          thirdWinners: extractRankWinners(r3Rows, r.third_reg),
+          firstWinners: extractRankWinners(r1Rows, r.first_reg, r.item),
+          secondWinners: extractRankWinners(r2Rows, r.second_reg, r.item),
+          thirdWinners: extractRankWinners(r3Rows, r.third_reg, r.item),
         });
       }
     }
@@ -180,6 +187,7 @@ export function StudentAllResultsTab({
         items: resolvedItems,
         results,
         section: effectiveTrophySection,
+        rankingMode: pointTableMode,
       });
     }
     return leaderboard.map((e, idx) => ({
@@ -195,20 +203,20 @@ export function StudentAllResultsTab({
       maxPossibleMarks: 0,
       percentage: 0,
     }));
-  }, [colleges, items, results, effectiveTrophySection, leaderboard]);
+  }, [colleges, items, results, effectiveTrophySection, leaderboard, pointTableMode]);
 
   return (
     <div className="space-y-4 w-full min-w-0 max-w-full overflow-x-hidden">
-      {/* Mobile Sub-View Switcher (hidden when controlled or showing all sections stacked) */}
+      {/* Top Sub-View Switcher (Desktop & Mobile) */}
       {!forcedMobileSubView && !showAllSectionsOnMobile && (
-        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)]">
+        <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-[var(--sp-subtle)] border border-[var(--sp-border)] max-w-md">
           <button
             type="button"
             onClick={() => setMobileSubView('events')}
             className={`min-h-[40px] rounded-xl text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               mobileSubView === 'events'
                 ? 'bg-[var(--sp-surface)] text-[var(--sp-emerald-text)] shadow-xs'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--sp-ink)]'
             }`}
           >
             <Medal className="w-3.5 h-3.5" />
@@ -220,11 +228,11 @@ export function StudentAllResultsTab({
             className={`min-h-[40px] rounded-xl text-xs font-heading font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               mobileSubView === 'trophy'
                 ? 'bg-[var(--sp-surface)] text-[var(--sp-gold-text)] shadow-xs'
-                : 'text-[var(--text-secondary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--sp-ink)]'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>College Trophy ({leaderboard.length})</span>
+            <span>Point Table{!isPointTableLocked && effectiveStandings.length > 0 ? ` (${effectiveStandings.length})` : ''}</span>
           </button>
         </div>
       )}
@@ -233,7 +241,7 @@ export function StudentAllResultsTab({
         {/* Published Results Ledger */}
         <section
           className={`rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
-            !showAllSectionsOnMobile && mobileSubView !== 'events' ? 'hidden lg:block' : ''
+            !showAllSectionsOnMobile && mobileSubView !== 'events' ? 'hidden' : ''
           }`}
         >
           <div className="px-5 py-4 border-b border-[var(--sp-border)] space-y-3">
@@ -318,43 +326,49 @@ export function StudentAllResultsTab({
                     <div className="font-heading font-bold text-sm text-[var(--sp-ink)]">
                       {res.item?.name_eng || res.item?.name}
                     </div>
-                    {res.item?.phase && (
+                    {(res.item?.phase || res.item?.category) && (
                       <span className="px-2 py-0.5 rounded-md bg-[var(--sp-subtle)] text-[10px] font-heading font-semibold text-[var(--text-secondary)] shrink-0">
-                        {res.item.phase}
+                        {res.item?.phase || res.item?.category}
                       </span>
                     )}
                   </div>
-                  <div className="space-y-2 text-xs">
+                  <div className="space-y-2.5 text-xs">
                     {res.firstWinners.map((w, i) => (
                       <div key={`m-1-${i}`} className="space-y-0.5 min-w-0">
-                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold break-words">
+                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-gold-text)] font-heading font-bold">
                           <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
                           <span>1st: {w.college}</span>
                         </div>
-                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                          {w.names}
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                          {w.nameList.map((n, ni) => (
+                            <div key={ni}>{n}</div>
+                          ))}
                         </div>
                       </div>
                     ))}
                     {res.secondWinners.map((w, i) => (
                       <div key={`m-2-${i}`} className="space-y-0.5 min-w-0">
-                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold break-words">
+                        <div className="inline-flex items-center gap-1.5 text-[var(--sp-ink)] font-heading font-semibold">
                           <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
                           <span>2nd: {w.college}</span>
                         </div>
-                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                          {w.names}
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                          {w.nameList.map((n, ni) => (
+                            <div key={ni}>{n}</div>
+                          ))}
                         </div>
                       </div>
                     ))}
                     {res.thirdWinners.map((w, i) => (
                       <div key={`m-3-${i}`} className="space-y-0.5 min-w-0">
-                        <div className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold break-words">
+                        <div className="inline-flex items-center gap-1.5 text-orange-700 dark:text-orange-400 font-heading font-semibold">
                           <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
                           <span>3rd: {w.college}</span>
                         </div>
-                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans break-words leading-snug">
-                          {w.names}
+                        <div className="pl-3.5 text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                          {w.nameList.map((n, ni) => (
+                            <div key={ni}>{n}</div>
+                          ))}
                         </div>
                       </div>
                     ))}
@@ -371,23 +385,23 @@ export function StudentAllResultsTab({
             </div>
           ) : (
             <div className="hidden md:block w-full overflow-x-auto">
-              <Table className="w-full table-fixed">
+              <Table className="w-full table-fixed" containerClassName="border-0 rounded-none shadow-none">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[18%] font-heading font-semibold">Event</TableHead>
-                    <TableHead className="w-[28%] font-heading font-semibold">
+                    <TableHead className="w-[22%] font-heading font-semibold py-3">Event</TableHead>
+                    <TableHead className="w-[26%] font-heading font-semibold py-3">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-amber-400" />
                         1st Place
                       </span>
                     </TableHead>
-                    <TableHead className="w-[27%] font-heading font-semibold">
+                    <TableHead className="w-[26%] font-heading font-semibold py-3">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-slate-400" />
                         2nd Place
                       </span>
                     </TableHead>
-                    <TableHead className="w-[27%] font-heading font-semibold">
+                    <TableHead className="w-[26%] font-heading font-semibold py-3">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-orange-500" />
                         3rd Place
@@ -398,42 +412,53 @@ export function StudentAllResultsTab({
                 <TableBody>
                   {publishedResults.map(res => (
                     <TableRow key={res.id} className="hover:bg-[var(--sp-subtle)]/50 transition-colors">
-                      <TableCell className="align-top break-words font-heading font-semibold text-[var(--sp-ink)]">
-                        {res.item?.name_eng || res.item?.name}
+                      <TableCell className="align-top py-3.5 font-heading font-semibold text-[var(--sp-ink)] leading-snug">
+                        <div>{res.item?.name_eng || res.item?.name}</div>
+                        {(res.item?.phase || res.item?.category) && (
+                          <span className="inline-block mt-1.5 px-2 py-0.5 rounded-md bg-[var(--sp-subtle)] text-[10px] font-heading font-semibold text-[var(--text-secondary)]">
+                            {res.item?.phase || res.item?.category}
+                          </span>
+                        )}
                       </TableCell>
-                      <TableCell className="align-top break-words space-y-1.5">
+                      <TableCell className="align-top py-3.5 space-y-2.5">
                         {res.firstWinners.map((w, i) => (
-                          <div key={`d-1-${i}`}>
-                            <div className="font-heading font-bold text-[var(--sp-gold-text)]">
+                          <div key={`d-1-${i}`} className="space-y-0.5">
+                            <div className="font-heading font-bold text-[var(--sp-gold-text)] leading-snug">
                               {w.college}
                             </div>
-                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                              {w.names}
-                            </span>
+                            <div className="text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                              {w.nameList.map((n, ni) => (
+                                <div key={ni}>{n}</div>
+                              ))}
+                            </div>
                           </div>
                         ))}
                       </TableCell>
-                      <TableCell className="align-top break-words space-y-1.5">
+                      <TableCell className="align-top py-3.5 space-y-2.5">
                         {res.secondWinners.map((w, i) => (
-                          <div key={`d-2-${i}`}>
-                            <div className="font-heading font-bold text-[var(--sp-ink)]">
+                          <div key={`d-2-${i}`} className="space-y-0.5">
+                            <div className="font-heading font-bold text-[var(--sp-ink)] leading-snug">
                               {w.college}
                             </div>
-                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                              {w.names}
-                            </span>
+                            <div className="text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                              {w.nameList.map((n, ni) => (
+                                <div key={ni}>{n}</div>
+                              ))}
+                            </div>
                           </div>
                         ))}
                       </TableCell>
-                      <TableCell className="align-top break-words space-y-1.5">
+                      <TableCell className="align-top py-3.5 space-y-2.5">
                         {res.thirdWinners.map((w, i) => (
-                          <div key={`d-3-${i}`}>
-                            <div className="font-heading font-bold text-orange-700 dark:text-orange-400">
+                          <div key={`d-3-${i}`} className="space-y-0.5">
+                            <div className="font-heading font-bold text-orange-700 dark:text-orange-400 leading-snug">
                               {w.college}
                             </div>
-                            <span className="text-[11px] text-[var(--text-muted)] font-sans leading-snug block">
-                              {w.names}
-                            </span>
+                            <div className="text-[11px] text-[var(--text-muted)] font-sans leading-snug space-y-0.5">
+                              {w.nameList.map((n, ni) => (
+                                <div key={ni}>{n}</div>
+                              ))}
+                            </div>
                           </div>
                         ))}
                       </TableCell>
@@ -445,15 +470,10 @@ export function StudentAllResultsTab({
           )}
         </section>
 
-        {/* Notable Stars (Published Winners without exposing internal titles) */}
-        {!isPointTableLocked && !hiddenPointSections.includes('notable-stars') && (
-          <PublicNotableStarsSection />
-        )}
-
-        {/* College Championship Trophy (placed under Published Event Results) */}
+        {/* College Championship Trophy (Point Table) */}
         <section
           className={`rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] overflow-hidden shadow-sm ${
-            !showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden lg:block' : ''
+            !showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden' : ''
           }`}
         >
           {isPointTableLocked || visibleTrophyTabs.length === 0 ? (
@@ -558,10 +578,9 @@ export function StudentAllResultsTab({
                     <div className={`font-mono font-black tabular-nums ${
                       isFirst ? 'text-base text-[var(--sp-gold-text)]' : isSecond || isThird ? 'text-sm text-[var(--sp-ink)]' : 'text-xs text-[var(--sp-ink)]'
                     }`}>
-                      {entry.percentage.toFixed(2)}%
-                    </div>
-                    <div className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
-                      {entry.gold}G • {entry.silver}S • {entry.bronze}B
+                      {effectiveTrophySection === 'overall' && pointTableMode === 'percentage'
+                        ? `${entry.percentage.toFixed(2)}%`
+                        : `${entry.points} pts`}
                     </div>
                   </div>
                 </button>
@@ -571,6 +590,13 @@ export function StudentAllResultsTab({
             </>
           )}
         </section>
+
+        {/* Notable Stars (shown under Point Table tab) */}
+        {!isPointTableLocked && !hiddenPointSections.includes('notable-stars') && (
+          <div className={!showAllSectionsOnMobile && mobileSubView !== 'trophy' ? 'hidden' : ''}>
+            <PublicNotableStarsSection />
+          </div>
+        )}
       </div>
     </div>
   );

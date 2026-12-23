@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { LeaderboardEntry, College, Item, Result } from '@/lib/types/fest';
-import { computeChampionshipStandings } from '@/lib/utils/championshipStandings';
+import { computeChampionshipStandings, getPointTableMode } from '@/lib/utils/championshipStandings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,6 +64,7 @@ export async function GET() {
     const hiddenSections = Array.isArray(settings?.point_table_hidden_sections)
       ? settings.point_table_hidden_sections
       : [];
+    const tableMode = getPointTableMode(hiddenSections);
     const isLocked =
       Boolean(settings?.point_table_locked) || hiddenSections.includes('overall');
 
@@ -72,7 +73,9 @@ export async function GET() {
         {
           success: true,
           source: 'championship_percentage',
+          tableMode,
           locked: true,
+          pointTableLocked: Boolean(settings?.point_table_locked),
           hiddenSections,
           data: [],
           count: 0,
@@ -112,6 +115,7 @@ export async function GET() {
       items,
       results,
       section: 'overall',
+      rankingMode: tableMode,
     });
 
     const formatted: LeaderboardEntry[] = standings.map((s) => ({
@@ -129,7 +133,9 @@ export async function GET() {
       {
         success: true,
         source: 'championship_percentage',
+        tableMode,
         locked: false,
+        pointTableLocked: Boolean(settings?.point_table_locked),
         hiddenSections,
         data: formatted,
         count: formatted.length,
@@ -137,7 +143,7 @@ export async function GET() {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=45, stale-while-revalidate=180',
+          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
         },
       }
     );

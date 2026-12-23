@@ -14,8 +14,8 @@ const MARQUEE_ITEMS = [
   { label: '23 Wafy & 26 Wafiyya Colleges • 1,585 Participants', accent: '#569E26' },
   { label: '190 Curated Events • 3,278 Entries', accent: '#D97706' },
   { label: 'Expo: Live Art & Vibe in Values', accent: '#3F7D18' },
-  { label: 'On-Stage: Dec 21–23, 2026 • Markaz Campus, Valanchery', accent: '#E62E2D' },
-  { label: 'Convocation & Award Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },
+  { label: 'All Competitions Completed • Results Publishing', accent: '#E62E2D' },
+  { label: 'Convocation & Awarding Ceremony: Dec 28, 2026 • Calicut Trade Center', accent: '#569E26' },
   { label: 'ഇസ്ലാം: ലളിതം സുന്ദരം', accent: '#6E4110', ml: true },
 ];
 
@@ -283,9 +283,8 @@ export function PhilosophyStream() {
               className="absolute z-30 will-change-transform flex items-center justify-center"
               style={{ left: '50%', top: '0%', transform: 'translate(-50%, -58%)' }}
             >
-              <div className="absolute w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#FFFDF5]/35 blur-md pointer-events-none" />
               <AppuppanTaadi3D
-                hairCount={700}
+                hairCount={1800}
                 cameraDistance={26}
                 autoRotateSpeed={0.008}
                 className="w-32 h-36 sm:w-44 sm:h-48"

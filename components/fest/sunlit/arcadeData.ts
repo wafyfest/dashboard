@@ -18,6 +18,6 @@ export const CATCH_TRIVIA_FACTS: string[] = [
   '23 Wafy & 26 Wafiyya colleges unite for the 14th WSF Edition!',
   '1,585 participants are competing across 190 curated events.',
   'Islam: Lalitham Sundaram — Simplicity, Harmony, and Artistic Grace.',
-  'On-Stage events run Dec 21–23, 2026 at Markaz Campus, Valanchery.',
-  'Convocation & Award Ceremony takes place Dec 28, 2026 at Calicut Trade Center.',
+  'All on-stage & off-stage competitions are complete — results are being published!',
+  'Champions & Convocation will be announced Dec 28, 2026 at Calicut Trade Center.',
 ];

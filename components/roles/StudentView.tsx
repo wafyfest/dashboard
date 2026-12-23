@@ -32,6 +32,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { TilePattern } from '@/components/fest/FestPattern';
+import { getPointTableMode } from '@/lib/utils/championshipStandings';
 import { Student, College, LeaderboardEntry, Registration, formatStudentCategory, hasResultPlaceOrGrade, getEffectiveStageMode, isNonTabulationEvent, isMultiStudentEvent } from '@/lib/types/fest';
 import { ResultPosterModal, PosterInitialData } from '@/components/student/ResultPosterModal';
 import { StudentQrPassCard } from '@/components/student/StudentQrPassCard';
@@ -99,7 +100,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     }
   };
 
-  const { currentCollegeAfflNo, currentRole, refreshKey, signOut, theme, toggleTheme } = useFest();
+  const { currentCollegeAfflNo, currentRole, refreshKey, triggerRefresh, signOut, theme, toggleTheme } = useFest();
 
   const themeOverrideStyle: React.CSSProperties | undefined = useMemo(() => {
     if (portalThemePreset === 'sunlit') {
@@ -233,6 +234,14 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
         setServerLeaderboard(data);
       }
     });
+    const hasMissingNames = festService
+      .getResults()
+      .some(r => r.published && r.chest_no && !r.student_name);
+    if (hasMissingNames) {
+      festService.fetchPublicSnapshotResults().then(ok => {
+        if (isMounted && ok) triggerRefresh();
+      });
+    }
     return () => {
       isMounted = false;
     };
@@ -605,9 +614,10 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     const hiddenSections = Array.isArray(settings.point_table_hidden_sections)
       ? settings.point_table_hidden_sections
       : [];
+    const tableMode = getPointTableMode(hiddenSections);
     const isLocked = Boolean(settings.point_table_locked) || hiddenSections.includes('overall');
     if (isLocked) {
-      return { list: [], isUserInTop3: false, userEntry: null, isLocked: true };
+      return { list: [], isUserInTop3: false, userEntry: null, isLocked: true, tableMode };
     }
 
     const fullLeaderboard = festService.getLeaderboard();
@@ -615,15 +625,15 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     const userCollegeInTop3 = top3.some(c => Number(c.college.affl_no) === Number(userAfflNo));
 
     if (userCollegeInTop3 || !userAfflNo) {
-      return { list: top3, isUserInTop3: true, userEntry: null, isLocked: false };
+      return { list: top3, isUserInTop3: true, userEntry: null, isLocked: false, tableMode };
     }
 
     const userEntry = fullLeaderboard.find(c => Number(c.college.affl_no) === Number(userAfflNo));
     if (userEntry) {
-      return { list: [...top3, userEntry], isUserInTop3: false, userEntry, isLocked: false };
+      return { list: [...top3, userEntry], isUserInTop3: false, userEntry, isLocked: false, tableMode };
     }
 
-    return { list: top3, isUserInTop3: false, userEntry: null, isLocked: false };
+    return { list: top3, isUserInTop3: false, userEntry: null, isLocked: false, tableMode };
   }, [leaderboard, userAfflNo, refreshKey]);
 
   const myResults = useMemo(() => {
@@ -739,6 +749,7 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
     }
 
     setSelectedPosterData({
+      studentKey: String(posterCic || canonicalChest || posterStu?.id || resStu?.id || 'student').trim(),
       studentName: posterStu?.full_name || posterStu?.name || resStu?.full_name || resStu?.name || 'Participant',
       itemEnglish: itm?.name_eng || itm?.name || res.item_name || 'Arts Fest Event',
       phase: itm?.phase || itm?.category || (posterStu?.phase ? formatStudentCategory(posterStu.phase) : 'Senior'),
@@ -1275,7 +1286,6 @@ export function StudentView({ activeTab: controlledTab, onTabChange }: StudentVi
                 userAfflNo={userAfflNo}
                 initialCollegeFilter={selectedCollegeFilter}
                 onClearCollegeFilter={() => setSelectedCollegeFilter('')}
-                showAllSectionsOnMobile
               />
             </div>
           )}

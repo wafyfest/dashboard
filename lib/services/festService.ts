@@ -53,7 +53,7 @@ import {
   isItemAllowedForCollegeOverride
 } from '../types/fest';
 
-import { computeChampionshipStandings } from '../utils/championshipStandings';
+import { computeChampionshipStandings, getPointTableMode } from '../utils/championshipStandings';
 
 import {
   findStudentByIdentifier,
@@ -746,6 +746,10 @@ class FestService {
       // 7. Results
       const syncResults = async () => {
         try {
+          if (this.isClient && window.location.pathname.startsWith('/student')) {
+            const loaded = await this.fetchPublicSnapshotResults();
+            if (loaded) return;
+          }
           const { data: resData, error: resErr } = await client
             .from('results')
             .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at');
@@ -1125,6 +1129,7 @@ class FestService {
             syncStudents(),
             syncStagesAndSchedules(),
             syncRegistrations(),
+            syncLateRegistrations(),
             syncResults(),
             syncPointsMatrix(),
             syncCodeLetters(),
@@ -1426,12 +1431,22 @@ class FestService {
     pointTableLocked: boolean,
     hiddenSections: string[]
   ): Promise<FestSettings> {
+    if (supabase) {
+      await this.postServerApi('/api/admin/settings', {
+        settings: {
+          point_table_locked: pointTableLocked,
+          point_table_hidden_sections: hiddenSections,
+        },
+      });
+    }
     const current = this.getFestSettings();
     const updated: FestSettings = {
       ...current,
       point_table_locked: pointTableLocked,
       point_table_hidden_sections: hiddenSections,
     };
+    this.entityLastFetched.delete('leaderboard');
+    this.setStorage('leaderboard', []);
     this.setStorage('festSettings', updated);
     this.broadcastGlobalSync('festSettings', { settings: updated });
     if (typeof window !== 'undefined') {
@@ -1443,14 +1458,6 @@ class FestService {
         }
         window.dispatchEvent(new CustomEvent('wsf_settings_updated', { detail: updated }));
       } catch { }
-    }
-    if (supabase) {
-      await this.postServerApi('/api/admin/settings', {
-        settings: {
-          point_table_locked: pointTableLocked,
-          point_table_hidden_sections: hiddenSections,
-        },
-      });
     }
     return updated;
   }
@@ -5050,8 +5057,25 @@ class FestService {
     return rankPts + gradePts;
   }
 
+  // --- Public Snapshot Results Hydration (includes resolved student_name for public/student portal) ---
+  public async fetchPublicSnapshotResults(): Promise<boolean> {
+    if (!this.isClient) return false;
+    return this.dedupeInFlight('public-snapshot-results', async () => {
+      try {
+        const res = await fetch('/api/public-snapshot');
+        if (!res.ok) return false;
+        const snap = await res.json();
+        if (Array.isArray(snap.results)) {
+          this.setStorage('results', snap.results);
+          return true;
+        }
+      } catch { }
+      return false;
+    });
+  }
+
   // --- Live Results Fetch & Deduplication ---
-  public async fetchResults(itemId?: number | string): Promise<Result[]> {
+  public async fetchResults(itemId?: number | string, force = false): Promise<Result[]> {
     if (!supabase) return this.getResults();
     const client = supabase;
     return this.dedupeInFlight(`results:${itemId ?? 'all'}`, async () => {
@@ -5095,7 +5119,7 @@ class FestService {
         console.warn('Error fetching results:', e);
       }
       return this.getResults();
-    });
+    }, force);
   }
 
   // --- Result Entry & Scoring ---
@@ -5218,9 +5242,12 @@ class FestService {
     const itemId = itm ? itm.item_id : Number(itemIdOrCode);
     const numItemId = Number(itemId);
 
-    // 1. Resolve student and college details from code_letters / registrations
+    // 1. Resolve student and college details from code_letters / registrations (including late_registrations)
     const codeLetters = this.getCodeLetters(numItemId);
-    const regs = this.getRegistrations().filter(r => Number(r.item_id) === numItemId);
+    const regs = [
+      ...this.getRegistrations(),
+      ...this.getLateRegistrations(),
+    ].filter(r => Number(r.item_id) === numItemId);
 
     const sorted = [...scores].sort((a, b) => {
       if (a.rank && b.rank) return a.rank - b.rank;
@@ -5243,7 +5270,7 @@ class FestService {
       // Match registration or code_letter entry
       const matchingCodeLetter = cleanCode ? codeLetters.find(cl => (cl.code_letter || '').trim().toUpperCase() === cleanCode) : undefined;
       const matchingReg = regs.find(r => {
-        const rCode = (r.code_letter || '').trim().toUpperCase();
+        const rCode = ((r as Registration).code_letter || '').trim().toUpperCase();
         if (cleanCode && rCode && rCode === cleanCode) return true;
         if (matchingCodeLetter && (r.chest_no || '').trim().toUpperCase() === (matchingCodeLetter.chest_no || '').trim().toUpperCase()) return true;
         if (rawChest && (r.chest_no || '').trim().toUpperCase() === rawChest) return true;
@@ -5310,7 +5337,9 @@ class FestService {
       }
     }
 
-    // 3. Update in-memory storage
+    // 3. Invalidate results fetch cache & update in-memory storage
+    this.entityLastFetched.delete('results:all');
+    this.entityLastFetched.delete(`results:${numItemId}`);
     const existingResults = this.getStorage<Result[]>('results', []);
     const otherResults = existingResults.filter(r => Number(r.item_id) !== numItemId);
     const merged = [...otherResults, ...newResults];
@@ -5334,10 +5363,13 @@ class FestService {
           publish,
         });
       } catch (err: any) {
-        console.warn('Supabase publishResult notice:', err.message);
+        console.error('Supabase publishResult error:', err.message);
+        return false;
       }
     }
 
+    this.entityLastFetched.delete('results:all');
+    this.entityLastFetched.delete(`results:${numItemId}`);
     const results = this.getStorage<Result[]>('results', []);
     results.forEach(r => {
       if (Number(r.item_id) === numItemId) {
@@ -6249,15 +6281,23 @@ class FestService {
           });
           if (res.ok) {
             const json = await res.json();
+            const currentSettings = this.getFestSettings();
+            const nextLocked =
+              typeof json.pointTableLocked === 'boolean'
+                ? json.pointTableLocked
+                : Boolean(json.locked);
+            const nextHidden = Array.isArray(json.hiddenSections)
+              ? json.hiddenSections
+              : currentSettings.point_table_hidden_sections;
+            this.setStorage('festSettings', {
+              ...currentSettings,
+              point_table_locked: nextLocked,
+              ...(nextHidden !== undefined ? { point_table_hidden_sections: nextHidden } : {}),
+            });
+            const resolvedMode = json.tableMode || getPointTableMode(nextHidden);
+            this.setStorage('leaderboard_mode', resolvedMode);
+
             if (json.locked) {
-              const currentSettings = this.getFestSettings();
-              this.setStorage('festSettings', {
-                ...currentSettings,
-                point_table_locked: true,
-                ...(Array.isArray(json.hiddenSections)
-                  ? { point_table_hidden_sections: json.hiddenSections }
-                  : {}),
-              });
               this.setStorage('leaderboard', []);
               return [];
             }
@@ -6302,12 +6342,19 @@ class FestService {
   }
 
   public getLeaderboard(): LeaderboardEntry[] {
+    const rankingMode = getPointTableMode(this.getFestSettings().point_table_hidden_sections);
     const cached = this.getStorage<LeaderboardEntry[]>('leaderboard', []);
-    if (cached && cached.length > 0 && cached[0].percentage !== undefined) {
+    const cachedMode = this.getStorage<string | null>('leaderboard_mode', null);
+    if (
+      cached &&
+      cached.length > 0 &&
+      cached[0].percentage !== undefined &&
+      (!cachedMode || cachedMode === rankingMode)
+    ) {
       return cached;
     }
 
-    // Unified single percentage-based championship calculation
+    // Unified single championship calculation (respecting point_table_mode)
     const colleges = this.getColleges();
     const items = this.getItems();
     const results = this.getResults().filter(r => r.published);
@@ -6316,6 +6363,7 @@ class FestService {
       items,
       results,
       section: 'overall',
+      rankingMode,
     });
 
     return standings.map(s => ({

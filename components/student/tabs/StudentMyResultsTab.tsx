@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import confetti from 'canvas-confetti';
+import { launchAppuppanTaadiFall } from '@/lib/utils/appuppanTaadiFall';
 import {
   Sparkles,
   Search,
@@ -55,12 +55,7 @@ export function StudentMyResultsTab({
     const celebratedKey = `wsf_celebrated_${targetStu?.id || targetStu?.cic_no || 'guest'}`;
     if (hasWins && targetStu && !sessionStorage.getItem(celebratedKey)) {
       sessionStorage.setItem(celebratedKey, '1');
-      confetti({
-        particleCount: 45,
-        spread: 60,
-        origin: { y: 0.7 },
-        colors: ['#FFB800', '#FFD23F', '#E62E2D', '#2D1B06'],
-      });
+      launchAppuppanTaadiFall({ count: 24 });
     }
   }, [goldCount, silverCount, bronzeCount, targetStu]);
 

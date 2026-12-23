@@ -60,7 +60,7 @@ export function AppuppanTaadi3D({
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: false,
+        antialias: true,
         alpha: true,
         preserveDrawingBuffer: false,
         powerPreference: 'high-performance',
@@ -74,7 +74,7 @@ export function AppuppanTaadi3D({
     const getW = () => Math.max(1, container.clientWidth);
     const getH = () => Math.max(1, container.clientHeight);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(getW(), getH());
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;

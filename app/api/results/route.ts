@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidateTag } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { requireServerRole } from '@/lib/serverAuth';
 import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
 import { isCampaignSettingEvent } from '@/lib/types/fest';
@@ -41,9 +41,9 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // 2. Fetch item metadata & authoritative code letter mapping
+      // 2. Fetch event metadata & authoritative code letter mapping
       const { data: itemMeta } = await auth.db
-        .from('items')
+        .from('events')
         .select('item_id, item_code, name_eng')
         .eq('item_id', itemId)
         .maybeSingle();
@@ -52,14 +52,70 @@ export async function POST(req: NextRequest) {
 
       const { data: codeLetters } = await auth.db
         .from('code_letters')
-        .select('code_letter, chest_no, college_affl_no')
+        .select('code_letter, chest_no, college_affl_no, round')
         .eq('item_id', itemId);
 
-      const letterMap = new Map(
-        (codeLetters || []).map(c => [String(c.code_letter || '').trim().toUpperCase(), c])
+      // Prefer higher round when the same blind letter is reused across rounds,
+      // and key by chest+letter so an explicit chest_no never resolves to the wrong round's student.
+      const sortedCodes = [...(codeLetters || [])].sort(
+        (a, b) => Number(a.round || 1) - Number(b.round || 1)
       );
+      const byLetter = new Map<string, (typeof sortedCodes)[number]>();
+      const byChestAndLetter = new Map<string, (typeof sortedCodes)[number]>();
+      for (const c of sortedCodes) {
+        const l = String(c.code_letter || '').trim().toUpperCase();
+        if (!l) continue;
+        byLetter.set(l, c);
+        const ch = String(c.chest_no || '').trim().toUpperCase();
+        if (ch) byChestAndLetter.set(`${ch}::${l}`, c);
+      }
 
       const payloads = Array.isArray(body?.results) ? body.results : [];
+      const shouldPublish = body?.publish !== undefined ? Boolean(body.publish) : false;
+
+      const cleanPayloads = payloads.map((r: Record<string, unknown>) => {
+        const rawLetter = String(r.code_letter ?? '').trim().toUpperCase();
+        const letter = rawLetter && rawLetter !== 'NULL' && rawLetter !== 'UNDEFINED' ? rawLetter : null;
+        const rawChest = String(r.chest_no ?? '').trim().toUpperCase();
+        const meta = letter
+          ? ((rawChest ? byChestAndLetter.get(`${rawChest}::${letter}`) : null) || byLetter.get(letter))
+          : null;
+        const collegeAfflNo = meta?.college_affl_no != null
+          ? Number(meta.college_affl_no)
+          : (r.college_affl_no != null ? Number(r.college_affl_no) : null);
+        const chestNo = meta?.chest_no
+          ? String(meta.chest_no).trim()
+          : (r.chest_no ? String(r.chest_no).trim() : null);
+
+        // Sanitize rank: only 1, 2, 3 or null (never 0 or NaN)
+        const rawRank = r.rank != null && r.rank !== '' && r.rank !== 'none' ? Number(r.rank) : null;
+        const cleanRank = rawRank && [1, 2, 3].includes(rawRank) ? rawRank : null;
+        const cleanMark = Math.min(100, Math.max(0, Number(r.mark_percentage) || 0));
+        const cleanGrade = String(r.grade || 'None');
+        const normGrade = cleanGrade.trim().toUpperCase();
+        const computedPoints = isCampaign
+          ? (normGrade === 'A' ? 30 : normGrade === 'B' ? 20 : normGrade === 'C' ? 10 : 0)
+          : (Number(r.points) || 0);
+
+        return {
+          item_id: itemId,
+          code_letter: letter,
+          college_affl_no: collegeAfflNo,
+          chest_no: chestNo,
+          mark_percentage: cleanMark,
+          grade: cleanGrade,
+          rank: cleanRank,
+          points: computedPoints,
+          published: r.published !== undefined ? Boolean(r.published) : shouldPublish,
+          best_in_fest: Boolean(r.best_in_fest),
+        };
+      });
+
+      // Snapshot previous rows before replacing so failed inserts can roll back safely
+      const { data: prevRows } = await auth.db
+        .from('results')
+        .select('item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest')
+        .eq('item_id', itemId);
 
       const { error: delErr } = await auth.db
         .from('results')
@@ -70,46 +126,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: delErr.message }, { status: 500 });
       }
 
-      const shouldPublish = body?.publish !== undefined ? Boolean(body.publish) : false;
-
-      if (payloads.length > 0) {
-        const cleanPayloads = payloads.map((r: Record<string, unknown>) => {
-          const rawLetter = String(r.code_letter ?? '').trim().toUpperCase();
-          const letter = rawLetter && rawLetter !== 'NULL' && rawLetter !== 'UNDEFINED' ? rawLetter : null;
-          const meta = letter ? letterMap.get(letter) : null;
-          const collegeAfflNo = meta?.college_affl_no != null
-            ? Number(meta.college_affl_no)
-            : (r.college_affl_no != null ? Number(r.college_affl_no) : null);
-          const chestNo = meta?.chest_no
-            ? String(meta.chest_no).trim()
-            : (r.chest_no ? String(r.chest_no).trim() : null);
-
-          // Sanitize rank: only 1, 2, 3 or null (never 0 or NaN)
-          const rawRank = r.rank != null && r.rank !== '' && r.rank !== 'none' ? Number(r.rank) : null;
-          const cleanRank = rawRank && [1, 2, 3].includes(rawRank) ? rawRank : null;
-          const cleanMark = Math.min(100, Math.max(0, Number(r.mark_percentage) || 0));
-          const cleanGrade = String(r.grade || 'None');
-          const normGrade = cleanGrade.trim().toUpperCase();
-          const computedPoints = isCampaign
-            ? (normGrade === 'A' ? 30 : normGrade === 'B' ? 20 : normGrade === 'C' ? 10 : 0)
-            : (Number(r.points) || 0);
-
-          return {
-            item_id: itemId,
-            code_letter: letter,
-            college_affl_no: collegeAfflNo,
-            chest_no: chestNo,
-            mark_percentage: cleanMark,
-            grade: cleanGrade,
-            rank: cleanRank,
-            points: computedPoints,
-            published: r.published !== undefined ? Boolean(r.published) : shouldPublish,
-            best_in_fest: Boolean(r.best_in_fest),
-          };
-        });
-
+      if (cleanPayloads.length > 0) {
         const { error: insErr } = await auth.db.from('results').insert(cleanPayloads);
         if (insErr) {
+          if (prevRows && prevRows.length > 0) {
+            await auth.db.from('results').insert(prevRows);
+          }
           return NextResponse.json({ error: insErr.message }, { status: 500 });
         }
       }
@@ -127,6 +149,8 @@ export async function POST(req: NextRequest) {
       });
 
       revalidateTag('public-snapshot', { expire: 0 });
+      revalidatePath('/');
+      revalidatePath('/results');
       return NextResponse.json({ success: true });
     }
 
@@ -153,6 +177,8 @@ export async function POST(req: NextRequest) {
       });
 
       revalidateTag('public-snapshot', { expire: 0 });
+      revalidatePath('/');
+      revalidatePath('/results');
       return NextResponse.json({ success: true });
     }
 
