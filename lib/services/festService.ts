@@ -1118,7 +1118,6 @@ class FestService {
             syncStagesAndSchedules(),
             syncRegistrations(),
             syncCodeLetters(),
-            syncAnnouncements(),
           ]);
         } else if (activeRole === 'result_entry') {
           await Promise.allSettled([
@@ -1154,7 +1153,6 @@ class FestService {
             syncMaxParticipation(),
             syncVolunteers(),
             syncBlockedStudents(),
-            syncAnnouncements(),
             syncTopics(),
             ...(activeRole !== 'college' ? [syncCodeLetters()] : []),
             syncPreFest(),
@@ -1200,7 +1198,6 @@ class FestService {
             syncStagesAndSchedules(),
             syncResults(),
             syncPointsMatrix(),
-            syncAnnouncements(),
           ]);
         }
       }
@@ -6775,43 +6772,67 @@ class FestService {
     });
   }
 
-  public async fetchAllAnnouncements(): Promise<Announcement[]> {
-    if (this.isClient) {
-      try {
-        const res = await fetch('/api/announcements');
-        if (res.ok) {
-          const json = await res.json();
-          const data = Array.isArray(json?.announcements) ? json.announcements : null;
-          if (data) {
-            this.setStorage('announcements', data);
-            try {
-              window.localStorage.setItem('wsf_announcements', JSON.stringify(data));
-            } catch (e) { }
-            return data;
+  public async fetchAllAnnouncements(force = false): Promise<Announcement[]> {
+    return this.dedupeInFlight<Announcement[]>(
+      'announcements:all',
+      async (): Promise<Announcement[]> => {
+        if (this.isClient) {
+          try {
+            const res = await fetch('/api/announcements');
+            if (res.ok) {
+              const json = await res.json();
+              const raw: Announcement[] | null = Array.isArray(json?.announcements)
+                ? json.announcements
+                : null;
+              if (raw) {
+                const deduped: Announcement[] = Array.from(
+                  new Map<string, Announcement>(raw.map((a) => [a.id, a])).values()
+                );
+                this.setStorage('announcements', deduped);
+                try {
+                  window.localStorage.setItem(
+                    'wsf_announcements',
+                    JSON.stringify(deduped)
+                  );
+                } catch {}
+                return deduped;
+              }
+            }
+          } catch (err) {
+            console.warn('Error fetching announcements from API:', err);
+          }
+          return this.getAnnouncements();
+        }
+
+        if (supabase) {
+          try {
+            const { data, error } = await supabase
+              .from('announcements')
+              .select(
+                'id, title, message, priority, target_type, target_role, target_college_affl_no, target_chest_no, target_stage_id, action_url, action_label, require_ack, is_active, expires_at, created_at'
+              )
+              .eq('is_active', true)
+              .order('created_at', { ascending: false })
+              .limit(50);
+
+            if (!error && data) {
+              const deduped: Announcement[] = Array.from(
+                new Map<string, Announcement>(
+                  (data as Announcement[]).map((a) => [a.id, a])
+                ).values()
+              );
+              this.setStorage('announcements', deduped);
+              return deduped;
+            }
+          } catch (err) {
+            console.warn('Error fetching announcements from Supabase:', err);
           }
         }
-      } catch (err) {
-        console.warn('Error fetching announcements from API:', err);
-      }
-      return this.getAnnouncements();
-    }
-
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('announcements')
-          .select('*')
-          .order('created_at', { ascending: false });
-
-        if (!error && data) {
-          this.setStorage('announcements', data);
-          return data;
-        }
-      } catch (err) {
-        console.warn('Error fetching announcements from Supabase:', err);
-      }
-    }
-    return this.getAnnouncements();
+        return this.getAnnouncements();
+      },
+      force,
+      120_000
+    );
   }
 
   public async createAnnouncement(data: {
@@ -6887,6 +6908,7 @@ class FestService {
       } catch (e) { }
     }
 
+    this.entityLastFetched.delete('announcements:all');
     this.notifyAnnouncementChange();
     return { success: true, announcement: newNotice };
   }
@@ -6912,6 +6934,7 @@ class FestService {
       }
     }
 
+    this.entityLastFetched.delete('announcements:all');
     this.notifyAnnouncementChange();
     return { success: true };
   }

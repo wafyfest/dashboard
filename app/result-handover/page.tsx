@@ -87,7 +87,12 @@ export default function ResultHandoverPage() {
       // Polling fallback remains active
     }
 
-    const timer = setInterval(() => loadData(true), 4000);
+    // Realtime handles instant updates; 30s visibility-gated fallback avoids constant polling
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        loadData(true);
+      }
+    }, 30_000);
     return () => {
       clearInterval(timer);
       if (supabaseClient && channel) {

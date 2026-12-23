@@ -346,14 +346,17 @@ export function SupervisorView({
     loadTopics(false, true);
     loadSchedule();
 
+    let lastSyncAt = Date.now();
     const intervalId = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      lastSyncAt = Date.now();
       loadSchedule();
       loadTopics(false, true);
-    }, 60_000);
+    }, 120_000);
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastSyncAt > 15_000) {
+        lastSyncAt = Date.now();
         loadSchedule();
         loadTopics(false, true);
       }

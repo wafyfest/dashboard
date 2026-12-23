@@ -16,19 +16,17 @@ import {
   ChevronRight,
   Building2,
   GraduationCap,
-  Sparkles
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export function ImportantNoticeModal() {
-  const { currentRole, currentCollegeAfflNo, refreshKey } = useFest();
+  const { currentRole, currentCollegeAfflNo } = useFest();
   const [isMounted, setIsMounted] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-
-  // In-session temporary dismissal state:
-  // Resets on every login, refresh, or fresh visit so the bulletin pops up every time
-  // until explicitly deleted from the Admin Panel.
-  const [sessionDismissedIds, setSessionDismissedIds] = useState<Set<string>>(new Set());
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
 
   const pathname = usePathname();
 
@@ -47,6 +45,11 @@ export function ImportantNoticeModal() {
 
   // Active student identities (chest_no and cic_no) for student login / dashboard
   const [activeStudentIds, setActiveStudentIds] = useState<string[]>([]);
+
+  const readStorageKey = useMemo(
+    () => `wsf_read_notices_${effectiveRole}_${currentCollegeAfflNo || '0'}`,
+    [effectiveRole, currentCollegeAfflNo]
+  );
 
   useEffect(() => {
     setIsMounted(true);
@@ -69,72 +72,74 @@ export function ImportantNoticeModal() {
             }
           }
         }
-      } catch (e) { }
+      } catch {}
 
       setActiveStudentIds(Array.from(ids));
 
-      // Clear any legacy persistent storage so notices always show on fresh sessions
+      // Load persistent read IDs and any locally cached announcements (zero network call on login)
       try {
-        localStorage.removeItem('wsf_dismissed_notices');
-      } catch (e) { }
-    }
-  }, [effectiveRole]);
+        const savedRead = localStorage.getItem(readStorageKey);
+        if (savedRead) {
+          const arr = JSON.parse(savedRead);
+          if (Array.isArray(arr)) setReadIds(new Set(arr));
+        }
+      } catch {}
 
-  // Synchronize announcements callback
-  const syncNotices = useCallback(async () => {
-    const cached = festService.getAnnouncements();
-    setAnnouncements(cached);
-
-    try {
-      const fresh = await festService.fetchAllAnnouncements();
-      if (fresh) {
-        setAnnouncements(fresh.filter(a => a.is_active));
+      const cached = festService.getAnnouncements();
+      if (cached.length > 0) {
+        const deduped = Array.from(new Map(cached.map((a) => [a.id, a])).values());
+        setAnnouncements(deduped);
       }
-    } catch (e) { }
+    }
+  }, [effectiveRole, readStorageKey]);
+
+  // Fetch announcements ONLY when the user opens the Notifications panel or manually refreshes
+  const loadNotices = useCallback(async (force = false) => {
+    setLoading(true);
+    try {
+      const fresh = await festService.fetchAllAnnouncements(force);
+      if (fresh) {
+        const deduped = Array.from(
+          new Map(fresh.filter((a) => a.is_active).map((a) => [a.id, a])).values()
+        );
+        setAnnouncements(deduped);
+      }
+    } catch {
+      // Fall back to cached announcements
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // Multi-channel real-time listener (WebSocket + BroadcastChannel + DOM + storage event)
+  // Listen only for explicit open trigger from Header Bell + admin broadcast updates
   useEffect(() => {
-    syncNotices();
-
-    // 1. Cross-tab BroadcastChannel
     let bc: BroadcastChannel | null = null;
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {
         bc = new BroadcastChannel('wsf_announcements_sync');
         bc.onmessage = () => {
-          syncNotices();
+          setAnnouncements(festService.getAnnouncements());
         };
-      } catch (e) { }
+      } catch {}
     }
 
-    // 2. Storage event
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'wsf_announcements' || e.key === 'wsf_announcements_updated') {
-        syncNotices();
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-
-    // 3. In-tab custom DOM event
     const handleCustomChange = () => {
-      syncNotices();
+      setAnnouncements(festService.getAnnouncements());
     };
     window.addEventListener('wsf_announcements_change', handleCustomChange);
 
-    // Reopen modal trigger from Header notification bell
     const handleOpenFromHeader = () => {
-      setSessionDismissedIds(new Set());
+      setIsOpen(true);
+      loadNotices(false);
     };
     window.addEventListener('wsf_open_notices', handleOpenFromHeader);
 
     return () => {
       bc?.close();
-      window.removeEventListener('storage', handleStorage);
       window.removeEventListener('wsf_announcements_change', handleCustomChange);
       window.removeEventListener('wsf_open_notices', handleOpenFromHeader);
     };
-  }, [refreshKey, syncNotices]);
+  }, [loadNotices]);
 
   // All eligible active notices matching this user session
   const allEligibleNotices = useMemo(() => {
@@ -193,45 +198,63 @@ export function ImportantNoticeModal() {
     });
   }, [announcements, effectiveRole, currentCollegeAfflNo, activeStudentIds]);
 
-  // Notices that haven't been dismissed in this active window session
-  const unacknowledgedNotices = useMemo(() => {
-    return allEligibleNotices.filter(notice => !sessionDismissedIds.has(notice.id));
-  }, [allEligibleNotices, sessionDismissedIds]);
+  // Unread notices count for Header badge (never auto-pops up)
+  const unreadNotices = useMemo(() => {
+    return allEligibleNotices.filter((notice) => !readIds.has(notice.id));
+  }, [allEligibleNotices, readIds]);
 
-  // Broadcast eligible notices count to Header icon
+  // Broadcast unread notices count to Header icon
   useEffect(() => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('wsf_notices_count', { detail: { count: allEligibleNotices.length } })
+        new CustomEvent('wsf_notices_count', { detail: { count: unreadNotices.length } })
       );
     }
-  }, [allEligibleNotices.length]);
+  }, [unreadNotices.length]);
 
-  // Current active notice in queue
-  const activeNotice = unacknowledgedNotices[0] || null;
-
-  // Temporarily dismiss for current session so user can operate
-  const handleDismiss = (noticeId: string) => {
-    setSessionDismissedIds(prev => {
+  const markAsRead = (noticeId: string) => {
+    if (readIds.has(noticeId)) return;
+    setReadIds((prev) => {
       const next = new Set(prev);
       next.add(noticeId);
+      try {
+        localStorage.setItem(readStorageKey, JSON.stringify(Array.from(next)));
+      } catch {}
       return next;
     });
   };
 
-  // Re-open all active notices
-  const handleReopen = () => {
-    setSessionDismissedIds(new Set());
-  };
+  const activeNotice = unreadNotices[0] || allEligibleNotices[0] || null;
 
-  // Prevent SSR hydration mismatch: render nothing during server pass
-  if (!isMounted) return null;
+  if (!isMounted || !isOpen) return null;
 
-  // When all active notices have been temporarily acknowledged in this session,
-  // return null so nothing floats over tables, drawers, or sidebar menus.
-  // The notification bell in Header allows users to reopen bulletins anytime.
   if (!activeNotice) {
-    return null;
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/50 backdrop-blur-xs"
+        onClick={() => setIsOpen(false)}
+      >
+        <div
+          className="relative w-full max-w-md bg-[var(--bg-elevated)] text-[var(--text-primary)] rounded-xl shadow-elevated border border-[var(--border-subtle)] p-6 text-center space-y-3"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <BellRing className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
+          <h3 className="text-sm font-bold">No Active Announcements</h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {loading ? 'Checking for updates...' : 'You are all caught up!'}
+          </p>
+          <div className="flex justify-center gap-2 pt-2">
+            <Button size="sm" variant="outline" onClick={() => loadNotices(true)} className="text-xs h-8">
+              <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+            <Button size="sm" onClick={() => setIsOpen(false)} className="text-xs h-8">
+              Close
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Refined Minimalist Priority Tokens
@@ -301,7 +324,6 @@ export function ImportantNoticeModal() {
     }
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-        <Sparkles className="w-3 h-3 text-emerald-500" />
         All Logins
       </span>
     );
@@ -325,9 +347,9 @@ export function ImportantNoticeModal() {
                   {config.badgeLabel}
                 </span>
                 {getTargetBadge()}
-                {unacknowledgedNotices.length > 1 && (
+                {unreadNotices.length > 1 && (
                   <span className="px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--text-muted)] bg-[var(--bg-subtle)]">
-                    {unacknowledgedNotices.length} active
+                    {unreadNotices.length} unread
                   </span>
                 )}
               </div>
@@ -337,15 +359,24 @@ export function ImportantNoticeModal() {
             </div>
           </div>
 
-          {!activeNotice.require_ack && (
+          <div className="flex items-center gap-1 shrink-0">
             <button
-              onClick={() => handleDismiss(activeNotice.id)}
-              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-lg transition-colors cursor-pointer shrink-0"
-              title="Close for this session"
+              type="button"
+              onClick={() => loadNotices(true)}
+              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-lg transition-colors cursor-pointer"
+              title="Refresh announcements"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-lg transition-colors cursor-pointer"
+              title="Close"
             >
               <X className="w-4 h-4" />
             </button>
-          )}
+          </div>
         </div>
 
         {/* Message Body */}
@@ -364,7 +395,10 @@ export function ImportantNoticeModal() {
             {activeNotice.action_url && (
               <a
                 href={activeNotice.action_url}
-                onClick={() => handleDismiss(activeNotice.id)}
+                onClick={() => {
+                  markAsRead(activeNotice.id);
+                  setIsOpen(false);
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] hover:underline px-2 py-1"
               >
                 {activeNotice.action_label || 'View Details'}
@@ -375,16 +409,23 @@ export function ImportantNoticeModal() {
             <Button
               size="sm"
               variant={config.btnVariant}
-              onClick={() => handleDismiss(activeNotice.id)}
+              onClick={() => {
+                markAsRead(activeNotice.id);
+                if (unreadNotices.length <= 1) {
+                  setIsOpen(false);
+                }
+              }}
               className="text-xs h-8 px-4"
             >
-              {unacknowledgedNotices.length > 1 ? (
+              {unreadNotices.length > 1 ? (
                 <>
-                  Next ({unacknowledgedNotices.length - 1} more)
+                  Mark Read &amp; Next ({unreadNotices.length - 1} more)
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
                 </>
+              ) : readIds.has(activeNotice.id) ? (
+                'Close'
               ) : (
-                'close'
+                'Mark as Read'
               )}
             </Button>
           </div>

@@ -248,12 +248,17 @@ export function FestProvider({ children }: { children: ReactNode }) {
     supabaseClient: NonNullable<ReturnType<typeof createClient>>,
     user: AuthUser,
     forceSync: boolean,
-    updateRefresh: boolean = true
+    updateRefresh: boolean = true,
+    knownAccessToken?: string
   ): Promise<boolean> => {
-    const { data: sessionData } = await supabaseClient.auth.getSession();
-    const accessToken = sessionData?.session?.access_token;
-    if (accessToken && supabaseClient.realtime?.setAuth) {
-      supabaseClient.realtime.setAuth(accessToken);
+    if (knownAccessToken && supabaseClient.realtime?.setAuth) {
+      supabaseClient.realtime.setAuth(knownAccessToken);
+    } else if (!knownAccessToken) {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken && supabaseClient.realtime?.setAuth) {
+        supabaseClient.realtime.setAuth(accessToken);
+      }
     }
 
     const { data: profile } = await supabaseClient
@@ -367,7 +372,13 @@ export function FestProvider({ children }: { children: ReactNode }) {
       }
       const { data: { user } } = await supabaseClient.auth.getUser();
       if (user) {
-        const ok = await resolveUserAndSync(supabaseClient, user, true, true);
+        const ok = await resolveUserAndSync(
+          supabaseClient,
+          user,
+          true,
+          true,
+          session?.access_token
+        );
         setIsLoadingAuth(false);
         return ok;
       }
@@ -435,7 +446,7 @@ export function FestProvider({ children }: { children: ReactNode }) {
           }
 
           if (user) {
-            await resolveUserAndSync(supabase, user, true, true);
+            await resolveUserAndSync(supabase, user, false, true, session?.access_token);
           } else {
             // Check for active student session
             let hasStudentSession = false;
@@ -500,14 +511,13 @@ export function FestProvider({ children }: { children: ReactNode }) {
         }
       }
       if (event === 'SIGNED_IN' && session?.user) {
-        const isFreshLogin = !isAuthenticatedRef.current;
-        if (isFreshLogin) {
-          setIsLoadingAuth(true);
+        if (isAuthenticatedRef.current) {
+          // Already authenticated & synced; avoid redundant full-DB sync on focus/token refresh
+          return;
         }
-        await resolveUserAndSync(supabase, session.user, isFreshLogin, isFreshLogin);
-        if (isFreshLogin) {
-          setIsLoadingAuth(false);
-        }
+        setIsLoadingAuth(true);
+        await resolveUserAndSync(supabase, session.user, false, true, session.access_token);
+        setIsLoadingAuth(false);
       }
     });
 

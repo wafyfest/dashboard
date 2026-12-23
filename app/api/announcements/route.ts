@@ -1,62 +1,54 @@
 import { NextResponse } from 'next/server';
-import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
-import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-const getCachedAnnouncements = unstable_cache(
-  async () => {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-    const publicKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
-    const supabaseKey =
-      serviceRoleKey && serviceRoleKey !== 'your-service-role-key'
-        ? serviceRoleKey
-        : publicKey;
-
-    const db =
-      supabaseUrl && supabaseKey
-        ? createClient(supabaseUrl, supabaseKey, {
-            auth: { autoRefreshToken: false, persistSession: false },
-          })
-        : isSupervisorDbConfigured()
-          ? getSupervisorDb()
-          : null;
-
-    if (!db) {
-      return [];
-    }
-
-    const { data, error } = await db
-      .from('announcements')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return data ?? [];
-  },
-  ['public-announcements-v1'],
-  { revalidate: 60, tags: ['public-announcements', 'public-snapshot'] }
-);
+function getMainSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const anonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    '';
+  const key =
+    serviceKey && serviceKey !== 'your-service-role-key' ? serviceKey : anonKey;
+  if (!url || !key) return null;
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
 
 export async function GET() {
-  try {
-    const announcements = await getCachedAnnouncements();
-    return NextResponse.json(
-      { announcements },
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120',
-        },
-      }
-    );
-  } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to load announcements';
-    return NextResponse.json({ error: message, announcements: [] }, { status: 500 });
+  const db = getMainSupabase();
+  if (!db) {
+    return NextResponse.json({ announcements: [] }, { status: 200 });
   }
+
+  const { data, error } = await db
+    .from('announcements')
+    .select(
+      'id, title, message, priority, target_type, target_role, target_college_affl_no, target_chest_no, target_stage_id, action_url, action_label, require_ack, is_active, expires_at, created_at'
+    )
+    .eq('is_active', true)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    return NextResponse.json({ announcements: [] }, { status: 200 });
+  }
+
+  // Deduplicate by announcement ID
+  const deduped = Array.from(
+    new Map((data || []).map((row) => [row.id, row])).values()
+  );
+
+  return NextResponse.json(
+    { announcements: deduped },
+    {
+      headers: {
+        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+      },
+    }
+  );
 }
