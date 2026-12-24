@@ -1177,18 +1177,55 @@ export interface LinkLockStatus {
 // Backwards-compatibility alias
 export type CollegeItemLock = EntryLock;
 
+export interface VolunteerCategory {
+  id: string;
+  name: string;
+  needed_count: number;
+  requires_tshirt: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface VolunteerCollegeQuota {
+  id: string;
+  college_affl_no: number;
+  category_id: string;
+  assigned_count: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface Volunteer {
   id: string;
   college_affl_no: number;
   student_id: string;
   student?: Student;
+  category_id?: string | null;
   duty_preference?: string;
   phone?: string | null;
-  tshirt_size?: string;
+  place?: string | null;
+  tshirt_size?: string | null;
   status: 'Registered' | 'Approved' | 'Standby';
   notes?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+/**
+ * Returns true only when a student's class is AL-5 or AL-6 (normalized).
+ */
+export function isVolunteerEligibleClass(studentClass?: string | null): boolean {
+  if (!studentClass) return false;
+  const norm = studentClass.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return norm === 'AL5' || norm === 'AL6';
+}
+
+export function formatVolunteerClassLabel(studentClass?: string | null): string {
+  if (!studentClass) return '—';
+  const norm = studentClass.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (norm === 'AL5') return 'AL-5';
+  if (norm === 'AL6') return 'AL-6';
+  return studentClass.trim().toUpperCase();
 }
 
 export function isAliyaOrPgPhase(phaseOrCategory?: string | null, studentClass?: string | null): boolean {
