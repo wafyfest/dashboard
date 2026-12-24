@@ -1181,7 +1181,6 @@ export interface VolunteerCategory {
   id: string;
   name: string;
   needed_count: number;
-  requires_tshirt: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -1204,7 +1203,6 @@ export interface Volunteer {
   duty_preference?: string;
   phone?: string | null;
   place?: string | null;
-  tshirt_size?: string | null;
   status: 'Registered' | 'Approved' | 'Standby';
   notes?: string | null;
   created_at?: string;

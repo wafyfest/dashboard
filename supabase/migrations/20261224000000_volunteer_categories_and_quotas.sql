@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Migration: 20261224000000_volunteer_categories_and_quotas.sql
 -- Description: Volunteer categories, college-wise category quotas, place &
---              category_id on volunteers (Main Supabase DB)
+--              category_id on volunteers (Main Supabase DB) — No T-shirt fields
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -11,10 +11,13 @@ CREATE TABLE IF NOT EXISTS public.volunteer_categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL UNIQUE,
   needed_count INTEGER NOT NULL DEFAULT 1 CHECK (needed_count >= 1),
-  requires_tshirt BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Ensure requires_tshirt is removed if previously created
+ALTER TABLE public.volunteer_categories
+  DROP COLUMN IF EXISTS requires_tshirt;
 
 -- 2. College-Wise Volunteer Category Quotas (assigned by Admin to AL-5/AL-6 colleges)
 CREATE TABLE IF NOT EXISTS public.volunteer_college_quotas (
@@ -27,13 +30,13 @@ CREATE TABLE IF NOT EXISTS public.volunteer_college_quotas (
   CONSTRAINT uq_volunteer_college_category UNIQUE (college_affl_no, category_id)
 );
 
--- 3. Extend existing public.volunteers table
+-- 3. Extend existing public.volunteers table & drop tshirt_size
 ALTER TABLE public.volunteers
   ADD COLUMN IF NOT EXISTS category_id UUID REFERENCES public.volunteer_categories(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS place TEXT;
 
 ALTER TABLE public.volunteers
-  ALTER COLUMN tshirt_size DROP NOT NULL;
+  DROP COLUMN IF EXISTS tshirt_size;
 
 -- 4. Performance Indexes (Zero full-table scans)
 CREATE INDEX IF NOT EXISTS idx_volunteer_quotas_college

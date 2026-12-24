@@ -6479,7 +6479,6 @@ class FestService {
     student_id: string;
     duty_preference?: string;
     phone?: string | null;
-    tshirt_size?: string;
     status?: 'Registered' | 'Approved' | 'Standby';
     notes?: string | null;
   }): Promise<{ success: boolean; volunteer?: Volunteer; error?: string }> {
@@ -6497,7 +6496,6 @@ class FestService {
       student: student,
       duty_preference: data.duty_preference || 'General Volunteer',
       phone: data.phone || student?.phone || null,
-      tshirt_size: data.tshirt_size || 'L',
       status: data.status || 'Registered',
       notes: data.notes || null,
       created_at: new Date().toISOString(),
@@ -6511,7 +6509,6 @@ class FestService {
           student_id: student?.id && isUuid(student.id) ? student.id : (isUuid(data.student_id) ? data.student_id : null),
           duty_preference: newVol.duty_preference,
           phone: newVol.phone,
-          tshirt_size: newVol.tshirt_size,
           status: newVol.status,
           notes: newVol.notes
         };
@@ -6575,7 +6572,6 @@ class FestService {
           updates: {
             duty_preference: updatedVol.duty_preference,
             phone: updatedVol.phone,
-            tshirt_size: updatedVol.tshirt_size,
             status: updatedVol.status,
             notes: updatedVol.notes,
             updated_at: updatedVol.updated_at

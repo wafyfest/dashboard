@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
     const categoriesQuery = auth.db
       .from('volunteer_categories')
-      .select('id, name, needed_count, requires_tshirt, created_at, updated_at')
+      .select('id, name, needed_count, created_at, updated_at')
       .order('created_at', { ascending: true });
 
     let quotasQuery = auth.db
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     let volunteersQuery = auth.db
       .from('volunteers')
       .select(
-        'id, college_affl_no, student_id, category_id, duty_preference, phone, place, tshirt_size, status, notes, created_at, updated_at'
+        'id, college_affl_no, student_id, category_id, duty_preference, phone, place, status, notes, created_at, updated_at'
       )
       .order('created_at', { ascending: false });
 
@@ -109,7 +109,6 @@ export async function POST(req: NextRequest) {
       if (action === 'create_category') {
         const name = String(body?.name ?? '').trim();
         const neededCount = Number(body?.needed_count ?? 1);
-        const requiresTshirt = Boolean(body?.requires_tshirt ?? true);
         if (!name || !Number.isInteger(neededCount) || neededCount < 1) {
           return NextResponse.json(
             { error: 'Category name and a valid needed count (>= 1) are required.' },
@@ -121,9 +120,8 @@ export async function POST(req: NextRequest) {
           .insert({
             name,
             needed_count: neededCount,
-            requires_tshirt: requiresTshirt,
           })
-          .select('id, name, needed_count, requires_tshirt, created_at, updated_at')
+          .select('id, name, needed_count, created_at, updated_at')
           .single();
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
         return NextResponse.json({ success: true, data });
@@ -133,7 +131,6 @@ export async function POST(req: NextRequest) {
         const id = String(body?.id ?? '').trim();
         const name = String(body?.name ?? '').trim();
         const neededCount = Number(body?.needed_count ?? 1);
-        const requiresTshirt = Boolean(body?.requires_tshirt ?? true);
         if (!UUID_RE.test(id) || !name || !Number.isInteger(neededCount) || neededCount < 1) {
           return NextResponse.json(
             { error: 'Valid category ID, name, and needed count (>= 1) are required.' },
@@ -163,11 +160,10 @@ export async function POST(req: NextRequest) {
           .update({
             name,
             needed_count: neededCount,
-            requires_tshirt: requiresTshirt,
             updated_at: new Date().toISOString(),
           })
           .eq('id', id)
-          .select('id, name, needed_count, requires_tshirt, created_at, updated_at')
+          .select('id, name, needed_count, created_at, updated_at')
           .single();
         if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
@@ -403,7 +399,6 @@ export async function POST(req: NextRequest) {
       }
 
       let resolvedDutyName = String(payload.duty_preference || '').trim() || 'Volunteer';
-      let resolvedTshirt: string | null = payload.tshirt_size ? String(payload.tshirt_size) : null;
 
       if (categoryId) {
         if (!UUID_RE.test(categoryId)) {
@@ -411,21 +406,13 @@ export async function POST(req: NextRequest) {
         }
         const { data: cat } = await auth.db
           .from('volunteer_categories')
-          .select('id, name, requires_tshirt')
+          .select('id, name')
           .eq('id', categoryId)
           .maybeSingle();
         if (!cat) {
           return NextResponse.json({ error: 'Volunteer category not found.' }, { status: 404 });
         }
         resolvedDutyName = cat.name;
-        if (!cat.requires_tshirt) {
-          resolvedTshirt = null;
-        } else if (!resolvedTshirt) {
-          return NextResponse.json(
-            { error: 'Please select a T-shirt size for this category.' },
-            { status: 400 }
-          );
-        }
 
         if (auth.role === 'college') {
           const [quotaRes, countRes] = await Promise.all([
@@ -465,7 +452,6 @@ export async function POST(req: NextRequest) {
         duty_preference: resolvedDutyName,
         phone,
         place,
-        tshirt_size: resolvedTshirt,
         status: auth.role === 'college' ? 'Registered' : payload.status || 'Approved',
         notes: payload.notes ? String(payload.notes).trim() : null,
       };
@@ -474,7 +460,7 @@ export async function POST(req: NextRequest) {
         .from('volunteers')
         .insert(insertRow)
         .select(
-          'id, college_affl_no, student_id, category_id, duty_preference, phone, place, tshirt_size, status, notes, created_at, updated_at'
+          'id, college_affl_no, student_id, category_id, duty_preference, phone, place, status, notes, created_at, updated_at'
         )
         .single();
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -576,15 +562,12 @@ export async function POST(req: NextRequest) {
         if (nextCatId) {
           const { data: cat } = await auth.db
             .from('volunteer_categories')
-            .select('id, name, requires_tshirt')
+            .select('id, name')
             .eq('id', nextCatId)
             .maybeSingle();
           if (cat) {
             cleanUpdates.category_id = cat.id;
             cleanUpdates.duty_preference = cat.name;
-            if (!cat.requires_tshirt) {
-              cleanUpdates.tshirt_size = null;
-            }
           }
         }
       } else if (updates.duty_preference !== undefined) {
@@ -610,9 +593,6 @@ export async function POST(req: NextRequest) {
           );
         }
         cleanUpdates.place = place;
-      }
-      if (updates.tshirt_size !== undefined && cleanUpdates.tshirt_size === undefined) {
-        cleanUpdates.tshirt_size = updates.tshirt_size || null;
       }
       if (updates.notes !== undefined) cleanUpdates.notes = updates.notes;
       if (updates.status !== undefined && (auth.role === 'admin' || auth.role === 'convenor')) {

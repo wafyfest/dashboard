@@ -13,7 +13,6 @@ export interface EnrichedVolunteerRow {
   college?: College;
   category?: VolunteerCategory;
   categoryName: string;
-  requiresTshirt: boolean;
   classLabel: string;
   phone10: string;
 }
@@ -33,11 +32,10 @@ function drawFestHeader(
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 12;
 
-  // Festive Gold -> Crimson -> Emerald header strip
-  doc.setFillColor(180, 83, 9); // Deep Amber
+  doc.setFillColor(180, 83, 9);
   doc.roundedRect(margin, 10, pageWidth - margin * 2, 24, 3, 3, 'F');
 
-  doc.setFillColor(245, 158, 11); // Marigold accent bar
+  doc.setFillColor(245, 158, 11);
   doc.rect(margin, 10, 4, 24, 'F');
 
   doc.setTextColor(255, 253, 245);
@@ -96,10 +94,9 @@ export function exportVolunteersPdf(
 
   let y = drawFestHeader(doc, mode, rows.length);
 
-  // Group rows
   const groups = new Map<
     string,
-    { title: string; badge: string; showTshirt: boolean; items: EnrichedVolunteerRow[] }
+    { title: string; items: EnrichedVolunteerRow[] }
   >();
 
   for (const r of rows) {
@@ -107,20 +104,18 @@ export function exportVolunteersPdf(
       const key = r.categoryName;
       const existing = groups.get(key) || {
         title: r.categoryName,
-        badge: r.requiresTshirt ? 'T-Shirt: Yes' : 'T-Shirt: No',
-        showTshirt: r.requiresTshirt,
         items: [],
       };
       existing.items.push(r);
       groups.set(key, existing);
     } else {
       const colName =
-        r.college?.short_name || r.college?.name || `College #${r.volunteer.college_affl_no}`;
+        r.college?.short_name ||
+        r.college?.name ||
+        `College #${r.volunteer.college_affl_no}`;
       const key = `${r.volunteer.college_affl_no}`;
       const existing = groups.get(key) || {
         title: `${colName} (Affl #${r.volunteer.college_affl_no})`,
-        badge: '',
-        showTshirt: true,
         items: [],
       };
       existing.items.push(r);
@@ -139,57 +134,36 @@ export function exportVolunteersPdf(
     ensureSpace(24);
 
     // Group Banner
-    doc.setFillColor(5, 150, 105); // Emerald 600
+    doc.setFillColor(5, 150, 105);
     doc.roundedRect(margin, y, usableWidth, 8, 1.5, 1.5, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.text(
-      `${group.title} (${group.items.length})`,
-      margin + 3,
-      y + 5.5
-    );
-    if (group.badge) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text(group.badge, pageWidth - margin - 3, y + 5.5, { align: 'right' });
-    }
+    doc.text(`${group.title} (${group.items.length})`, margin + 3, y + 5.5);
     y += 10;
 
     // Column definitions (total = 186mm for A4 with 12mm margins)
     const cols =
       mode === 'category'
-        ? group.showTshirt
-          ? [
-              { label: 'Sl', w: 9 },
-              { label: 'Student Name', w: 45 },
-              { label: 'College', w: 34 },
-              { label: 'Class', w: 14 },
-              { label: 'Place', w: 39 },
-              { label: 'Shirt', w: 13 },
-              { label: 'Contact (WhatsApp)', w: 32 },
-            ]
-          : [
-              { label: 'Sl', w: 10 },
-              { label: 'Student Name', w: 48 },
-              { label: 'College', w: 38 },
-              { label: 'Class', w: 15 },
-              { label: 'Place', w: 42 },
-              { label: 'Contact (WhatsApp)', w: 33 },
-            ]
+        ? [
+            { label: 'Sl', w: 10 },
+            { label: 'Student Name', w: 48 },
+            { label: 'College', w: 38 },
+            { label: 'Class', w: 15 },
+            { label: 'Place', w: 42 },
+            { label: 'Contact (WhatsApp)', w: 33 },
+          ]
         : [
-            { label: 'Sl', w: 9 },
-            { label: 'Category', w: 36 },
-            { label: 'Student Name', w: 42 },
-            { label: 'Class', w: 14 },
-            { label: 'Place', w: 38 },
-            { label: 'Shirt', w: 13 },
-            { label: 'Contact (WhatsApp)', w: 34 },
+            { label: 'Sl', w: 10 },
+            { label: 'Category', w: 40 },
+            { label: 'Student Name', w: 45 },
+            { label: 'Class', w: 15 },
+            { label: 'Place', w: 43 },
+            { label: 'Contact (WhatsApp)', w: 33 },
           ];
 
-    // Table Header
     const drawTableHeader = () => {
-      doc.setFillColor(254, 243, 199); // Warm Amber 100
+      doc.setFillColor(254, 243, 199);
       doc.rect(margin, y, usableWidth, 7, 'F');
       doc.setTextColor(120, 53, 15);
       doc.setFont('helvetica', 'bold');
@@ -211,9 +185,6 @@ export function exportVolunteersPdf(
         item.college?.short_name ||
         item.college?.name ||
         `#${item.volunteer.college_affl_no}`;
-      const shirtText = item.requiresTshirt
-        ? item.volunteer.tshirt_size || '—'
-        : '—';
 
       const rowHeight = 7.5;
       if (y + rowHeight > pageHeight - 16) {
@@ -236,31 +207,20 @@ export function exportVolunteersPdf(
 
       const cells =
         mode === 'category'
-          ? group.showTshirt
-            ? [
-                String(idx + 1),
-                studentName,
-                collegeShort,
-                item.classLabel,
-                placeText,
-                shirtText,
-                item.phone10 || '—',
-              ]
-            : [
-                String(idx + 1),
-                studentName,
-                collegeShort,
-                item.classLabel,
-                placeText,
-                item.phone10 || '—',
-              ]
+          ? [
+              String(idx + 1),
+              studentName,
+              collegeShort,
+              item.classLabel,
+              placeText,
+              item.phone10 || '—',
+            ]
           : [
               String(idx + 1),
               item.categoryName,
               studentName,
               item.classLabel,
               placeText,
-              shirtText,
               item.phone10 || '—',
             ];
 
@@ -292,7 +252,9 @@ export function exportVolunteersPdf(
 
   drawFooter(doc);
   const stamp = new Date().toISOString().slice(0, 10);
-  doc.save(`Wafy_Volunteers_${mode === 'category' ? 'By_Category' : 'By_College'}_${stamp}.pdf`);
+  doc.save(
+    `Wafy_Volunteers_${mode === 'category' ? 'By_Category' : 'By_College'}_${stamp}.pdf`
+  );
 }
 
 export function buildEnrichedVolunteerRows(
@@ -306,14 +268,12 @@ export function buildEnrichedVolunteerRows(
     const college = collegesByAffl.get(Number(v.college_affl_no));
     const category = v.category_id ? categoriesById.get(v.category_id) : undefined;
     const categoryName = category?.name || v.duty_preference || 'General Volunteer';
-    const requiresTshirt = category ? category.requires_tshirt : Boolean(v.tshirt_size);
     return {
       volunteer: v,
       student,
       college,
       category,
       categoryName,
-      requiresTshirt,
       classLabel: formatVolunteerClassLabel(student?.class),
       phone10: cleanPhone10(v.phone),
     };

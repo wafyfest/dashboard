@@ -26,7 +26,6 @@ import {
   UserPlus,
   Trash2,
   Phone,
-  Shirt,
   Edit2,
   RefreshCw,
   Lock,
@@ -55,8 +54,6 @@ interface CollegeVolunteersTabProps {
   refreshKey?: number;
   onRefresh?: () => void;
 }
-
-const TSHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL'];
 
 function sanitizePhoneInput(raw: string): string {
   let digits = raw.replace(/\D/g, '');
@@ -94,7 +91,6 @@ export function CollegeVolunteersTab({
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [phone, setPhone] = useState('');
   const [place, setPlace] = useState('');
-  const [tshirtSize, setTshirtSize] = useState('L');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Edit modal state
@@ -103,7 +99,6 @@ export function CollegeVolunteersTab({
   const [editStudentId, setEditStudentId] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editPlace, setEditPlace] = useState('');
-  const [editTshirtSize, setEditTshirtSize] = useState('L');
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Eligible AL-5 & AL-6 students of this college
@@ -303,9 +298,6 @@ export function CollegeVolunteersTab({
             duty_preference: selectedCategoryInfo.category.name,
             phone,
             place: place.trim(),
-            tshirt_size: selectedCategoryInfo.category.requires_tshirt
-              ? tshirtSize
-              : null,
           },
         }),
       });
@@ -336,7 +328,6 @@ export function CollegeVolunteersTab({
     setEditStudentSearch('');
     setEditPhone(sanitizePhoneInput(v.phone || ''));
     setEditPlace(v.place || '');
-    setEditTshirtSize(v.tshirt_size || 'L');
     setErrorMsg(null);
   };
 
@@ -358,11 +349,6 @@ export function CollegeVolunteersTab({
       return;
     }
 
-    const cat = editingVolunteer.category_id
-      ? categoryById.get(editingVolunteer.category_id)
-      : undefined;
-    const requiresTshirt = cat ? cat.requires_tshirt : Boolean(editingVolunteer.tshirt_size);
-
     setIsUpdating(true);
     try {
       const res = await fetch('/api/volunteers', {
@@ -375,7 +361,6 @@ export function CollegeVolunteersTab({
             student_id: editStudentId,
             phone: editPhone,
             place: editPlace.trim(),
-            tshirt_size: requiresTshirt ? editTshirtSize : null,
           },
         }),
       });
@@ -481,6 +466,25 @@ export function CollegeVolunteersTab({
           />
           Refresh
         </Button>
+      </div>
+
+      {/* Highlighted Malayalam Disclaimer */}
+      <div className="rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 px-4 py-3.5 shadow-sm flex items-start gap-3">
+        <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+          <AlertCircle className="w-5 h-5" />
+        </div>
+        <div className="space-y-0.5">
+          <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full">
+            Important Notice
+          </span>
+          <p
+            style={{ fontFamily: 'var(--font-anek-malayalam), sans-serif' }}
+            className="text-sm sm:text-base font-bold text-slate-900 leading-relaxed"
+          >
+            WSF Social Affairs Task Force ൽ നിന്നും നിലവിൽ വോളന്റീർ ലിസ്റ്റിൽ പേര്
+            നൽകിയിട്ടുള്ള ആളുകൾ വീണ്ടും പേര് നൽകേണ്ടതില്ല
+          </p>
+        </div>
       </div>
 
       {isVolunteerRegLocked && (
@@ -788,8 +792,8 @@ export function CollegeVolunteersTab({
                     </div>
                   </div>
 
-                  {/* Phone, Place, Conditional T-Shirt */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {/* Phone & Place */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
                         Phone Number (10 digits, without +91)
@@ -831,26 +835,6 @@ export function CollegeVolunteersTab({
                         />
                       </div>
                     </div>
-
-                    {selectedCategoryInfo.category.requires_tshirt && (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          T-Shirt Size
-                        </label>
-                        <select
-                          value={tshirtSize}
-                          onChange={(e) => setTshirtSize(e.target.value)}
-                          disabled={isVolunteerRegLocked}
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        >
-                          {TSHIRT_SIZES.map((sz) => (
-                            <option key={sz} value={sz}>
-                              {sz}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex justify-end">
@@ -878,7 +862,7 @@ export function CollegeVolunteersTab({
           </CardTitle>
           <CardDescription className="text-xs">
             Only categories with assigned volunteers are listed below. Click
-            Edit to update the assigned student, phone, place, or T-shirt size.
+            Edit to update the assigned student, phone, or place.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -896,7 +880,6 @@ export function CollegeVolunteersTab({
                     <TableHead>Category</TableHead>
                     <TableHead>Student</TableHead>
                     <TableHead>Place</TableHead>
-                    <TableHead>T-Shirt</TableHead>
                     <TableHead>Phone</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -930,16 +913,6 @@ export function CollegeVolunteersTab({
                         </TableCell>
                         <TableCell className="text-sm text-slate-700">
                           {v.place || '—'}
-                        </TableCell>
-                        <TableCell>
-                          {v.tshirt_size ? (
-                            <Badge className="bg-amber-50 text-amber-800 border-amber-200 inline-flex items-center gap-1">
-                              <Shirt className="w-3 h-3" />
-                              {v.tshirt_size}
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
                         </TableCell>
                         <TableCell className="text-sm font-mono text-slate-700">
                           <span className="inline-flex items-center gap-1">
@@ -1057,27 +1030,6 @@ export function CollegeVolunteersTab({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
-
-            {(editingVolunteer.category_id
-              ? categoryById.get(editingVolunteer.category_id)?.requires_tshirt
-              : Boolean(editingVolunteer.tshirt_size)) && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  T-Shirt Size
-                </label>
-                <select
-                  value={editTshirtSize}
-                  onChange={(e) => setEditTshirtSize(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-                >
-                  {TSHIRT_SIZES.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button

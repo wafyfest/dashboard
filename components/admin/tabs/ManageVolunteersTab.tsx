@@ -24,7 +24,6 @@ import {
   Search,
   CheckCircle2,
   Trash2,
-  Shirt,
   Edit2,
   Building2,
   Layers,
@@ -63,8 +62,6 @@ interface ManageVolunteersTabProps {
   refreshKey?: number;
   onRefresh?: () => void;
 }
-
-const TSHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL'];
 
 function sanitizePhoneInput(raw: string): string {
   let digits = raw.replace(/\D/g, '');
@@ -108,14 +105,12 @@ export function ManageVolunteersTab({
   const [editCategoryId, setEditCategoryId] = useState<string>('');
   const [editPhone, setEditPhone] = useState('');
   const [editPlace, setEditPlace] = useState('');
-  const [editTshirt, setEditTshirt] = useState('L');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Categories Modal (in Settings tab)
   const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [newCatNeeded, setNewCatNeeded] = useState<number>(2);
-  const [newCatTshirt, setNewCatTshirt] = useState<boolean>(true);
   const [isSavingCat, setIsSavingCat] = useState(false);
 
   // Per-college quota add draft state: { [afflNo]: { categoryId, count } }
@@ -221,23 +216,6 @@ export function ManageVolunteersTab({
     [categories]
   );
 
-  const tshirtBreakdown = useMemo(() => {
-    const counts: Record<string, number> = { S: 0, M: 0, L: 0, XL: 0, '2XL': 0 };
-    let totalWithTshirt = 0;
-    for (const row of enrichedRows) {
-      if (row.requiresTshirt && row.volunteer.tshirt_size) {
-        const sz = row.volunteer.tshirt_size.toUpperCase();
-        if (sz in counts) {
-          counts[sz] += 1;
-        } else {
-          counts[sz] = (counts[sz] || 0) + 1;
-        }
-        totalWithTshirt += 1;
-      }
-    }
-    return { counts, totalWithTshirt };
-  }, [enrichedRows]);
-
   // Eligible Colleges (ONLY colleges with AL-5 or AL-6 students)
   const eligibleColleges = useMemo(() => {
     const statsByAffl = new Map<
@@ -334,14 +312,12 @@ export function ManageVolunteersTab({
           action: 'create_category',
           name: newCatName.trim(),
           needed_count: Number(newCatNeeded) || 1,
-          requires_tshirt: newCatTshirt,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || 'Failed to create category.');
       setNewCatName('');
       setNewCatNeeded(2);
-      setNewCatTshirt(true);
       setSuccessMsg('Category added!');
       await fetchAllData();
     } catch (err: unknown) {
@@ -426,7 +402,6 @@ export function ManageVolunteersTab({
     setEditCategoryId(v.category_id || '');
     setEditPhone(sanitizePhoneInput(v.phone || ''));
     setEditPlace(v.place || '');
-    setEditTshirt(v.tshirt_size || 'L');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -435,7 +410,6 @@ export function ManageVolunteersTab({
     setIsSavingEdit(true);
     setErrorMsg(null);
     try {
-      const cat = editCategoryId ? categoriesById.get(editCategoryId) : undefined;
       const res = await fetch('/api/volunteers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -446,7 +420,6 @@ export function ManageVolunteersTab({
             category_id: editCategoryId || undefined,
             phone: editPhone,
             place: editPlace.trim(),
-            tshirt_size: cat ? (cat.requires_tshirt ? editTshirt : null) : editTshirt,
           },
         }),
       });
@@ -602,7 +575,7 @@ export function ManageVolunteersTab({
       {activeTab === 'list' && (
         <div className="space-y-6">
           {/* Status Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card className="border-slate-200 bg-white">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
@@ -618,27 +591,6 @@ export function ManageVolunteersTab({
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                   <Users className="w-5 h-5" />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-slate-200 bg-white">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <p className="text-xs font-medium text-slate-500">
-                    T-Shirt Sizes ({tshirtBreakdown.totalWithTshirt} total)
-                  </p>
-                  <Shirt className="w-4 h-4 text-amber-600" />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {TSHIRT_SIZES.map((sz) => (
-                    <Badge
-                      key={sz}
-                      className="bg-amber-50 text-amber-900 border-amber-200 text-xs font-bold"
-                    >
-                      {sz}: {tshirtBreakdown.counts[sz] || 0}
-                    </Badge>
-                  ))}
                 </div>
               </CardContent>
             </Card>
@@ -793,7 +745,6 @@ export function ManageVolunteersTab({
                         <TableHead>Category</TableHead>
                         <TableHead>Name &amp; College</TableHead>
                         <TableHead>Address / Place</TableHead>
-                        <TableHead>T-Shirt</TableHead>
                         <TableHead>Contact</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
@@ -832,15 +783,6 @@ export function ManageVolunteersTab({
                                 <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                 {v.place || '—'}
                               </span>
-                            </TableCell>
-                            <TableCell>
-                              {row.requiresTshirt && v.tshirt_size ? (
-                                <Badge className="bg-amber-50 text-amber-800 border-amber-200">
-                                  {v.tshirt_size}
-                                </Badge>
-                              ) : (
-                                <span className="text-xs text-slate-400">—</span>
-                              )}
                             </TableCell>
                             <TableCell>
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
@@ -1173,19 +1115,7 @@ export function ManageVolunteersTab({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
-                <span>T-Shirt Required?</span>
-                <select
-                  value={newCatTshirt ? 'yes' : 'no'}
-                  onChange={(e) => setNewCatTshirt(e.target.value === 'yes')}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold"
-                >
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
-                </select>
-              </label>
-
+            <div className="flex justify-end">
               <Button
                 type="submit"
                 size="sm"
@@ -1217,8 +1147,7 @@ export function ManageVolunteersTab({
                         {cat.name}
                       </div>
                       <div className="text-xs text-slate-500">
-                        Needed: {cat.needed_count} • Allotted: {allocated} •{' '}
-                        T-Shirt: {cat.requires_tshirt ? 'Yes' : 'No'}
+                        Needed: {cat.needed_count} • Allotted: {allocated}
                       </div>
                     </div>
                     <Button
@@ -1293,27 +1222,6 @@ export function ManageVolunteersTab({
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               />
             </div>
-
-            {(editCategoryId
-              ? categoriesById.get(editCategoryId)?.requires_tshirt
-              : Boolean(editingVolunteer.tshirt_size)) && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  T-Shirt Size
-                </label>
-                <select
-                  value={editTshirt}
-                  onChange={(e) => setEditTshirt(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-                >
-                  {TSHIRT_SIZES.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <Button
