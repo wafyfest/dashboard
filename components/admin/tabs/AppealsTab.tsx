@@ -25,6 +25,7 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
+  const [downloadingAppealId, setDownloadingAppealId] = useState<string | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [isTogglingLock, setIsTogglingLock] = useState<boolean>(false);
 
@@ -174,6 +175,26 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
       alert(err?.message || 'Failed to generate Appeals PDF.');
     } finally {
       setIsDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadSingleAppealPdf = async (appeal: Appeal) => {
+    setDownloadingAppealId(appeal.id);
+    try {
+      const doc = await generateAppealsPdf({
+        appeals: [appeal],
+        festTitle: festSettings?.fest_name || "Wafy Wafiyya / State Arts Fest'2026",
+        filterLabel: 'Individual Appeal',
+      });
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const rawCode = appeal.item?.item_code || appeal.item?.code || `Item_${appeal.item_id}`;
+      const rawChest = appeal.chest_no || appeal.student?.chest_no || appeal.id.slice(0, 8);
+      const safePart = (s: string) => s.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+      doc.save(`Appeal_${safePart(String(rawCode))}_${safePart(String(rawChest))}_${dateStamp}.pdf`);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to generate Appeal PDF.');
+    } finally {
+      setDownloadingAppealId(null);
     }
   };
 
@@ -440,55 +461,74 @@ export function AppealsTab({ onRefresh }: AppealsTabProps) {
 
                       {/* Admin Adjudication */}
                       <TableCell className="text-right space-y-1">
-                        {appealStatus === 'Pending' ? (
-                          canAdjudicate ? (
-                            <div className="flex items-center justify-end gap-1">
-                              <input
-                                type="text"
-                                placeholder="Admin remarks..."
-                                value={appealRemarks[appeal.id] || ''}
-                                onChange={e =>
-                                  setAppealRemarks({ ...appealRemarks, [appeal.id]: e.target.value })
-                                }
-                                className="px-2.5 py-1 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-1 focus:ring-amber-500/30 font-sans w-36"
-                              />
-                              <Button
-                                size="xs"
-                                variant="success"
-                                disabled={submittingId === appeal.id}
-                                onClick={() =>
-                                  handleReview(appeal.id, 'Approved', 'Approved by Executive Committee')
-                                }
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          {appealStatus === 'Pending' ? (
+                            canAdjudicate ? (
+                              <div className="flex items-center justify-end gap-1">
+                                <input
+                                  type="text"
+                                  placeholder="Admin remarks..."
+                                  value={appealRemarks[appeal.id] || ''}
+                                  onChange={e =>
+                                    setAppealRemarks({ ...appealRemarks, [appeal.id]: e.target.value })
+                                  }
+                                  className="px-2.5 py-1 text-xs border border-[var(--border-medium)] rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--f-saffron)] focus:ring-1 focus:ring-amber-500/30 font-sans w-36"
+                                />
+                                <Button
+                                  size="xs"
+                                  variant="success"
+                                  disabled={submittingId === appeal.id}
+                                  onClick={() =>
+                                    handleReview(appeal.id, 'Approved', 'Approved by Executive Committee')
+                                  }
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="destructive"
+                                  disabled={submittingId === appeal.id}
+                                  onClick={() =>
+                                    handleReview(
+                                      appeal.id,
+                                      'Rejected',
+                                      'Rejected after jury re-evaluation'
+                                    )
+                                  }
+                                >
+                                  Reject
+                                </Button>
+                              </div>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] font-sans"
+                                title="Verify the ₹500 appeal payment in the Payments tab before approving or rejecting"
                               >
-                                Approve
-                              </Button>
-                              <Button
-                                size="xs"
-                                variant="destructive"
-                                disabled={submittingId === appeal.id}
-                                onClick={() =>
-                                  handleReview(
-                                    appeal.id,
-                                    'Rejected',
-                                    'Rejected after jury re-evaluation'
-                                  )
-                                }
-                              >
-                                Reject
-                              </Button>
-                            </div>
+                                <Lock className="w-3 h-3 text-amber-500" />
+                                Verify payment in Payments tab first
+                              </span>
+                            )
                           ) : (
-                            <span
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] font-sans"
-                              title="Verify the ₹500 appeal payment in the Payments tab before approving or rejecting"
-                            >
-                              <Lock className="w-3 h-3 text-amber-500" />
-                              Verify payment in Payments tab first
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-xs text-[var(--text-muted)] font-sans">Adjudicated</span>
-                        )}
+                            <span className="text-xs text-[var(--text-muted)] font-sans">Adjudicated</span>
+                          )}
+
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={downloadingAppealId === appeal.id}
+                            onClick={() => handleDownloadSingleAppealPdf(appeal)}
+                            className="font-heading font-semibold text-[11px] cursor-pointer shrink-0"
+                            title="Download PDF for this appeal"
+                          >
+                            {downloadingAppealId === appeal.id ? (
+                              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3 mr-1" />
+                            )}
+                            PDF
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

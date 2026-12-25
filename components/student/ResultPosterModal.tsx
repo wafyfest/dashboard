@@ -34,7 +34,6 @@ import {
   LocalPhotoTransform,
 } from '@/lib/utils/localStudentPhoto';
 import { removePortraitBackground } from '@/lib/utils/localBgRemoval';
-import { launchAppuppanTaadiFall } from '@/lib/utils/appuppanTaadiFall';
 
 export interface PosterInitialData {
   studentKey?: string;
@@ -349,9 +348,6 @@ export function ResultPosterModal({
       setIsLoadingAssets(false);
       renderPosterRef.current();
     });
-
-    // Celebratory Appuppan Taadi seed shower on open
-    launchAppuppanTaadiFall({ count: 30 });
 
     return () => {
       cancelled = true;

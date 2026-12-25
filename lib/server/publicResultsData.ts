@@ -1,7 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
-import { resolveStudentNamesByChest } from '@/lib/server/resolveStudentNames';
+import { filterNumericChestNos, resolveStudentNamesByChest } from '@/lib/server/resolveStudentNames';
 import {
   College,
   Item,
@@ -668,11 +668,12 @@ const getCachedPublicResults = unstable_cache(
     const scorerChests = topRawScorers.map((s) => s.chestNo);
     const scorerPhaseMap = new Map<string, string>();
     const scorerCicMap = new Map<string, string>();
-    if (scorerChests.length > 0) {
+    const scorerNumericChests = filterNumericChestNos(scorerChests);
+    if (scorerNumericChests.length > 0) {
       const { data: chestRows } = await supabase
         .from('chest_no')
         .select('chest_no, cic_no')
-        .in('chest_no', scorerChests);
+        .in('chest_no', scorerNumericChests);
       const cicSet = new Set<number>();
       for (const row of chestRows || []) {
         const ch = String(row.chest_no ?? '').trim().toUpperCase();
@@ -745,11 +746,12 @@ const getCachedPublicResults = unstable_cache(
       .map((s: any) => String(s.chest_no || '').trim())
       .filter(Boolean);
     const notableCicMap = new Map<string, string>();
-    if (notableChests.length > 0) {
+    const notableNumericChests = filterNumericChestNos(notableChests);
+    if (notableNumericChests.length > 0) {
       const { data: nChestRows } = await supabase
         .from('chest_no')
         .select('chest_no, cic_no')
-        .in('chest_no', notableChests);
+        .in('chest_no', notableNumericChests);
       for (const row of nChestRows || []) {
         const ch = String(row.chest_no ?? '').trim().toUpperCase();
         const cicNum = Number(row.cic_no);

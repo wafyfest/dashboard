@@ -3,6 +3,7 @@ import { revalidateTag } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { requireServerRole } from '@/lib/serverAuth';
 import { getSupervisorDb, isSupervisorDbConfigured, mirrorToSupervisorDb } from '@/lib/supervisorDb';
+import { filterNumericChestNos } from '@/lib/server/resolveStudentNames';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -215,11 +216,14 @@ export async function GET(req: NextRequest) {
       }
 
       // 2. Resolve chest_no -> cic_no -> student (using Main DB, matching public-search pattern)
-      const chestCandidates = Array.from(new Set(topRaw.map((e) => e.chestNo)));
-      const { data: chestRows } = await mainClient
-        .from('chest_no')
-        .select('cic_no, chest_no')
-        .in('chest_no', chestCandidates);
+      const chestCandidates = filterNumericChestNos(topRaw.map((e) => e.chestNo));
+      const { data: chestRows } =
+        chestCandidates.length > 0
+          ? await mainClient
+              .from('chest_no')
+              .select('cic_no, chest_no')
+              .in('chest_no', chestCandidates)
+          : { data: [] };
 
       const cicByChest = new Map<string, string>();
       const candidateCics = new Set<number>();

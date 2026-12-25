@@ -9,7 +9,8 @@ import { CollegePaymentModal } from '@/components/college/CollegePaymentModal';
 import { Appeal, Student, Item, College, Registration, CollegePayment } from '@/lib/types/fest';
 import { festService } from '@/lib/services/festService';
 import { useFest } from '@/lib/context/FestContext';
-import { FileText, CheckCircle2, ChevronDown, CreditCard, Clock, Lock, Eye, AlertCircle } from 'lucide-react';
+import { generateAppealsPdf } from '@/lib/utils/appealsPdf';
+import { FileText, CheckCircle2, ChevronDown, CreditCard, Clock, Lock, Eye, AlertCircle, Download, Loader2 } from 'lucide-react';
 
 interface CollegeAppealsTabProps {
   appeals: Appeal[];
@@ -32,6 +33,7 @@ export function CollegeAppealsTab({
   const { refreshKey, festSettings, triggerRefresh } = useFest();
   const [activeSubTab, setActiveSubTab] = useState<'form' | 'status'>('form');
   const [payingAppeal, setPayingAppeal] = useState<Appeal | null>(null);
+  const [downloadingAppealId, setDownloadingAppealId] = useState<string | null>(null);
   const [payments, setPayments] = useState<CollegePayment[]>(() =>
     college?.affl_no ? festService.getCollegePayments(college.affl_no) : []
   );
@@ -69,6 +71,33 @@ export function CollegeAppealsTab({
       pending.find(p => ['all', 'general'].includes((p.payment_reason || '').toLowerCase())) ||
       null
     );
+  };
+
+  const handleDownloadSingleAppealPdf = async (appeal: Appeal) => {
+    setDownloadingAppealId(appeal.id);
+    try {
+      const matchedItem =
+        appeal.item || allItems.find(i => Number(i.item_id || i.id) === Number(appeal.item_id));
+      const enrichedAppeal: Appeal = {
+        ...appeal,
+        college: appeal.college || college,
+        item: matchedItem,
+      };
+      const doc = await generateAppealsPdf({
+        appeals: [enrichedAppeal],
+        festTitle: festSettings?.fest_name || "Wafy Wafiyya / State Arts Fest'2026",
+        filterLabel: 'Individual Appeal',
+      });
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const rawCode = matchedItem?.item_code || matchedItem?.code || `Item_${appeal.item_id}`;
+      const rawChest = appeal.chest_no || appeal.student?.chest_no || appeal.id.slice(0, 8);
+      const safePart = (s: string) => s.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+      doc.save(`Appeal_${safePart(String(rawCode))}_${safePart(String(rawChest))}_${dateStamp}.pdf`);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to generate Appeal PDF.');
+    } finally {
+      setDownloadingAppealId(null);
+    }
   };
 
   // Auto-fill college name
@@ -558,12 +587,13 @@ export function CollegeAppealsTab({
                   <TableHead className="whitespace-nowrap">Fee Status (₹500)</TableHead>
                   <TableHead className="whitespace-nowrap">Status</TableHead>
                   <TableHead>Admin Remarks</TableHead>
+                  <TableHead className="text-right whitespace-nowrap">PDF</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {appeals.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-12 text-[var(--text-muted)] text-xs">
+                    <TableCell colSpan={7} className="text-center py-12 text-[var(--text-muted)] text-xs">
                       No appeals filed by your institution. Click &quot;Appeal Form&quot; to submit a new appeal.
                     </TableCell>
                   </TableRow>
@@ -668,6 +698,24 @@ export function CollegeAppealsTab({
                       </TableCell>
                       <TableCell className="text-xs text-[var(--text-muted)] italic font-sans">
                         {a.admin_remarks || 'Pending review'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={downloadingAppealId === a.id}
+                          onClick={() => handleDownloadSingleAppealPdf(a)}
+                          className="font-heading font-semibold text-[11px] cursor-pointer"
+                          title="Download PDF for this appeal"
+                        >
+                          {downloadingAppealId === a.id ? (
+                            <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                          ) : (
+                            <Download className="w-3 h-3 mr-1" />
+                          )}
+                          PDF
+                        </Button>
                       </TableCell>
                     </TableRow>
                     );
