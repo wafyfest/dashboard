@@ -87,7 +87,8 @@ export function buildScreeningEntryRows(
   const eventRegs = registrations.filter(r => Number(r.item_id) === itemId);
   const eventSubs = submissions.filter(s => Number(s.item_id) === itemId);
 
-  const isGroup = (item.min_participants ?? 1) > 1 || isSpecialGroupEvent(item);
+  const isGroup =
+    item.point_type === 'group' || item.item_type === 'Group' || isSpecialGroupEvent(item);
   const rows: ScreeningEntryPdfRow[] = [];
 
   if (isGroup) {
@@ -121,26 +122,50 @@ export function buildScreeningEntryRows(
       });
     });
   } else {
+    const matchedSubIds = new Set<string>();
     eventRegs.forEach(reg => {
       const affl = Number(reg.college_affl_no);
       const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no, affl);
       const canonical = getCanonicalChestNo(stu);
       const regChest = reg.chest_no && reg.chest_no !== '—' ? String(reg.chest_no).trim() : '';
+      const candidateChest = regChest || (canonical !== '—' ? canonical : '');
 
-      const sub = eventSubs.find(
-        s =>
-          Number(s.college_affl_no) === affl ||
-          (regChest && String(s.chest_no || '').trim().toUpperCase() === regChest.toUpperCase())
-      );
+      const sub =
+        (candidateChest
+          ? eventSubs.find(
+              s => String(s.chest_no || '').trim().toUpperCase() === candidateChest.toUpperCase()
+            )
+          : undefined) ??
+        eventSubs.find(
+          s =>
+            Number(s.college_affl_no) === affl &&
+            (!s.chest_no || String(s.chest_no).trim() === '' || String(s.chest_no).trim() === '—')
+        );
+
+      if (sub?.id) matchedSubIds.add(String(sub.id));
 
       const subChest = sub?.chest_no && sub.chest_no !== '—' ? String(sub.chest_no).trim() : '';
-      const chestNo = regChest || (canonical !== '—' ? canonical : '') || subChest || `COL-${affl}`;
+      const chestNo = candidateChest || subChest || `COL-${affl}`;
       const rawUrl = sub?.file_url ? String(sub.file_url).trim() : '';
 
       rows.push({
         chestNo,
         link: rawUrl || 'Not Submitted',
         hasLink: Boolean(rawUrl)
+      });
+    });
+
+    // Include any submitted entries that didn't match a registration row
+    eventSubs.forEach(sub => {
+      if (sub.id && matchedSubIds.has(String(sub.id))) return;
+      const rawUrl = sub.file_url ? String(sub.file_url).trim() : '';
+      if (!rawUrl) return;
+      const subChest = sub.chest_no && sub.chest_no !== '—' ? String(sub.chest_no).trim() : '';
+      const chestNo = subChest || `COL-${sub.college_affl_no}`;
+      rows.push({
+        chestNo,
+        link: rawUrl,
+        hasLink: true
       });
     });
   }
@@ -271,12 +296,48 @@ function renderSectionIntoDoc(
     return;
   }
 
+  const wrapUnbrokenToken = (text: string, maxWidth: number): string[] => {
+    if (!text) return [''];
+    if (doc.getTextWidth(text) <= maxWidth) return [text];
+
+    const wrapped: string[] = [];
+    let current = '';
+    for (const ch of text) {
+      const candidate = current + ch;
+      if (doc.getTextWidth(candidate) <= maxWidth || current.length === 0) {
+        current = candidate;
+      } else {
+        wrapped.push(current);
+        current = ch;
+      }
+    }
+    if (current) wrapped.push(current);
+    return wrapped;
+  };
+
+  const wrapLinkText = (text: string, maxWidth: number): string[] => {
+    const paragraphs = text.split(/\r?\n/);
+    const lines: string[] = [];
+    for (const para of paragraphs) {
+      const splitLines = doc.splitTextToSize(para, maxWidth) as string[];
+      for (const line of splitLines) {
+        if (doc.getTextWidth(line) <= maxWidth) {
+          lines.push(line);
+        } else {
+          lines.push(...wrapUnbrokenToken(line, maxWidth));
+        }
+      }
+    }
+    return lines.length > 0 ? lines : [''];
+  };
+
   const baseRowH = 9.5;
+  const lineH = 4.2;
   rows.forEach((row, idx) => {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
-    const wrappedLink = doc.splitTextToSize(row.link, col3W - 6);
-    const rowH = Math.max(baseRowH, wrappedLink.length * 4.2 + 4);
+    const wrappedLink = row.hasLink ? wrapLinkText(row.link.trim(), col3W - 6) : ['Not Submitted'];
+    const rowH = Math.max(baseRowH, wrappedLink.length * lineH + 4);
 
     if (y + rowH > pageH - 20) {
       doc.addPage();
@@ -306,8 +367,13 @@ function renderSectionIntoDoc(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(29, 78, 216);
-      const textStartY = y + (rowH - (wrappedLink.length - 1) * 4.2) / 2 + 1.1;
-      doc.text(wrappedLink, marginX + col1W + col2W + 3, textStartY);
+      const totalTextH = wrappedLink.length * lineH;
+      const firstLineY = y + (rowH - totalTextH) / 2 + lineH / 2;
+      wrappedLink.forEach((line, lineIdx) => {
+        doc.text(line, marginX + col1W + col2W + 3, firstLineY + lineIdx * lineH, {
+          baseline: 'middle',
+        });
+      });
       const firstUrl = row.link.match(/https?:\/\/[^\s]+/)?.[0] || row.link;
       doc.link(marginX + col1W + col2W, y, col3W, rowH, { url: firstUrl });
     } else {

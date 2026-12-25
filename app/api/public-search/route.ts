@@ -211,11 +211,13 @@ export async function GET(req: NextRequest) {
             .eq('cic_no', numericQ)
             .limit(6)
         : Promise.resolve({ data: [] }),
-      supabase
-        .from('chest_no')
-        .select('cic_no, chest_no')
-        .ilike('chest_no', `%${q}%`)
-        .limit(6),
+      numericQ !== null && Number.isSafeInteger(numericQ) && numericQ > 0
+        ? supabase
+            .from('chest_no')
+            .select('cic_no, chest_no')
+            .eq('chest_no', numericQ)
+            .limit(6)
+        : Promise.resolve({ data: [] }),
     ]);
 
     const chestLookupCics = Array.from(

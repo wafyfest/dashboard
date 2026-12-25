@@ -831,12 +831,22 @@ export function EventRegistrationsTab() {
       const stu = findStudentByIdentifier(students, reg.cic_no || reg.chest_no);
       const chestNo = reg.chest_no || getCanonicalChestNo(stu) || '—';
 
-      const sub = submissions.find(
-        s =>
-          Number(s.item_id) === Number(reg.item_id) &&
-          (Number(s.college_affl_no) === Number(reg.college_affl_no) ||
-            String(s.chest_no).trim().toUpperCase() === String(chestNo).trim().toUpperCase())
-      );
+      const isGroupItem = Boolean(itm && ((itm.min_participants ?? 1) > 1 || itm.point_type === 'group' || itm.item_type === 'Group'));
+      const cleanChest = String(chestNo).trim().toUpperCase();
+      const sub =
+        submissions.find(
+          s =>
+            Number(s.item_id) === Number(reg.item_id) &&
+            cleanChest !== '—' &&
+            String(s.chest_no || '').trim().toUpperCase() === cleanChest
+        ) ??
+        (isGroupItem
+          ? submissions.find(
+              s =>
+                Number(s.item_id) === Number(reg.item_id) &&
+                Number(s.college_affl_no) === Number(reg.college_affl_no)
+            )
+          : undefined);
 
       const link = sub?.file_url || 'Not Submitted';
       const itemCode = itm?.item_code || itm?.code || (itm?.item_id ? `ITM-${itm.item_id}` : `ITM-${reg.item_id}`);

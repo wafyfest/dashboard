@@ -13,6 +13,21 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
 }
 
 /**
+ * Filters raw chest number strings down to valid positive safe integers for `chest_no.chest_no` (BIGINT).
+ */
+export function filterNumericChestNos(rawChestNos: string[]): number[] {
+  return Array.from(
+    new Set(
+      rawChestNos
+        .map((ch) => ch.trim())
+        .filter((ch) => NUMERIC_RE.test(ch))
+        .map((ch) => Number(ch))
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+    )
+  );
+}
+
+/**
  * Resolves chest numbers (numeric chest_no, ST-/CH- prefixed, numeric CICs, or student UUIDs)
  * to student display names from `chest_no` and `students` tables.
  */
@@ -30,14 +45,7 @@ export async function resolveStudentNamesByChest(
 
   // chest_no.chest_no is BIGINT in Postgres: only query pure numeric values so non-numeric
   // entries (e.g. TEAM-..., ST-..., UUIDs) do not cause an invalid-bigint error for the whole batch.
-  const numericChests = Array.from(
-    new Set(
-      chestNos
-        .filter((ch) => NUMERIC_RE.test(ch))
-        .map((ch) => Number(ch))
-        .filter((n) => Number.isSafeInteger(n) && n > 0)
-    )
-  );
+  const numericChests = filterNumericChestNos(chestNos);
 
   if (numericChests.length > 0) {
     const chestChunks = await Promise.all(
