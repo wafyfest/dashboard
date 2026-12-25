@@ -1210,17 +1210,18 @@ export interface Volunteer {
 }
 
 /**
- * Returns true only when a student's class is AL-5 or AL-6 (normalized).
+ * Returns true only when a student's class is AL-2, AL-5, or AL-6 (normalized).
  */
 export function isVolunteerEligibleClass(studentClass?: string | null): boolean {
   if (!studentClass) return false;
   const norm = studentClass.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return norm === 'AL5' || norm === 'AL6';
+  return norm === 'AL2' || norm === 'AL5' || norm === 'AL6';
 }
 
 export function formatVolunteerClassLabel(studentClass?: string | null): string {
   if (!studentClass) return '—';
   const norm = studentClass.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (norm === 'AL2') return 'AL-2';
   if (norm === 'AL5') return 'AL-5';
   if (norm === 'AL6') return 'AL-6';
   return studentClass.trim().toUpperCase();

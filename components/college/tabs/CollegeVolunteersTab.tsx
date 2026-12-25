@@ -101,7 +101,7 @@ export function CollegeVolunteersTab({
   const [editPlace, setEditPlace] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
 
-  // Eligible AL-5 & AL-6 students of this college
+  // Eligible AL-2, AL-5 & AL-6 students of this college
   const eligibleStudents = useMemo(
     () =>
       students
@@ -272,7 +272,7 @@ export function CollegeVolunteersTab({
       return;
     }
     if (!selectedStudentId) {
-      setErrorMsg('Please select an eligible AL-5 or AL-6 student.');
+      setErrorMsg('Please select an eligible AL-2, AL-5, or AL-6 student.');
       return;
     }
     if (!/^\d{10}$/.test(phone)) {
@@ -423,7 +423,8 @@ export function CollegeVolunteersTab({
           </h3>
           <p className="text-sm text-slate-600 leading-relaxed">
             Fest volunteering duties are assigned exclusively to colleges with{' '}
-            <span className="font-semibold text-emerald-700">AL-5</span> and{' '}
+            <span className="font-semibold text-emerald-700">AL-2</span>,{' '}
+            <span className="font-semibold text-emerald-700">AL-5</span>, and{' '}
             <span className="font-semibold text-emerald-700">AL-6</span>{' '}
             students. Sit back, focus on your stage &amp; off-stage competitions,
             and enjoy cheering for{' '}
@@ -450,7 +451,7 @@ export function CollegeVolunteersTab({
             College Volunteer Assignment
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Assign eligible AL-5 &amp; AL-6 students to the volunteer categories
+            Assign eligible AL-2, AL-5 &amp; AL-6 students to the volunteer categories
             allotted to your college.
           </p>
         </div>
@@ -599,7 +600,7 @@ export function CollegeVolunteersTab({
           <CardContent className="p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-slate-500">
-                Eligible Students (AL-5 &amp; AL-6)
+                Eligible Students (AL-2, AL-5 &amp; AL-6)
               </p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
                 {eligibleStudents.length}
@@ -729,7 +730,7 @@ export function CollegeVolunteersTab({
                   {/* Live Student Search & Select */}
                   <div className="space-y-2">
                     <label className="block text-xs font-semibold text-slate-700">
-                      Select Student (AL-5 / AL-6 — Unassigned Only)
+                      Select Student (AL-2, AL-5 / AL-6 — Unassigned Only)
                     </label>
                     <div className="relative">
                       <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -737,7 +738,7 @@ export function CollegeVolunteersTab({
                         type="text"
                         value={studentSearch}
                         onChange={(e) => setStudentSearch(e.target.value)}
-                        placeholder="Search by student name, CIC No, or class (AL-5 / AL-6)..."
+                        placeholder="Search by student name, CIC No, or class (AL-2 / AL-5 / AL-6)..."
                         disabled={isVolunteerRegLocked}
                         className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
@@ -745,7 +746,7 @@ export function CollegeVolunteersTab({
                     <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/50">
                       {availableStudents.length === 0 ? (
                         <div className="p-4 text-center text-xs text-slate-500">
-                          No unassigned eligible AL-5/AL-6 students match your
+                          No unassigned eligible AL-2/AL-5/AL-6 students match your
                           search.
                         </div>
                       ) : (
@@ -960,7 +961,7 @@ export function CollegeVolunteersTab({
           <form onSubmit={handleUpdateSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                Change Student (AL-5 / AL-6)
+                Change Student (AL-2 / AL-5 / AL-6)
               </label>
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

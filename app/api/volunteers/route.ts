@@ -232,7 +232,7 @@ export async function POST(req: NextRequest) {
 
         if (eligibleStudentsCount === 0) {
           return NextResponse.json(
-            { error: 'This college has no AL-5 or AL-6 students and is not eligible for volunteering.' },
+            { error: 'This college has no AL-2, AL-5, or AL-6 students and is not eligible for volunteering.' },
             { status: 400 }
           );
         }
@@ -259,7 +259,7 @@ export async function POST(req: NextRequest) {
           const remainingCap = Math.max(0, eligibleStudentsCount - otherCollegeAssigned);
           return NextResponse.json(
             {
-              error: `This college only has ${remainingCap} eligible AL-5/AL-6 student capacity remaining (total ${eligibleStudentsCount}).`,
+              error: `This college only has ${remainingCap} eligible AL-2/AL-5/AL-6 student capacity remaining (total ${eligibleStudentsCount}).`,
             },
             { status: 400 }
           );
@@ -379,7 +379,7 @@ export async function POST(req: NextRequest) {
       }
       if (!isVolunteerEligibleClass(studentRes.data.class)) {
         return NextResponse.json(
-          { error: 'Only AL-5 and AL-6 students are eligible for volunteering.' },
+          { error: 'Only AL-2, AL-5, and AL-6 students are eligible for volunteering.' },
           { status: 400 }
         );
       }
@@ -538,7 +538,7 @@ export async function POST(req: NextRequest) {
         }
         if (!isVolunteerEligibleClass(stuRes.data.class)) {
           return NextResponse.json(
-            { error: 'Only AL-5 and AL-6 students are eligible for volunteering.' },
+            { error: 'Only AL-2, AL-5, and AL-6 students are eligible for volunteering.' },
             { status: 400 }
           );
         }

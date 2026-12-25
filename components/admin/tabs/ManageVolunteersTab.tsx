@@ -95,7 +95,7 @@ export function ManageVolunteersTab({
   // Volunteer List Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [collegeFilter, setCollegeFilter] = useState<string>('all');
-  const [classFilter, setClassFilter] = useState<'all' | 'AL-5' | 'AL-6'>('all');
+  const [classFilter, setClassFilter] = useState<'all' | 'AL-2' | 'AL-5' | 'AL-6'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -216,19 +216,21 @@ export function ManageVolunteersTab({
     [categories]
   );
 
-  // Eligible Colleges (ONLY colleges with AL-5 or AL-6 students)
+  // Eligible Colleges (ONLY colleges with AL-2, AL-5 or AL-6 students)
   const eligibleColleges = useMemo(() => {
     const statsByAffl = new Map<
       number,
-      { totalEligible: number; al5: number; al6: number }
+      { totalEligible: number; al2: number; al5: number; al6: number }
     >();
     for (const s of students) {
       if (!isVolunteerEligibleClass(s.class)) continue;
       const affl = Number(s.college_affl_no);
-      const cur = statsByAffl.get(affl) || { totalEligible: 0, al5: 0, al6: 0 };
+      const cur = statsByAffl.get(affl) || { totalEligible: 0, al2: 0, al5: 0, al6: 0 };
       cur.totalEligible += 1;
-      if (formatVolunteerClassLabel(s.class) === 'AL-5') cur.al5 += 1;
-      if (formatVolunteerClassLabel(s.class) === 'AL-6') cur.al6 += 1;
+      const clsLabel = formatVolunteerClassLabel(s.class);
+      if (clsLabel === 'AL-2') cur.al2 += 1;
+      if (clsLabel === 'AL-5') cur.al5 += 1;
+      if (clsLabel === 'AL-6') cur.al6 += 1;
       statsByAffl.set(affl, cur);
     }
 
@@ -465,7 +467,7 @@ export function ManageVolunteersTab({
             Volunteer Management Center
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Manage volunteer categories, AL-5/AL-6 college quotas, live roster,
+            Manage volunteer categories, AL-2/AL-5/AL-6 college quotas, live roster,
             WhatsApp contacts, and PDF exports.
           </p>
         </div>
@@ -612,7 +614,7 @@ export function ManageVolunteersTab({
                     </span>
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Colleges with AL-5 &amp; AL-6 students
+                    Colleges with AL-2, AL-5 &amp; AL-6 students
                   </p>
                 </div>
                 <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -638,9 +640,9 @@ export function ManageVolunteersTab({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Class Filter (AL-5 / AL-6) */}
+                  {/* Class Filter (AL-2 / AL-5 / AL-6) */}
                   <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
-                    {(['all', 'AL-5', 'AL-6'] as const).map((cls) => (
+                    {(['all', 'AL-2', 'AL-5', 'AL-6'] as const).map((cls) => (
                       <button
                         key={cls}
                         type="button"
@@ -877,24 +879,24 @@ export function ManageVolunteersTab({
                   type="text"
                   value={collegeSearch}
                   onChange={(e) => setCollegeSearch(e.target.value)}
-                  placeholder="Search eligible AL-5/AL-6 colleges..."
+                  placeholder="Search eligible AL-2/AL-5/AL-6 colleges..."
                   className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
             </CardContent>
           </Card>
 
-          {/* Eligible Colleges Grid (Only AL-5 & AL-6 Colleges) */}
+          {/* Eligible Colleges Grid (Only AL-2, AL-5 & AL-6 Colleges) */}
           {filteredEligibleColleges.length === 0 ? (
             <Card>
               <CardContent className="py-10 text-center text-sm text-slate-500">
-                No colleges with AL-5 or AL-6 students found.
+                No colleges with AL-2, AL-5, or AL-6 students found.
               </CardContent>
             </Card>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {filteredEligibleColleges.map(
-                ({ college, totalEligible, al5, al6 }) => {
+                ({ college, totalEligible, al2, al5, al6 }) => {
                   const affl = Number(college.affl_no);
                   const colQuotas = quotas.filter(
                     (q) => Number(q.college_affl_no) === affl
@@ -932,8 +934,8 @@ export function ManageVolunteersTab({
                               #{affl} {college.name}
                             </CardTitle>
                             <CardDescription className="text-xs mt-0.5">
-                              {college.short_name || '—'} • AL-5: {al5} • AL-6:{' '}
-                              {al6}
+                              {college.short_name || '—'} • AL-2: {al2} • AL-5:{' '}
+                              {al5} • AL-6: {al6}
                             </CardDescription>
                           </div>
                           <Badge
@@ -1062,7 +1064,7 @@ export function ManageVolunteersTab({
                         ) : (
                           <p className="text-[11px] font-medium text-amber-700 pt-1">
                             {remainingStudentCap === 0
-                              ? 'College AL-5/AL-6 student capacity is full.'
+                              ? 'College AL-2/AL-5/AL-6 student capacity is full.'
                               : 'All category slots are fully allotted.'}
                           </p>
                         )}
