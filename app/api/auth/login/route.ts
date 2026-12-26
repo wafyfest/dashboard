@@ -106,6 +106,8 @@ export async function POST(req: NextRequest) {
     userRole = 'food';
   } else if (email === 'foodadmin@wafyfest.in') {
     userRole = 'food_admin';
+  } else if (email === 'volunteer@wafyfest.in') {
+    userRole = 'volunteer';
   }
 
   // Fallback: match college by email when profile link is pending

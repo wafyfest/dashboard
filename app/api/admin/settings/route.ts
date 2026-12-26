@@ -6,8 +6,9 @@ import { mirrorToSupervisorDb } from '@/lib/supervisorDb';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_ROLES = ['admin', 'convenor', 'result_entry'];
+const ALLOWED_ROLES = ['admin', 'convenor', 'result_entry', 'volunteer'];
 const POINT_TABLE_ONLY_KEYS = new Set(['point_table_locked', 'point_table_hidden_sections']);
+const VOLUNTEER_ONLY_KEYS = new Set(['volunteer_reg_locked']);
 
 const ALLOWED_COLUMNS = new Set([
   'fest_name',
@@ -74,6 +75,16 @@ export async function POST(req: NextRequest) {
       if (hasDisallowedKey) {
         return NextResponse.json(
           { error: 'Result Entry can only update Point Table visibility settings.' },
+          { status: 403 }
+        );
+      }
+    }
+
+    if (auth.role === 'volunteer') {
+      const hasDisallowedKey = Object.keys(cleanPayload).some(k => !VOLUNTEER_ONLY_KEYS.has(k));
+      if (hasDisallowedKey) {
+        return NextResponse.json(
+          { error: 'Volunteer Manager can only update volunteer registration lock settings.' },
           { status: 403 }
         );
       }

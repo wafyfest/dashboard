@@ -5,7 +5,7 @@ import { isVolunteerEligibleClass } from '@/lib/types/fest';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_ROLES = ['admin', 'convenor', 'college'];
+const ALLOWED_ROLES = ['admin', 'convenor', 'volunteer', 'college'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function normalizePhone10(raw: unknown): string {
@@ -99,9 +99,9 @@ export async function POST(req: NextRequest) {
       action === 'upsert_quota' ||
       action === 'delete_quota'
     ) {
-      if (auth.role !== 'admin' && auth.role !== 'convenor') {
+      if (auth.role !== 'admin' && auth.role !== 'convenor' && auth.role !== 'volunteer') {
         return NextResponse.json(
-          { error: 'Forbidden: Only fest admin or convenor can manage volunteer settings.' },
+          { error: 'Forbidden: Only fest admin, convenor, or volunteer manager can manage volunteer settings.' },
           { status: 403 }
         );
       }
@@ -138,18 +138,35 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const { data: existingQuotas } = await auth.db
-          .from('volunteer_college_quotas')
-          .select('assigned_count')
-          .eq('category_id', id);
-        const totalAllocated = (existingQuotas || []).reduce(
+        const [quotasRes, assignedRes] = await Promise.all([
+          auth.db
+            .from('volunteer_college_quotas')
+            .select('assigned_count')
+            .eq('category_id', id),
+          auth.db
+            .from('volunteers')
+            .select('id', { count: 'exact', head: true })
+            .eq('category_id', id),
+        ]);
+
+        const assignedCount = Number(assignedRes.count ?? 0);
+        if (neededCount < assignedCount) {
+          return NextResponse.json(
+            {
+              error: `Cannot reduce needed count to ${neededCount}: ${assignedCount} student(s) are already assigned to this category.`,
+            },
+            { status: 400 }
+          );
+        }
+
+        const totalAllocated = (quotasRes.data || []).reduce(
           (sum, q) => sum + Number(q.assigned_count || 0),
           0
         );
         if (neededCount < totalAllocated) {
           return NextResponse.json(
             {
-              error: `Cannot reduce needed count to ${neededCount}: ${totalAllocated} slots are already assigned to colleges.`,
+              error: `Cannot reduce needed count to ${neededCount}: ${totalAllocated} slot(s) are already allotted to colleges.`,
             },
             { status: 400 }
           );
@@ -595,7 +612,7 @@ export async function POST(req: NextRequest) {
         cleanUpdates.place = place;
       }
       if (updates.notes !== undefined) cleanUpdates.notes = updates.notes;
-      if (updates.status !== undefined && (auth.role === 'admin' || auth.role === 'convenor')) {
+      if (updates.status !== undefined && (auth.role === 'admin' || auth.role === 'convenor' || auth.role === 'volunteer')) {
         cleanUpdates.status = updates.status;
       }
 

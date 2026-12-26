@@ -63,6 +63,7 @@ export default function LoginPage() {
     supervisor: '/supervisor',
     food: '/food',
     food_admin: '/food/admin',
+    volunteer: '/volunteer',
   };
 
   const handleSignIn = async (e: React.FormEvent) => {

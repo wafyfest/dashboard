@@ -65,6 +65,8 @@ export async function requireServerRole(
     role = 'food';
   } else if (lowerEmail === 'foodadmin@wafyfest.in') {
     role = 'food_admin';
+  } else if (lowerEmail === 'volunteer@wafyfest.in') {
+    role = 'volunteer';
   }
 
   if (profileError && !role) {

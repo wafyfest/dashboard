@@ -112,6 +112,11 @@ export function ManageVolunteersTab({
   const [newCatName, setNewCatName] = useState('');
   const [newCatNeeded, setNewCatNeeded] = useState<number>(2);
   const [isSavingCat, setIsSavingCat] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatNeeded, setEditCatNeeded] = useState<number>(1);
+  const [isUpdatingCat, setIsUpdatingCat] = useState(false);
+  const [catModalError, setCatModalError] = useState<string | null>(null);
 
   // Per-college quota add draft state: { [afflNo]: { categoryId, count } }
   const [collegeQuotaDrafts, setCollegeQuotaDrafts] = useState<
@@ -305,6 +310,7 @@ export function ManageVolunteersTab({
     e.preventDefault();
     if (!newCatName.trim()) return;
     setIsSavingCat(true);
+    setCatModalError(null);
     setErrorMsg(null);
     try {
       const res = await fetch('/api/volunteers', {
@@ -323,9 +329,44 @@ export function ManageVolunteersTab({
       setSuccessMsg('Category added!');
       await fetchAllData();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create category.');
+      const msg = err instanceof Error ? err.message : 'Failed to create category.';
+      setCatModalError(msg);
+      setErrorMsg(msg);
     } finally {
       setIsSavingCat(false);
+    }
+  };
+
+  const handleUpdateCategory = async (catId: string) => {
+    if (!editCatName.trim()) {
+      setCatModalError('Category name is required.');
+      return;
+    }
+    setIsUpdatingCat(true);
+    setCatModalError(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/volunteers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_category',
+          id: catId,
+          name: editCatName.trim(),
+          needed_count: Number(editCatNeeded) || 1,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Failed to update category.');
+      setEditingCatId(null);
+      setSuccessMsg('Category updated!');
+      await fetchAllData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update category.';
+      setCatModalError(msg);
+      setErrorMsg(msg);
+    } finally {
+      setIsUpdatingCat(false);
     }
   };
 
@@ -333,6 +374,7 @@ export function ManageVolunteersTab({
     if (!window.confirm(`Delete category "${name}"? Its college quotas will also be removed.`)) {
       return;
     }
+    setCatModalError(null);
     setErrorMsg(null);
     try {
       const res = await fetch('/api/volunteers', {
@@ -342,10 +384,13 @@ export function ManageVolunteersTab({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || 'Failed to delete category.');
+      if (editingCatId === catId) setEditingCatId(null);
       setSuccessMsg(`Deleted category "${name}".`);
       await fetchAllData();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete category.');
+      const msg = err instanceof Error ? err.message : 'Failed to delete category.';
+      setCatModalError(msg);
+      setErrorMsg(msg);
     }
   };
 
@@ -1083,10 +1128,21 @@ export function ManageVolunteersTab({
       {/* ==================================================================== */}
       <Modal
         isOpen={isCategoriesModalOpen}
-        onClose={() => setIsCategoriesModalOpen(false)}
+        onClose={() => {
+          setIsCategoriesModalOpen(false);
+          setEditingCatId(null);
+          setCatModalError(null);
+        }}
         title="Volunteer Categories"
       >
         <div className="space-y-5">
+          {catModalError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{catModalError}</span>
+            </div>
+          )}
+
           {/* Add Category Form */}
           <form
             onSubmit={handleCreateCategory}
@@ -1139,6 +1195,70 @@ export function ManageVolunteersTab({
             ) : (
               categories.map((cat) => {
                 const allocated = allocatedByCategoryId.get(cat.id) || 0;
+                const assigned = volunteers.filter(
+                  (v) => v.category_id === cat.id
+                ).length;
+                const minAllowed = Math.max(1, assigned, allocated);
+                const isEditing = editingCatId === cat.id;
+
+                if (isEditing) {
+                  return (
+                    <div
+                      key={cat.id}
+                      className="px-3.5 py-3 bg-indigo-50/60 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={editCatName}
+                          onChange={(e) => setEditCatName(e.target.value)}
+                          placeholder="Category name..."
+                          className="sm:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <input
+                          type="number"
+                          min={minAllowed}
+                          value={editCatNeeded}
+                          onChange={(e) =>
+                            setEditCatNeeded(
+                              Math.max(1, Number(e.target.value) || 1)
+                            )
+                          }
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                        <span>
+                          Min allowed: <strong>{minAllowed}</strong> ({assigned}{' '}
+                          assigned, {allocated} allotted)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingCatId(null);
+                              setCatModalError(null);
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isUpdatingCat}
+                            onClick={() => handleUpdateCategory(cat.id)}
+                            className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                          >
+                            {isUpdatingCat ? 'Saving...' : 'Save'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={cat.id}
@@ -1149,18 +1269,36 @@ export function ManageVolunteersTab({
                         {cat.name}
                       </div>
                       <div className="text-xs text-slate-500">
-                        Needed: {cat.needed_count} • Allotted: {allocated}
+                        Needed: {cat.needed_count} • Allotted: {allocated} •
+                        Assigned: {assigned}
                       </div>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                      className="text-rose-600 border-rose-200 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setEditingCatId(cat.id);
+                          setEditCatName(cat.name);
+                          setEditCatNeeded(cat.needed_count);
+                          setCatModalError(null);
+                        }}
+                        title="Edit category"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleDeleteCategory(cat.id, cat.name)}
+                        className="text-rose-600 border-rose-200 hover:bg-rose-50"
+                        title="Delete category"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })

@@ -11,6 +11,7 @@ const ROUTE_ROLE_MAP: Record<string, string[]> = {
   '/supervisor': ['supervisor', 'admin'],
   '/food/admin': ['food_admin', 'admin'],
   '/food': ['food', 'food_admin', 'admin'],
+  '/volunteer': ['volunteer', 'admin'],
 };
 
 const PROTECTED_PREFIXES = Object.keys(ROUTE_ROLE_MAP);
@@ -94,6 +95,8 @@ export async function proxy(request: NextRequest) {
     userRole = 'food';
   } else if (lowerEmail === 'foodadmin@wafyfest.in') {
     userRole = 'food_admin';
+  } else if (lowerEmail === 'volunteer@wafyfest.in') {
+    userRole = 'volunteer';
   }
 
   // Fallback: match college coordinator by registered institutional email
@@ -131,6 +134,7 @@ export async function proxy(request: NextRequest) {
         supervisor: '/supervisor',
         food: '/food',
         food_admin: '/food/admin',
+        volunteer: '/volunteer',
       };
       const redirectPath = roleRouteMap[userRole] || '/login';
 
