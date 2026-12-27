@@ -750,12 +750,28 @@ class FestService {
             const loaded = await this.fetchPublicSnapshotResults();
             if (loaded) return;
           }
-          const { data: resData, error: resErr } = await client
-            .from('results')
-            .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at');
+          const resData: any[] = [];
+          let resErr: any = null;
+          let from = 0;
+          const pageSize = 1000;
+          while (true) {
+            const { data: page, error } = await client
+              .from('results')
+              .select('id, item_id, code_letter, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at')
+              .order('id', { ascending: true })
+              .range(from, from + pageSize - 1);
+            if (error) {
+              resErr = error;
+              break;
+            }
+            if (!page || page.length === 0) break;
+            resData.push(...page);
+            if (page.length < pageSize) break;
+            from += pageSize;
+          }
           if (resErr) {
             console.warn('Supabase sync notice (results):', resErr.message);
-          } else if (resData) {
+          } else {
             const dedupedMap = new Map<string, any>();
             for (const res of resData) {
               const cleanChest = (res.chest_no || '').trim().toUpperCase();
@@ -5077,12 +5093,30 @@ class FestService {
     const client = supabase;
     return this.dedupeInFlight(`results:${itemId ?? 'all'}`, async () => {
       try {
-        let query = client.from('results').select('*');
-        if (itemId !== undefined && itemId !== null) {
-          query = query.eq('item_id', Number(itemId));
+        const data: any[] = [];
+        let error: any = null;
+        let from = 0;
+        const pageSize = 1000;
+        while (true) {
+          let query = client
+            .from('results')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, from + pageSize - 1);
+          if (itemId !== undefined && itemId !== null) {
+            query = query.eq('item_id', Number(itemId));
+          }
+          const { data: page, error: pageErr } = await query;
+          if (pageErr) {
+            error = pageErr;
+            break;
+          }
+          if (!page || page.length === 0) break;
+          data.push(...page);
+          if (page.length < pageSize) break;
+          from += pageSize;
         }
-        const { data, error } = await query;
-        if (!error && data) {
+        if (!error) {
           const normalized = data.map((r: any) => ({
             ...r,
             item_id: Number(r.item_id),

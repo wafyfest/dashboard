@@ -2,6 +2,7 @@ import React from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { College, Item, LeaderboardEntry, Result } from '@/lib/types/fest';
 import { computeChampionshipStandings, getPointTableMode, PointTableMode } from '@/lib/utils/championshipStandings';
+import { fetchAllPublishedResults } from '@/lib/server/supabasePagination';
 import type { CategoryCloud } from '@/components/fest/sunlit/festData';
 import { HomeClient } from '@/components/fest/sunlit/HomeClient';
 
@@ -70,10 +71,10 @@ async function getInitialData(): Promise<{
         .from('colleges')
         .select('id, affl_no, name, short_name, type, place, st_pre_foundation, st_foundation, st_thamheediya, st_aliya')
         .order('affl_no', { ascending: true }),
-      supabase
-        .from('results')
-        .select('id, item_id, college_affl_no, rank, points, published')
-        .eq('published', true),
+      fetchAllPublishedResults(
+        supabase,
+        'id, item_id, college_affl_no, rank, points, published'
+      ),
       supabase
         .from('fest_settings')
         .select('point_table_locked, point_table_hidden_sections')

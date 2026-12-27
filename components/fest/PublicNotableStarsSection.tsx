@@ -60,7 +60,7 @@ export function PublicNotableStarsSection({ className = '' }: { className?: stri
               </div>
             </div>
             <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
-              {star.category}
+              {star.title || star.category}
             </span>
           </div>
         ))}

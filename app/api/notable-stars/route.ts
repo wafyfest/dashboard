@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { requireServerRole } from '@/lib/serverAuth';
 import { getSupervisorDb, isSupervisorDbConfigured, mirrorToSupervisorDb } from '@/lib/supervisorDb';
 import { filterNumericChestNos } from '@/lib/server/resolveStudentNames';
+import { fetchAllPublishedResults } from '@/lib/server/supabasePagination';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
 
       const { data, error } = await adminClient
         .from('notable_stars')
-        .select('id, category, chest_no, student_name, college_affl_no, college_name')
+        .select('id, award_key, title, category, chest_no, student_name, college_affl_no, college_name, points')
         .eq('published', true)
         .not('student_name', 'is', null);
 
@@ -102,10 +103,10 @@ export async function GET(req: NextRequest) {
       });
 
       const [resultsRes, eventsRes, collegesRes] = await Promise.all([
-        mainClient
-          .from('results')
-          .select('item_id, chest_no, college_affl_no, rank, grade, points, published')
-          .eq('published', true),
+        fetchAllPublishedResults(
+          mainClient,
+          'item_id, chest_no, college_affl_no, rank, grade, points, published'
+        ),
         mainClient
           .from('events')
           .select('item_id, name_eng, point_type, category, tabulation'),

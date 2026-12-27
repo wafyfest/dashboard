@@ -5,7 +5,25 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Users, Search, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
-import { College, Item, Result, Student, hasResultPlaceOrGrade, isNonTabulationEvent } from '@/lib/types/fest';
+import {
+  College,
+  Item,
+  Result,
+  Student,
+  hasResultPlaceOrGrade,
+  isNonTabulationEvent,
+  normalizeCategoryKey,
+} from '@/lib/types/fest';
+
+function getNormalizedPhaseLabel(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const key = normalizeCategoryKey(trimmed);
+  if (key === 'FOUNDATION') return 'Foundation';
+  if (key === 'THAMHEEDIYYA') return 'Thamheediyya';
+  if (key === 'ALIYA') return 'Aliya';
+  return trimmed;
+}
 import { findStudentByIdentifier } from '@/lib/utils/studentIdentity';
 
 interface StudentPointsTabProps {
@@ -82,7 +100,7 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
         cicNo: stu?.cic_no != null ? String(stu.cic_no) : '',
         name: stu?.full_name || stu?.name || (chest ? `Chest #${chest}` : 'Unknown Student'),
         studentClass: stu?.class || '',
-        phase: stu?.phase || '',
+        phase: getNormalizedPhaseLabel(stu?.phase),
         collegeAfflNo: affl,
         collegeName: col?.name || '',
         collegeShort: col?.short_name || col?.code || (affl != null ? `#${affl}` : '—'),

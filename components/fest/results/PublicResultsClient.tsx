@@ -11,7 +11,6 @@ import {
   Medal,
   Lock,
   Layers,
-  Award,
   CheckCircle2,
   Crown,
   ArrowUpRight,
@@ -276,13 +275,13 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
                     <Trophy className="w-3.5 h-3.5 text-[#FFD23F]" />
                     <span>Point Table</span>
                   </a>
-                  {data.topScorers.length > 0 && (
+                  {(data.topScorers.length > 0 || (!data.notableStarsHidden && data.notableStars.length > 0)) && (
                     <a
                       href="#stars"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFF8E7] border border-[#9A5B13]/25 text-xs font-body font-bold text-[#2D1B06] hover:bg-[#F3E2A9]/60 transition-colors whitespace-nowrap shrink-0"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#E62E2D]" />
-                      <span>Top Stars</span>
+                      <span>Notable Stars</span>
                     </a>
                   )}
                   <a
@@ -297,7 +296,7 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
             </div>
 
             {/* Hairline Telemetry Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#9A5B13]/15 border-t border-[#9A5B13]/15 bg-[#FFF8E7]/75">
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#9A5B13]/15 border-t border-[#9A5B13]/15 bg-[#FFF8E7]/75">
               <div className="p-5">
                 <div className="flex items-center justify-between text-[11px] font-body font-bold uppercase tracking-wider text-[#78440E]">
                   <span>Events Published</span>
@@ -342,21 +341,6 @@ export function PublicResultsClient({ initialData }: PublicResultsClientProps) {
                 </div>
                 <p className="text-[11px] font-body text-[#78440E] mt-1">
                   1st, 2nd &amp; 3rd Prizes
-                </p>
-              </div>
-
-              <div className="p-5">
-                <div className="flex items-center justify-between text-[11px] font-body font-bold uppercase tracking-wider text-[#78440E]">
-                  <span>Points Tabulated</span>
-                  <Award className="w-4 h-4 text-[#B45309]" />
-                </div>
-                <div className="mt-1.5 font-display font-bold text-3xl text-[#E62E2D] tabular-nums">
-                  {data.stats.totalPointsAwarded.toLocaleString('en-IN')}
-                </div>
-                <p className="text-[11px] font-body text-[#78440E] mt-1">
-                  {data.pointTableMode === 'percentage'
-                    ? 'Ranked by Percentage (%)'
-                    : 'Ranked by Total Points'}
                 </p>
               </div>
             </div>

@@ -35,11 +35,14 @@ export interface NotableStarRecord {
 
 export interface PublicNotableStar {
   id: string;
+  award_key?: string;
+  title?: string | null;
   category: string;
   chest_no: string | null;
   student_name: string | null;
   college_affl_no: number | null;
   college_name: string | null;
+  points?: number;
 }
 
 export const NOTABLE_STAR_DEFINITIONS: NotableStarDefinition[] = [
@@ -87,11 +90,18 @@ export const NOTABLE_STAR_DEFINITIONS: NotableStarDefinition[] = [
     description: 'Highest individual points in Aliya (excluding Kalaprathibha)',
   },
   {
-    award_key: 'emerging_star',
-    title: 'Emerging Star (FD-1 & TH-1)',
+    award_key: 'emerging_star_foundation',
+    title: 'Emerging Star (Foundation 1)',
     category: 'Emerging',
     mode: 'auto',
-    description: 'Highest individual points from Foundation 1 (FD-1) & Thamheediyya Oola (TH-1)',
+    description: 'Highest individual points from Foundation 1 (FD-1 & Pre-Foundation PFD1)',
+  },
+  {
+    award_key: 'emerging_star_thamheediyya',
+    title: 'Emerging Star (Thamheediyya 1)',
+    category: 'Emerging',
+    mode: 'auto',
+    description: 'Highest individual points from Thamheediyya Oola (TH-1)',
   },
   // Manual special awards (Chapter 4 Rules 5-8)
   {
@@ -272,12 +282,34 @@ export function computeAutoIndividualChampions(params: {
     out[p.sargaKey] = toRecord(sargaDef, sarga);
   }
 
-  // Rule 9: Emerging Star (Foundation 1 & Thamheediyya Oola)
-  const emergingCandidates = allTallies
-    .filter(t => t.classCode === 'FD-1' || t.classCode === 'PFD1' || t.classCode === 'TH-1')
+  // Rule 9: Emerging Star (separate for Foundation 1 / PFD1 and Thamheediyya Oola TH-1)
+  const emergingFoundationCandidates = allTallies
+    .filter(
+      t =>
+        t.classCode === 'FD-1' ||
+        t.classCode === 'FD1' ||
+        t.classCode === 'PFD1' ||
+        t.classCode === 'PFD-1'
+    )
     .sort(compareTallies);
-  const emergingDef = NOTABLE_STAR_DEFINITIONS.find(d => d.award_key === 'emerging_star')!;
-  out.emerging_star = toRecord(emergingDef, emergingCandidates[0]);
+  const emergingFoundationDef = NOTABLE_STAR_DEFINITIONS.find(
+    d => d.award_key === 'emerging_star_foundation'
+  )!;
+  out.emerging_star_foundation = toRecord(
+    emergingFoundationDef,
+    emergingFoundationCandidates[0]
+  );
+
+  const emergingThamheediyyaCandidates = allTallies
+    .filter(t => t.classCode === 'TH-1' || t.classCode === 'TH1')
+    .sort(compareTallies);
+  const emergingThamheediyyaDef = NOTABLE_STAR_DEFINITIONS.find(
+    d => d.award_key === 'emerging_star_thamheediyya'
+  )!;
+  out.emerging_star_thamheediyya = toRecord(
+    emergingThamheediyyaDef,
+    emergingThamheediyyaCandidates[0]
+  );
 
   return out;
 }

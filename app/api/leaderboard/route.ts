@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { LeaderboardEntry, College, Item, Result } from '@/lib/types/fest';
 import { computeChampionshipStandings, getPointTableMode } from '@/lib/utils/championshipStandings';
+import { fetchAllPublishedResults } from '@/lib/server/supabasePagination';
 
 export const runtime = 'nodejs';
 
@@ -29,10 +30,10 @@ const getCachedLeaderboard = unstable_cache(
         .from('colleges')
         .select('id, affl_no, name, short_name, type, place, st_pre_foundation, st_foundation, st_thamheediya, st_aliya')
         .order('affl_no', { ascending: true }),
-      supabase
-        .from('results')
-        .select('id, item_id, college_affl_no, rank, points, published')
-        .eq('published', true),
+      fetchAllPublishedResults(
+        supabase,
+        'id, item_id, college_affl_no, rank, points, published'
+      ),
       supabase
         .from('events')
         .select('item_id, item_code, name_eng, phase, category, mode, point_type, tabulation'),

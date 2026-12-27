@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 import { resolveStudentNamesByChest } from '@/lib/server/resolveStudentNames';
+import { fetchAllPublishedResults } from '@/lib/server/supabasePagination';
 
 export const runtime = 'nodejs';
 
@@ -64,10 +65,10 @@ const getCachedPublicSnapshot = unstable_cache(
       supabase.from('events').select('*').order('item_code', { ascending: true }),
       supabase.from('stages').select('id, stage_number, name, location'),
       supabase.from('schedules').select('*'),
-      supabase
-        .from('results')
-        .select('id, item_id, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at')
-        .eq('published', true),
+      fetchAllPublishedResults(
+        supabase,
+        'id, item_id, college_affl_no, chest_no, mark_percentage, grade, rank, points, published, best_in_fest, created_at'
+      ),
       supabase.from('points_matrix').select('*'),
       supabase
         .from('announcements')

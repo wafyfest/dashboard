@@ -2,6 +2,7 @@ import { unstable_cache } from 'next/cache';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { getSupervisorDb, isSupervisorDbConfigured } from '@/lib/supervisorDb';
 import { filterNumericChestNos, resolveStudentNamesByChest } from '@/lib/server/resolveStudentNames';
+import { fetchAllPublishedResults } from '@/lib/server/supabasePagination';
 import {
   College,
   Item,
@@ -11,6 +12,7 @@ import {
   hasResultPlaceOrGrade,
   isNonTabulationEvent,
   isSpecialEvent,
+  normalizeCategoryKey,
 } from '@/lib/types/fest';
 import {
   ChampionshipSection,
@@ -81,6 +83,7 @@ export interface PublicTopScorer {
 
 export interface PublicNotableStarItem {
   id: string;
+  title: string | null;
   category: string;
   chest_no: string | null;
   cicNo: string | null;
@@ -237,16 +240,13 @@ const getCachedPublicResults = unstable_cache(
             'id, item_id, item_code, name_eng, name_mal, phase, category, mode, point_type, tabulation, is_screening'
           )
           .order('item_code', { ascending: true }),
-        supabase
-          .from('results')
-          .select(
-            'id, item_id, college_affl_no, chest_no, grade, rank, points, published, best_in_fest, created_at'
-          )
-          .eq('published', true)
-          .order('id', { ascending: false }),
+        fetchAllPublishedResults(
+          supabase,
+          'id, item_id, college_affl_no, chest_no, grade, rank, points, published, best_in_fest, created_at'
+        ),
         supabase
           .from('notable_stars')
-          .select('id, category, chest_no, student_name, college_affl_no, college_name')
+          .select('id, title, category, chest_no, student_name, college_affl_no, college_name')
           .eq('published', true)
           .not('student_name', 'is', null),
       ]);
@@ -651,8 +651,8 @@ const getCachedPublicResults = unstable_cache(
           })
       : [];
 
-    // Top 10 individual scorers
-    const topRawScorers = Array.from(individualTally.values())
+    // Top 3 individual scorers per phase (Aliya, Thamheediyya, Foundation)
+    const allRawScorers = Array.from(individualTally.values())
       .filter((e) => e.points > 0)
       .sort(
         (a, b) =>
@@ -661,26 +661,28 @@ const getCachedPublicResults = unstable_cache(
           b.silvers - a.silvers ||
           b.bronzes - a.bronzes ||
           a.chestNo.localeCompare(b.chestNo)
-      )
-      .slice(0, 6);
+      );
 
-    // Lookup student phase & cic_no for top scorers via chest_no -> cic_no -> students
-    const scorerChests = topRawScorers.map((s) => s.chestNo);
+    // Lookup student phase & cic_no for scorers via chest_no -> cic_no -> students
+    const scorerChests = allRawScorers.map((s) => s.chestNo);
     const scorerPhaseMap = new Map<string, string>();
     const scorerCicMap = new Map<string, string>();
     const scorerNumericChests = filterNumericChestNos(scorerChests);
     if (scorerNumericChests.length > 0) {
-      const { data: chestRows } = await supabase
-        .from('chest_no')
-        .select('chest_no, cic_no')
-        .in('chest_no', scorerNumericChests);
       const cicSet = new Set<number>();
-      for (const row of chestRows || []) {
-        const ch = String(row.chest_no ?? '').trim().toUpperCase();
-        const cicNum = Number(row.cic_no);
-        if (ch && Number.isFinite(cicNum) && cicNum > 0) {
-          scorerCicMap.set(ch, String(cicNum));
-          cicSet.add(cicNum);
+      for (let i = 0; i < scorerNumericChests.length; i += 200) {
+        const chunk = scorerNumericChests.slice(i, i + 200);
+        const { data: chestRows } = await supabase
+          .from('chest_no')
+          .select('chest_no, cic_no')
+          .in('chest_no', chunk);
+        for (const row of chestRows || []) {
+          const ch = String(row.chest_no ?? '').trim().toUpperCase();
+          const cicNum = Number(row.cic_no);
+          if (ch && Number.isFinite(cicNum) && cicNum > 0) {
+            scorerCicMap.set(ch, String(cicNum));
+            cicSet.add(cicNum);
+          }
         }
       }
       for (const ch of scorerChests) {
@@ -696,14 +698,18 @@ const getCachedPublicResults = unstable_cache(
         }
       }
       if (cicSet.size > 0) {
-        const { data: stuRows } = await supabase
-          .from('students')
-          .select('cic_no, phase')
-          .in('cic_no', Array.from(cicSet));
+        const cicArr = Array.from(cicSet);
         const phaseByCic = new Map<number, string>();
-        for (const st of stuRows || []) {
-          if (st.cic_no != null && st.phase) {
-            phaseByCic.set(Number(st.cic_no), String(st.phase));
+        for (let i = 0; i < cicArr.length; i += 200) {
+          const chunk = cicArr.slice(i, i + 200);
+          const { data: stuRows } = await supabase
+            .from('students')
+            .select('cic_no, phase')
+            .in('cic_no', chunk);
+          for (const st of stuRows || []) {
+            if (st.cic_no != null && st.phase) {
+              phaseByCic.set(Number(st.cic_no), String(st.phase));
+            }
           }
         }
         for (const [chUpper, cicStr] of scorerCicMap.entries()) {
@@ -715,25 +721,41 @@ const getCachedPublicResults = unstable_cache(
       }
     }
 
-    const topScorers: PublicTopScorer[] = topRawScorers.map((e, idx) => {
-      const col = e.afflNo != null ? collegeByAffl.get(e.afflNo) : undefined;
-      const upperChest = e.chestNo.toUpperCase();
-      return {
-        rank: idx + 1,
-        name: studentNamesByChest.get(e.chestNo) || `Chest #${e.chestNo}`,
-        chestNo: e.chestNo,
-        cicNo: scorerCicMap.get(upperChest) || null,
-        phase: scorerPhaseMap.get(upperChest) || '',
-        collegeName: col?.name || (e.afflNo ? `College #${e.afflNo}` : 'Wafy College'),
-        collegeShort: col?.short_name || (e.afflNo ? `#${e.afflNo}` : ''),
-        collegeAfflNo: e.afflNo,
-        points: e.points,
-        golds: e.golds,
-        silvers: e.silvers,
-        bronzes: e.bronzes,
-        wins: e.wins.sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).slice(0, 5),
-      };
-    });
+    const PHASE_BUCKETS: Array<{ key: 'ALIYA' | 'THAMHEEDIYYA' | 'FOUNDATION'; label: string }> = [
+      { key: 'ALIYA', label: 'Aliya' },
+      { key: 'THAMHEEDIYYA', label: 'Thamheediyya' },
+      { key: 'FOUNDATION', label: 'Foundation' },
+    ];
+
+    const topScorers: PublicTopScorer[] = [];
+    for (const bucket of PHASE_BUCKETS) {
+      const phaseScorers = allRawScorers
+        .filter((e) => {
+          const rawPhase = scorerPhaseMap.get(e.chestNo.toUpperCase()) || '';
+          return normalizeCategoryKey(rawPhase) === bucket.key;
+        })
+        .slice(0, 3);
+
+      phaseScorers.forEach((e, idx) => {
+        const col = e.afflNo != null ? collegeByAffl.get(e.afflNo) : undefined;
+        const upperChest = e.chestNo.toUpperCase();
+        topScorers.push({
+          rank: idx + 1,
+          name: studentNamesByChest.get(e.chestNo) || `Chest #${e.chestNo}`,
+          chestNo: e.chestNo,
+          cicNo: scorerCicMap.get(upperChest) || null,
+          phase: bucket.label,
+          collegeName: col?.name || (e.afflNo ? `College #${e.afflNo}` : 'Wafy College'),
+          collegeShort: col?.short_name || (e.afflNo ? `#${e.afflNo}` : ''),
+          collegeAfflNo: e.afflNo,
+          points: e.points,
+          golds: e.golds,
+          silvers: e.silvers,
+          bronzes: e.bronzes,
+          wins: e.wins.sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).slice(0, 5),
+        });
+      });
+    }
 
     const rawNotable =
       !notableStarsHidden &&
@@ -771,6 +793,7 @@ const getCachedPublicResults = unstable_cache(
       const ch = s.chest_no ? String(s.chest_no).trim() : null;
       return {
         id: String(s.id),
+        title: s.title ? String(s.title) : null,
         category: String(s.category || ''),
         chest_no: ch,
         cicNo: ch ? notableCicMap.get(ch.toUpperCase()) || null : null,

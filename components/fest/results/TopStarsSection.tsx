@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Crown,
   ChevronLeft,
   ChevronRight,
   Star,
@@ -126,44 +125,57 @@ export function TopStarsSection({
 
   const slides: StarSlide[] = useMemo(() => {
     const out: StarSlide[] = [];
-    const limitedScorers = topScorers.slice(0, 6);
 
-    if (limitedScorers.length > 0) {
-      const scorerCards: StarCardItem[] = limitedScorers.map((s) => ({
-        key: `scorer-${s.collegeAfflNo ?? 'na'}-${s.chestNo}`,
-        kind: 'scorer',
-        rank: s.rank,
-        badgeText: `#${s.rank} • ${s.points} pts`,
-        name: s.name,
-        college: s.collegeShort || s.collegeName,
-        subline: `#${s.chestNo}${s.phase ? ` • ${s.phase}` : ''} • ${s.golds} 1st / ${s.silvers} 2nd / ${s.bronzes} 3rd`,
-        cicNo: s.cicNo,
-        chestNo: s.chestNo,
-        points: s.points,
-        wins: s.wins,
-      }));
+    if (topScorers.length > 0) {
+      const phaseOrder = ['Aliya', 'Thamheediyya', 'Foundation'];
+      const byPhase = new Map<string, PublicTopScorer[]>();
+      for (const s of topScorers) {
+        const key = s.phase || 'Other';
+        const list = byPhase.get(key) || [];
+        list.push(s);
+        byPhase.set(key, list);
+      }
 
-      for (let i = 0; i < scorerCards.length; i += 3) {
-        const chunk = scorerCards.slice(i, i + 3);
+      const orderedPhases = [
+        ...phaseOrder.filter((p) => (byPhase.get(p)?.length ?? 0) > 0),
+        ...Array.from(byPhase.keys()).filter((p) => !phaseOrder.includes(p)),
+      ];
+
+      for (const phaseLabel of orderedPhases) {
+        const chunk = (byPhase.get(phaseLabel) || []).slice(0, 3);
+        const starCards: StarCardItem[] = chunk.map((s) => ({
+          key: `star-${phaseLabel}-${s.collegeAfflNo ?? 'na'}-${s.chestNo}`,
+          kind: 'notable',
+          rank: s.rank,
+          badgeText: `${s.phase || 'Notable Star'} • ${s.points} pts`,
+          name: s.name,
+          college: s.collegeShort || s.collegeName,
+          subline: `#${s.chestNo} • ${s.golds} 1st / ${s.silvers} 2nd / ${s.bronzes} 3rd`,
+          cicNo: s.cicNo,
+          chestNo: s.chestNo,
+          points: s.points,
+          wins: s.wins,
+        }));
+
         out.push({
-          id: `scorers-${i}`,
-          title: 'Top Individual Champions',
-          subtitle: 'Top 6 individual scorers across published events',
-          items: chunk,
+          id: `notable-phase-${phaseLabel.toLowerCase()}`,
+          title: `Notable Stars — ${phaseLabel}`,
+          subtitle: `${phaseLabel} Division • Notable Stars`,
+          items: starCards,
         });
       }
     }
 
     if (!notableStarsHidden && notableStars.length > 0) {
-      const notableCards: StarCardItem[] = notableStars.slice(0, 6).map((n) => ({
+      const notableCards: StarCardItem[] = notableStars.slice(0, 12).map((n) => ({
         key: `notable-${n.id}`,
         kind: 'notable',
-        badgeText: n.category || 'Notable Star',
+        badgeText: n.title || n.category || 'Notable Star',
         name: n.student_name,
         college:
           n.college_name ||
           (n.college_affl_no ? `Campus #${n.college_affl_no}` : 'Wafy Campus'),
-        subline: n.chest_no ? `Chest #${n.chest_no}` : 'Official Star Honoree',
+        subline: n.chest_no ? `Chest #${n.chest_no}` : 'Notable Star',
         cicNo: n.cicNo,
         chestNo: n.chest_no,
       }));
@@ -172,8 +184,8 @@ export function TopStarsSection({
         const chunk = notableCards.slice(i, i + 3);
         out.push({
           id: `notable-${i}`,
-          title: 'Official Notable Stars',
-          subtitle: 'Committee-recognized festival performers',
+          title: 'Notable Stars',
+          subtitle: 'Featured Festival Performers',
           items: chunk,
         });
       }
@@ -212,7 +224,7 @@ export function TopStarsSection({
       {/* Section Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <h2 className="font-display font-bold text-3xl sm:text-4xl text-[#2D1B06] leading-tight">
-          Festival Stars &amp; Top Scorers
+          Notable Stars
         </h2>
       </div>
 
@@ -231,11 +243,7 @@ export function TopStarsSection({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 text-[10px] font-body font-extrabold uppercase tracking-[0.18em] text-[#9A5B13]">
-                {currentSlide.items[0]?.kind === 'notable' ? (
-                  <Star className="w-3.5 h-3.5 text-[#D97706] fill-[#F59E0B]" />
-                ) : (
-                  <Crown className="w-3.5 h-3.5 text-[#E62E2D]" />
-                )}
+                <Star className="w-3.5 h-3.5 text-[#D97706] fill-[#F59E0B]" />
                 <span>{currentSlide.subtitle}</span>
               </span>
               <h3 className="font-display font-bold text-2xl sm:text-3xl text-[#2D1B06] mt-0.5">
