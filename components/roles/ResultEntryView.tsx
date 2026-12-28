@@ -385,7 +385,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           college_affl_no: existing.college_affl_no != null ? Number(existing.college_affl_no) : undefined,
           studentName: isGroup
             ? (col?.name || `College #${existing.college_affl_no}`)
-            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(targetItem) ? col?.name : undefined)),
+            : (stu?.full_name || stu?.name || (isSpecialGroupEvent(targetItem) ? col?.name : (cleanChest && !/^\d+$/.test(cleanChest) ? cleanChest : undefined))),
           collegeName: col?.name,
           collegeCode: col?.short_name || col?.code,
           mark_percentage: existing.mark_percentage != null ? Number(existing.mark_percentage) : 0,
@@ -447,6 +447,16 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
 
       updated[index] = target;
       return updated;
+    });
+  };
+
+  const handleAddScoreParticipant = (newRow: ScoreEntryRow) => {
+    setScoreRows(prev => {
+      const cleanNew = (newRow.chest_no || '').trim().toUpperCase();
+      if (cleanNew && prev.some(r => (r.chest_no || '').trim().toUpperCase() === cleanNew)) {
+        return prev;
+      }
+      return [newRow, ...prev];
     });
   };
 
@@ -680,6 +690,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
           isSubmittingScores={isSubmittingScores}
           onSelectEvent={setSelectedEventId}
           onScoreRowChange={handleScoreRowChange}
+          onAddParticipant={handleAddScoreParticipant}
           onSaveScores={handleSaveScores}
         />
       )}

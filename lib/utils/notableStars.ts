@@ -126,6 +126,20 @@ export const NOTABLE_STAR_DEFINITIONS: NotableStarDefinition[] = [
     description: 'Best performer in Aliya Malayalam Debate',
   },
   {
+    award_key: 'best_artist',
+    title: 'Salman Memorial Award',
+    category: 'Special',
+    mode: 'manual',
+    description: 'Best Artist Award — given in the name of Salman',
+  },
+  {
+    award_key: 'live_art',
+    title: 'Live Art',
+    category: 'Special',
+    mode: 'manual',
+    description: 'Live Art — Students, Alumni & Guest Artists',
+  },
+  {
     award_key: 'best_director',
     title: 'Best Director',
     category: 'Special',

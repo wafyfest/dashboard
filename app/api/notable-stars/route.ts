@@ -33,6 +33,95 @@ export async function GET(req: NextRequest) {
   const scope = req.nextUrl.searchParams.get('scope');
   const includeTitles = req.nextUrl.searchParams.get('includeTitles') === '1';
 
+  // Full-database student search for Manual Notable Star assignment (Admin / Result Entry only)
+  if (scope === 'search_students') {
+    const auth = await requireServerRole(['admin', 'result_entry']);
+    if (!auth.ok) return auth.response;
+
+    const rawQ = (req.nextUrl.searchParams.get('q') || '').trim();
+    if (rawQ.length < 2) {
+      return NextResponse.json({ students: [] }, { status: 200 });
+    }
+
+    try {
+      const stripped = rawQ.replace(/^(ST-|CH-)/i, '').trim();
+      const isNumeric = /^\d+$/.test(stripped);
+      const matchedMap = new Map<string, any>();
+
+      if (isNumeric) {
+        const num = Number(stripped);
+        const [chestRes, cicRes] = await Promise.all([
+          auth.db.from('chest_no').select('chest_no, cic_no').eq('chest_no', num).limit(20),
+          auth.db.from('students').select('id, name, cic_no, college_affl_no, class, phase').eq('cic_no', num).limit(20),
+        ]);
+
+        const extraCics = (chestRes.data || [])
+          .map((r: any) => Number(r.cic_no))
+          .filter((n: number) => Number.isFinite(n) && n > 0);
+
+        if (extraCics.length > 0) {
+          const { data: byChestStudents } = await auth.db
+            .from('students')
+            .select('id, name, cic_no, college_affl_no, class, phase')
+            .in('cic_no', extraCics);
+          for (const s of byChestStudents || []) {
+            matchedMap.set(String(s.id || s.cic_no), s);
+          }
+        }
+        for (const s of cicRes.data || []) {
+          matchedMap.set(String(s.id || s.cic_no), s);
+        }
+      }
+
+      const { data: byName } = await auth.db
+        .from('students')
+        .select('id, name, cic_no, college_affl_no, class, phase')
+        .ilike('name', `%${rawQ}%`)
+        .order('name', { ascending: true })
+        .limit(30);
+
+      for (const s of byName || []) {
+        matchedMap.set(String(s.id || s.cic_no), s);
+      }
+
+      const studentsList = Array.from(matchedMap.values()).slice(0, 30);
+      const cics = Array.from(
+        new Set(
+          studentsList
+            .map((s: any) => Number(s.cic_no))
+            .filter((n: number) => Number.isFinite(n) && n > 0)
+        )
+      );
+
+      const chestByCic = new Map<string, string>();
+      if (cics.length > 0) {
+        const { data: chestRows } = await auth.db
+          .from('chest_no')
+          .select('chest_no, cic_no')
+          .in('cic_no', cics);
+        for (const ch of chestRows || []) {
+          if (ch.cic_no != null && ch.chest_no != null) {
+            chestByCic.set(String(ch.cic_no), String(ch.chest_no));
+          }
+        }
+      }
+
+      const enriched = studentsList.map((s: any) => ({
+        id: String(s.id),
+        name: String(s.name || ''),
+        cic_no: s.cic_no != null ? String(s.cic_no) : null,
+        chest_no: s.cic_no != null ? chestByCic.get(String(s.cic_no)) || null : null,
+        college_affl_no: s.college_affl_no != null ? Number(s.college_affl_no) : null,
+        class: s.class || null,
+        phase: s.phase || null,
+      }));
+
+      return NextResponse.json({ students: enriched }, { status: 200 });
+    } catch (err: any) {
+      return NextResponse.json({ error: err?.message || 'Search failed', students: [] }, { status: 500 });
+    }
+  }
+
   // Festival-wide Notable Stars (Public: published-only without titles; Result Entry/Admin: full with titles)
   if (scope === 'festival') {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

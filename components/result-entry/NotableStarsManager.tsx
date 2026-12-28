@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,70 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
   // Manual selection state per award_key
   const [studentSearchByKey, setStudentSearchByKey] = useState<Record<string, string>>({});
   const [selectedStudentIdByKey, setSelectedStudentIdByKey] = useState<Record<string, string>>({});
+  const [dbSearchResultsByKey, setDbSearchResultsByKey] = useState<Record<string, any[]>>({});
+  const [searchingKey, setSearchingKey] = useState<string | null>(null);
+  const [customModeByKey, setCustomModeByKey] = useState<Record<string, boolean>>({});
+  const [customNameByKey, setCustomNameByKey] = useState<Record<string, string>>({});
+  const [customLabelByKey, setCustomLabelByKey] = useState<Record<string, string>>({});
+  const searchCacheRef = useRef<Map<string, any[]>>(new Map());
+  const lastFetchedQueryByKeyRef = useRef<Record<string, string>>({});
+
+  const handleManualSearchChange = (awardKey: string, val: string) => {
+    setStudentSearchByKey(prev => ({ ...prev, [awardKey]: val }));
+    const trimmed = val.trim();
+    if (trimmed.length < 2) {
+      delete lastFetchedQueryByKeyRef.current[awardKey];
+      setDbSearchResultsByKey(prev => ({ ...prev, [awardKey]: [] }));
+    }
+  };
+
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const controllers: AbortController[] = [];
+
+    for (const [awardKey, rawVal] of Object.entries(studentSearchByKey)) {
+      const q = rawVal.trim();
+      if (q.length < 2) continue;
+      const cacheKey = q.toLowerCase();
+      if (lastFetchedQueryByKeyRef.current[awardKey] === cacheKey) continue;
+
+      const cached = searchCacheRef.current.get(cacheKey);
+      if (cached) {
+        lastFetchedQueryByKeyRef.current[awardKey] = cacheKey;
+        setDbSearchResultsByKey(prev => ({ ...prev, [awardKey]: cached }));
+        continue;
+      }
+
+      const controller = new AbortController();
+      controllers.push(controller);
+      const t = setTimeout(async () => {
+        lastFetchedQueryByKeyRef.current[awardKey] = cacheKey;
+        setSearchingKey(awardKey);
+        try {
+          const res = await fetch(
+            `/api/notable-stars?scope=search_students&q=${encodeURIComponent(q)}`,
+            { credentials: 'include', signal: controller.signal }
+          );
+          if (res.ok) {
+            const json = await res.json();
+            if (Array.isArray(json?.students)) {
+              searchCacheRef.current.set(cacheKey, json.students);
+              setDbSearchResultsByKey(prev => ({ ...prev, [awardKey]: json.students }));
+            }
+          }
+        } catch {
+          // aborted or fallback to local students
+        } finally {
+          setSearchingKey(prev => (prev === awardKey ? null : prev));
+        }
+      }, 300);
+      timers.push(t);
+    }
+    return () => {
+      timers.forEach(clearTimeout);
+      controllers.forEach(c => c.abort());
+    };
+  }, [studentSearchByKey]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -258,10 +322,10 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-heading font-bold flex items-center gap-2 text-[var(--text-primary)]">
             <Award className="w-4 h-4 text-purple-500" />
-            Manual Special Titles (Kavyashreshtan, Best Debater, Moral Video &amp; Young Diplomat)
+            Manual Special Titles (Kavyashreshtan, Best Debater, Salman Memorial Award, Moral Video &amp; Young Diplomat)
           </CardTitle>
           <CardDescription className="text-xs text-[var(--text-secondary)]">
-            Search and assign the winning student manually, save, and publish as a Notable Star.
+            Search across the entire student database and assign the winning student manually, save, and publish as a Notable Star.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -270,7 +334,8 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
             const isPub = Boolean(saved?.published);
             const isBusy = savingKey === def.award_key;
             const query = (studentSearchByKey[def.award_key] || '').trim().toLowerCase();
-            const matchingStudents = query.length >= 2
+            const dbMatches = dbSearchResultsByKey[def.award_key] || [];
+            const localMatches = query.length >= 2
               ? students
                   .filter(s => {
                     const name = (s.full_name || s.name || '').toLowerCase();
@@ -281,19 +346,50 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
                   .slice(0, 20)
               : [];
 
+            const mergedById = new Map<string, any>();
+            for (const s of dbMatches) mergedById.set(String(s.id), s);
+            for (const s of localMatches) {
+              if (!mergedById.has(String(s.id))) mergedById.set(String(s.id), s);
+            }
+            const matchingStudents = query.length >= 2 ? Array.from(mergedById.values()).slice(0, 30) : [];
+
             const selectedStuId = selectedStudentIdByKey[def.award_key];
-            const selectedStu = selectedStuId ? students.find(s => String(s.id) === selectedStuId) : undefined;
+            const selectedStu = selectedStuId
+              ? matchingStudents.find(s => String(s.id) === selectedStuId) ||
+                students.find(s => String(s.id) === selectedStuId)
+              : undefined;
+
+            const isCustomMode = Boolean(customModeByKey[def.award_key]);
+            const customName = (customNameByKey[def.award_key] || '').trim();
+            const customLabel = (customLabelByKey[def.award_key] || '').trim();
 
             const handleSaveManual = () => {
+              if (isCustomMode) {
+                if (!customName) return;
+                saveRecord({
+                  award_key: def.award_key,
+                  title: def.title,
+                  category: def.category,
+                  mode: 'manual',
+                  chest_no: null,
+                  cic_no: null,
+                  student_name: customName,
+                  college_affl_no: null,
+                  college_name: customLabel || 'Alumni',
+                  points: 0,
+                  published: isPub,
+                });
+                return;
+              }
               if (!selectedStu) return;
               const col = collegesByAffl.get(Number(selectedStu.college_affl_no));
-              const chest = getCanonicalChestNo(selectedStu);
+              const chest = selectedStu.chest_no || getCanonicalChestNo(selectedStu);
               saveRecord({
                 award_key: def.award_key,
                 title: def.title,
                 category: def.category,
                 mode: 'manual',
-                chest_no: chest && chest !== '—' ? chest : null,
+                chest_no: chest && chest !== '—' ? String(chest) : null,
                 cic_no: selectedStu.cic_no != null ? String(selectedStu.cic_no) : null,
                 student_name: selectedStu.full_name || selectedStu.name,
                 college_affl_no: Number(selectedStu.college_affl_no),
@@ -337,33 +433,82 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
                 )}
 
                 <div className="space-y-2">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-                    <input
-                      type="text"
-                      value={studentSearchByKey[def.award_key] || ''}
-                      onChange={e => setStudentSearchByKey(prev => ({ ...prev, [def.award_key]: e.target.value }))}
-                      placeholder="Search student by name, chest #, or CIC..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
-                    />
-                  </div>
-                  {matchingStudents.length > 0 && (
-                    <select
-                      value={selectedStuId || ''}
-                      onChange={e => setSelectedStudentIdByKey(prev => ({ ...prev, [def.award_key]: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCustomModeByKey(prev => ({ ...prev, [def.award_key]: false }))}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                        !isCustomMode
+                          ? 'bg-amber-500/15 border-amber-500/40 text-[var(--f-saffron-text)]'
+                          : 'bg-[var(--bg-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
                     >
-                      <option value="">Select matching student ({matchingStudents.length})...</option>
-                      {matchingStudents.map(s => {
-                        const col = collegesByAffl.get(Number(s.college_affl_no));
-                        const chest = getCanonicalChestNo(s);
-                        return (
-                          <option key={s.id} value={s.id}>
-                            #{chest} — {s.full_name || s.name} ({col?.short_name || s.college_affl_no})
-                          </option>
-                        );
-                      })}
-                    </select>
+                      Search Student DB
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomModeByKey(prev => ({ ...prev, [def.award_key]: true }))}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                        isCustomMode
+                          ? 'bg-amber-500/15 border-amber-500/40 text-[var(--f-saffron-text)]'
+                          : 'bg-[var(--bg-page)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Alumni / Other
+                    </button>
+                  </div>
+
+                  {isCustomMode ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={customNameByKey[def.award_key] || ''}
+                        onChange={e => setCustomNameByKey(prev => ({ ...prev, [def.award_key]: e.target.value }))}
+                        placeholder="Winner name (Alumni / Guest)..."
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                      />
+                      <input
+                        type="text"
+                        value={customLabelByKey[def.award_key] || ''}
+                        onChange={e => setCustomLabelByKey(prev => ({ ...prev, [def.award_key]: e.target.value }))}
+                        placeholder="Batch / College / Label (e.g. Alumni)"
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                        <input
+                          type="text"
+                          value={studentSearchByKey[def.award_key] || ''}
+                          onChange={e => handleManualSearchChange(def.award_key, e.target.value)}
+                          placeholder="Search any student in DB by name, chest #, or CIC..."
+                          className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                        />
+                        {searchingKey === def.award_key && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                        )}
+                      </div>
+                      {matchingStudents.length > 0 && (
+                        <select
+                          value={selectedStuId || ''}
+                          onChange={e => setSelectedStudentIdByKey(prev => ({ ...prev, [def.award_key]: e.target.value }))}
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-primary)]"
+                        >
+                          <option value="">Select matching student ({matchingStudents.length})...</option>
+                          {matchingStudents.map(s => {
+                            const col = collegesByAffl.get(Number(s.college_affl_no));
+                            const chest = s.chest_no || getCanonicalChestNo(s);
+                            return (
+                              <option key={s.id} value={s.id}>
+                                #{chest} — {s.full_name || s.name} ({col?.short_name || s.college_affl_no})
+                              </option>
+                            );
+                          })}
+                        </select>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -372,7 +517,7 @@ export function NotableStarsManager({ colleges, items, results }: NotableStarsMa
                     type="button"
                     size="xs"
                     variant="outline"
-                    disabled={isBusy || !selectedStu}
+                    disabled={isBusy || (isCustomMode ? !customName : !selectedStu)}
                     onClick={handleSaveManual}
                     className="gap-1 text-xs cursor-pointer"
                   >

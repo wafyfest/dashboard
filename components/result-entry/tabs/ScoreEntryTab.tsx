@@ -58,6 +58,7 @@ interface ScoreEntryTabProps {
   isSubmittingScores: boolean;
   onSelectEvent: (eventId: number | null) => void;
   onScoreRowChange: (index: number, field: 'mark_percentage' | 'grade' | 'rank', value: any) => void;
+  onAddParticipant?: (row: ScoreEntryRow) => void;
   onSaveScores: () => void;
 }
 
@@ -73,6 +74,7 @@ export function ScoreEntryTab({
   isSubmittingScores,
   onSelectEvent,
   onScoreRowChange,
+  onAddParticipant,
   onSaveScores,
 }: ScoreEntryTabProps) {
   const [filters, setFilters] = useState<EventFilterState>(DEFAULT_EVENT_FILTERS);
@@ -302,6 +304,7 @@ export function ScoreEntryTab({
         isPublished={isSelectedEventPublished}
         isLocked={isScoringLocked}
         onScoreRowChange={onScoreRowChange}
+        onAddParticipant={onAddParticipant}
         onSaveScores={onSaveScores}
       />
     </div>

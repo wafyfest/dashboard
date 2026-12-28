@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { Badge, CategoryBadge, ScreeningBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,8 @@ import {
   Award,
   Users,
   ShieldCheck,
-  Check
+  Check,
+  UserPlus
 } from 'lucide-react';
 import { Item, isScreeningEvent, isNonTabulationEvent, isCampaignSettingEvent } from '@/lib/types/fest';
 import { ScoreEntryRow } from './tabs/ScoreEntryTab';
@@ -33,6 +34,7 @@ interface ScoreEntryModalProps {
   isPublished: boolean;
   isLocked?: boolean;
   onScoreRowChange: (index: number, field: 'mark_percentage' | 'grade' | 'rank', value: any) => void;
+  onAddParticipant?: (row: ScoreEntryRow) => void;
   onSaveScores: () => void;
 }
 
@@ -46,15 +48,74 @@ export function ScoreEntryModal({
   isPublished,
   isLocked = false,
   onScoreRowChange,
+  onAddParticipant,
   onSaveScores,
 }: ScoreEntryModalProps) {
   const [modalSearch, setModalSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'podium' | 'graded'>('all');
 
+  // Live Art: Global Student DB + Alumni/Other participant addition
+  const isLiveArt = Boolean(
+    selectedEvent &&
+      (selectedEvent.item_code === 'SE093' ||
+        (selectedEvent.name_eng || '').toLowerCase().includes('live art'))
+  );
+  const [addMode, setAddMode] = useState<'db' | 'alumni'>('db');
+  const [dbQuery, setDbQuery] = useState('');
+  const [dbResults, setDbResults] = useState<any[]>([]);
+  const [isSearchingDb, setIsSearchingDb] = useState(false);
+  const [alumniName, setAlumniName] = useState('');
+  const [alumniLabel, setAlumniLabel] = useState('Alumni');
+  const dbSearchCacheRef = useRef<Map<string, any[]>>(new Map());
+
   useEffect(() => {
     setModalSearch('');
     setFilterMode('all');
+    setDbQuery('');
+    setDbResults([]);
+    setAlumniName('');
+    setAlumniLabel('Alumni');
   }, [selectedEvent?.item_id, isOpen]);
+
+  useEffect(() => {
+    if (!isLiveArt || addMode !== 'db') return;
+    const q = dbQuery.trim();
+    if (q.length < 2) {
+      setDbResults([]);
+      return;
+    }
+    const cacheKey = q.toLowerCase();
+    const cached = dbSearchCacheRef.current.get(cacheKey);
+    if (cached) {
+      setDbResults(cached);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearchingDb(true);
+      try {
+        const res = await fetch(
+          `/api/notable-stars?scope=search_students&q=${encodeURIComponent(q)}`,
+          { credentials: 'include', signal: controller.signal }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          const list = Array.isArray(json?.students) ? json.students : [];
+          dbSearchCacheRef.current.set(cacheKey, list);
+          setDbResults(list);
+        }
+      } catch {
+        // aborted or network error
+      } finally {
+        setIsSearchingDb(false);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [dbQuery, isLiveArt, addMode]);
 
   // Compute live podium positions from scoreRows (supporting joint ties)
   const firstPlaces = useMemo(() => scoreRows.filter(r => Number(r.rank) === 1), [scoreRows]);
@@ -335,6 +396,141 @@ export function ScoreEntryModal({
                 })}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* 3b. Live Art: Global Student DB Search & Alumni/Other Participant Addition */}
+        {isLiveArt && !isLocked && onAddParticipant && (
+          <div className="shrink-0 p-3 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <UserPlus className="w-3.5 h-3.5 text-[var(--f-saffron-text)]" />
+                <span>Add Live Art Participant (Student DB / Alumni / Other)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAddMode('db')}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                    addMode === 'db'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-[var(--f-saffron-text)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Search Student DB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddMode('alumni')}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                    addMode === 'alumni'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-[var(--f-saffron-text)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Alumni / Other
+                </button>
+              </div>
+            </div>
+
+            {addMode === 'db' ? (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                  <input
+                    type="text"
+                    value={dbQuery}
+                    onChange={e => setDbQuery(e.target.value)}
+                    placeholder="Search any student in DB by name, chest #, or CIC..."
+                    className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                  />
+                  {isSearchingDb && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                  )}
+                </div>
+                {dbResults.length > 0 && (
+                  <div className="max-h-32 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] divide-y divide-[var(--border-subtle)]">
+                    {dbResults.map(stu => {
+                      const chest = String(stu.chest_no || stu.cic_no || '').trim().toUpperCase();
+                      const alreadyIn = chest && scoreRows.some(r => (r.chest_no || '').trim().toUpperCase() === chest);
+                      return (
+                        <div key={stu.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0 truncate">
+                            <span className="font-mono font-bold text-[var(--f-saffron-text)] mr-1.5">
+                              #{chest || '—'}
+                            </span>
+                            <span className="font-semibold text-[var(--text-primary)]">{stu.name}</span>
+                            <span className="text-[11px] text-[var(--text-secondary)] ml-1.5">
+                              (College #{stu.college_affl_no ?? '—'}{stu.class ? ` • ${stu.class}` : ''})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={Boolean(alreadyIn)}
+                            onClick={() => {
+                              onAddParticipant({
+                                code_letter: '',
+                                chest_no: chest || undefined,
+                                college_affl_no: stu.college_affl_no != null ? Number(stu.college_affl_no) : undefined,
+                                studentName: stu.name,
+                                collegeCode: stu.college_affl_no != null ? `#${stu.college_affl_no}` : undefined,
+                                mark_percentage: 0,
+                                grade: 'None',
+                                rank: null,
+                                points: 0,
+                              });
+                            }}
+                            className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold shrink-0 disabled:opacity-40 cursor-pointer"
+                          >
+                            {alreadyIn ? 'Added' : '+ Add'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={alumniName}
+                  onChange={e => setAlumniName(e.target.value)}
+                  placeholder="Participant Name (Alumni / Guest)..."
+                  className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                />
+                <input
+                  type="text"
+                  value={alumniLabel}
+                  onChange={e => setAlumniLabel(e.target.value)}
+                  placeholder="Label (e.g. Alumni)"
+                  className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  disabled={!alumniName.trim()}
+                  onClick={() => {
+                    const cleanName = alumniName.trim();
+                    const cleanLabel = alumniLabel.trim() || 'ALUMNI';
+                    const tag = `${cleanLabel.toUpperCase()}: ${cleanName.toUpperCase()}`;
+                    onAddParticipant({
+                      code_letter: '',
+                      chest_no: tag,
+                      studentName: cleanName,
+                      collegeCode: cleanLabel,
+                      mark_percentage: 0,
+                      grade: 'None',
+                      rank: null,
+                      points: 0,
+                    });
+                    setAlumniName('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  + Add Alumni / Other
+                </button>
+              </div>
+            )}
           </div>
         )}
 
