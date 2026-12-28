@@ -112,11 +112,18 @@ export const NOTABLE_STAR_DEFINITIONS: NotableStarDefinition[] = [
     description: 'Kavyappayattu — participant who recited the most poems',
   },
   {
-    award_key: 'best_debater',
-    title: 'Best Debater',
+    award_key: 'best_debater_thamheediyya',
+    title: 'Best Debater (Thamheediyya)',
     category: 'Special',
     mode: 'manual',
-    description: 'Best performer in Malayalam Debate',
+    description: 'Best performer in Thamheediyya Malayalam Debate',
+  },
+  {
+    award_key: 'best_debater_aliya',
+    title: 'Best Debater (Aliya)',
+    category: 'Special',
+    mode: 'manual',
+    description: 'Best performer in Aliya Malayalam Debate',
   },
   {
     award_key: 'best_director',

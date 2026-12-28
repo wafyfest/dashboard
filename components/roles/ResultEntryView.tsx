@@ -41,8 +41,9 @@ import { ResultAnalyseTab } from '../result-entry/tabs/ResultAnalyseTab';
 import { PointTableTab } from '../result-entry/tabs/PointTableTab';
 import { StudentPointsTab } from '../result-entry/tabs/StudentPointsTab';
 import { CollegeResultsTab } from '../result-entry/tabs/CollegeResultsTab';
+import { ClassResultsTab } from '../result-entry/tabs/ClassResultsTab';
 
-export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'result-analyse' | 'student-points' | 'college-results' | 'point-table';
+export type ResultEntryTab = 'event-status' | 'score-entry' | 'result-publishing' | 'result-verification' | 'result-analyse' | 'student-points' | 'college-results' | 'class-results' | 'point-table';
 export type ResultEntryTabType = ResultEntryTab;
 
 interface ResultEntryViewProps {
@@ -591,7 +592,7 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
       )}
 
       {/* Division Header (individual filters live inside each tab) */}
-      {activeTab !== 'point-table' && activeTab !== 'student-points' && activeTab !== 'college-results' && (!selectedEventId || activeTab !== 'score-entry') && (
+      {activeTab !== 'point-table' && activeTab !== 'student-points' && activeTab !== 'college-results' && activeTab !== 'class-results' && (!selectedEventId || activeTab !== 'score-entry') && (
         <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 [box-shadow:var(--shadow-card),var(--glass-highlight)]">
           <TilePattern id="result-entry-hero-pattern" className="opacity-10 text-[var(--f-saffron)]" />
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -717,6 +718,15 @@ export function ResultEntryView({ activeTab = 'event-status', onTabChange }: Res
 
       {activeTab === 'college-results' && (
         <CollegeResultsTab
+          colleges={colleges}
+          items={items}
+          results={allResults}
+          students={students}
+        />
+      )}
+
+      {activeTab === 'class-results' && (
+        <ClassResultsTab
           colleges={colleges}
           items={items}
           results={allResults}

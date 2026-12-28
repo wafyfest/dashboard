@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Users, Search, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { Users, Search, ChevronDown, ChevronRight, RotateCcw, ArrowUpDown } from 'lucide-react';
 import {
   College,
   Item,
@@ -64,10 +64,35 @@ interface StudentPointRow {
   breakdown: StudentEventBreakdown[];
 }
 
+const CLASS_ORDER: string[] = [
+  'PFD1',
+  'PFD-1',
+  'FD-1',
+  'FD-2',
+  'TH-1',
+  'TH-2',
+  'AL-1',
+  'AL-2',
+  'AL-3',
+  'AL-4',
+  'AL-5',
+  'AL-6',
+  'PG-1',
+  'PG-2',
+];
+
+function getClassSortIndex(cls: string): number {
+  const norm = cls.trim().toUpperCase();
+  const idx = CLASS_ORDER.indexOf(norm);
+  return idx === -1 ? 999 : idx;
+}
+
 export function StudentPointsTab({ students, colleges, items, results, collegeScoped = false }: StudentPointsTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCollege, setSelectedCollege] = useState<string>('all');
   const [selectedPhase, setSelectedPhase] = useState<string>('all');
+  const [selectedClass, setSelectedClass] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'points_desc' | 'class_asc' | 'college_class' | 'name_asc'>('points_desc');
   const [scope, setScope] = useState<'all_scored' | 'published_only'>(collegeScoped ? 'published_only' : 'all_scored');
   const [onlyWithPoints, setOnlyWithPoints] = useState(true);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -178,26 +203,71 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
     return Array.from(set).sort();
   }, [studentRows]);
 
+  const distinctClasses = useMemo(() => {
+    const set = new Set<string>();
+    studentRows.forEach(r => {
+      const cls = (r.studentClass || '').trim().toUpperCase();
+      if (cls) set.add(cls);
+    });
+    return Array.from(set).sort((a, b) => getClassSortIndex(a) - getClassSortIndex(b) || a.localeCompare(b));
+  }, [studentRows]);
+
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return studentRows.filter(row => {
+    const filtered = studentRows.filter(row => {
       if (onlyWithPoints && row.totalPoints <= 0 && row.eventsCount === 0) return false;
       if (selectedCollege !== 'all' && String(row.collegeAfflNo) !== selectedCollege) return false;
       if (selectedPhase !== 'all' && row.phase !== selectedPhase) return false;
+      if (selectedClass !== 'all' && (row.studentClass || '').trim().toUpperCase() !== selectedClass) return false;
       if (q) {
         const match =
           row.name.toLowerCase().includes(q) ||
           row.chestNo.toLowerCase().includes(q) ||
           row.cicNo.toLowerCase().includes(q) ||
+          row.studentClass.toLowerCase().includes(q) ||
           row.collegeName.toLowerCase().includes(q) ||
           row.collegeShort.toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
     });
-  }, [studentRows, searchQuery, selectedCollege, selectedPhase, onlyWithPoints]);
 
-  const hasFilters = Boolean(searchQuery.trim() || selectedCollege !== 'all' || selectedPhase !== 'all');
+    if (sortBy === 'points_desc') return filtered;
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'class_asc') {
+        const clsA = (a.studentClass || '').trim().toUpperCase();
+        const clsB = (b.studentClass || '').trim().toUpperCase();
+        return (
+          getClassSortIndex(clsA) - getClassSortIndex(clsB) ||
+          clsA.localeCompare(clsB) ||
+          b.individualPoints - a.individualPoints ||
+          b.totalPoints - a.totalPoints ||
+          a.name.localeCompare(b.name)
+        );
+      }
+      if (sortBy === 'college_class') {
+        const clsA = (a.studentClass || '').trim().toUpperCase();
+        const clsB = (b.studentClass || '').trim().toUpperCase();
+        return (
+          (a.collegeAfflNo ?? 9999) - (b.collegeAfflNo ?? 9999) ||
+          getClassSortIndex(clsA) - getClassSortIndex(clsB) ||
+          clsA.localeCompare(clsB) ||
+          b.individualPoints - a.individualPoints ||
+          b.totalPoints - a.totalPoints
+        );
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [studentRows, searchQuery, selectedCollege, selectedPhase, selectedClass, onlyWithPoints, sortBy]);
+
+  const hasFilters = Boolean(
+    searchQuery.trim() ||
+      selectedCollege !== 'all' ||
+      selectedPhase !== 'all' ||
+      selectedClass !== 'all' ||
+      sortBy !== 'points_desc'
+  );
 
   return (
     <Card>
@@ -301,6 +371,35 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
           ))}
         </select>
 
+        <select
+          value={selectedClass}
+          onChange={e => setSelectedClass(e.target.value)}
+          aria-label="Filter by Class"
+          className="px-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
+        >
+          <option value="all">All Classes</option>
+          {distinctClasses.map(cls => (
+            <option key={cls} value={cls}>
+              {cls}
+            </option>
+          ))}
+        </select>
+
+        <div className="inline-flex items-center gap-1.5">
+          <ArrowUpDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+          <select
+            value={sortBy}
+            onChange={e => setSortBy(e.target.value as 'points_desc' | 'class_asc' | 'college_class' | 'name_asc')}
+            aria-label="Sort Students"
+            className="px-3 py-1.5 text-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none cursor-pointer"
+          >
+            <option value="points_desc">Sort: Points (High → Low)</option>
+            <option value="class_asc">Sort: Class (PFD1 → PG-2)</option>
+            {!collegeScoped && <option value="college_class">Sort: College &amp; Class</option>}
+            <option value="name_asc">Sort: Name (A–Z)</option>
+          </select>
+        </div>
+
         {hasFilters && (
           <button
             type="button"
@@ -308,6 +407,8 @@ export function StudentPointsTab({ students, colleges, items, results, collegeSc
               setSearchQuery('');
               setSelectedCollege('all');
               setSelectedPhase('all');
+              setSelectedClass('all');
+              setSortBy('points_desc');
             }}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--f-saffron-text)] cursor-pointer"
           >
