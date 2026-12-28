@@ -8,7 +8,8 @@ import {
   FileCheck2,
   Trophy,
   Users,
-  TrendingUp
+  TrendingUp,
+  Building2
 } from 'lucide-react';
 import { DashboardLayout, NavItem } from '@/components/layout/DashboardLayout';
 import { DashboardSkeleton } from '@/components/ui/DashboardSkeleton';
@@ -31,6 +32,7 @@ export default function ResultEntryPage() {
     { id: 'result-verification', label: 'Result Verification', icon: FileCheck2 },
     { id: 'result-analyse', label: 'Result Analyse', icon: TrendingUp },
     { id: 'student-points', label: 'Student Points', icon: Users },
+    { id: 'college-results', label: 'College Results', icon: Building2 },
     { id: 'point-table', label: 'Points Table', icon: Trophy }
   ];
 
