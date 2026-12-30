@@ -134,9 +134,27 @@ export function ChampionshipPointTable({
                       <span className="block text-[9px] font-bold uppercase tracking-wider opacity-80">
                         {slot.label}
                       </span>
-                      <span className="block font-bold truncate mt-0.5">
-                        {slot.item ? slot.item.collegeShort || slot.item.collegeName : '—'}
-                      </span>
+                      {slot.item ? (
+                        slot.item.studentName &&
+                        slot.item.studentName !== slot.item.collegeShort &&
+                        slot.item.studentName !== slot.item.collegeName &&
+                        slot.item.studentName !== 'Campus Delegation' ? (
+                          <>
+                            <span className="block font-bold truncate mt-0.5 text-[#2D1B06]">
+                              {slot.item.studentName}
+                            </span>
+                            <span className="block text-[10px] font-semibold truncate opacity-85">
+                              {slot.item.collegeShort || slot.item.collegeName}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="block font-bold truncate mt-0.5">
+                            {slot.item.collegeShort || slot.item.collegeName}
+                          </span>
+                        )
+                      ) : (
+                        <span className="block font-bold truncate mt-0.5">—</span>
+                      )}
                     </div>
                   ))}
                 </div>
